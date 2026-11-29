@@ -95,7 +95,7 @@
   const FRONT_DEPTH=2.9, REAR_DEPTH=.76, FOV=75;
   // Approximate shoulder in view space. The paper overlay uses a deeper scene.
   const RIGHT_SHOULDER={x:.24,y:-.21,z:-.23};
-  const RECOIL_PITCH=.12, RECOIL_YAW=-.025, RECOIL_TRAVEL=.018;
+  const RECOIL_PITCH=.046, RECOIL_YAW=-.016, RECOIL_TRAVEL=.012;
   const aimedKick=(kick,aim)=>kick*(1-.45*aim);
   function viewEndpoints(id,width,height){
     const kind=styles[id]?.kind||'rifle', cfg=VIEW_ENDPOINTS[kind]||VIEW_ENDPOINTS.rifle;
@@ -217,8 +217,9 @@
     function getVisualKick(now=performance.now()){
       const age=Math.max(0,now-fireAt);
       const smooth=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);};
-      if(age<35)return visualKickStart+(1-visualKickStart)*smooth(age/35);
-      return 1-smooth((age-35)/100);
+      if(age<12)return visualKickStart+(1-visualKickStart)*smooth(age/12);
+      if(age<69)return 1.08*(1-smooth((age-12)/57))-.08;
+      return -.08*(1-smooth((age-69)/36));
     }
     function inspect(){
       const now=performance.now();
@@ -255,7 +256,7 @@
       const moving=Math.min(1,Math.hypot(player.vel?.x||0,player.vel?.z||0)/7.6);
       const bob=Math.sin(now*.010)*2.8*moving;
       const breath=Math.sin(now*.0011)*1.3;
-      const firing=Math.max(0,1-(now-fireAt)/(shown==='knife'?255:135));
+      const flashAge=now-fireAt;
       const reloadProgress=reloading?Math.min(1,(now-reloadAt)/1170):0;
       const drop=reloading?Math.sin(Math.PI*reloadProgress)*78:0;
       const scale=Math.min(w,h*16/9)/1440;
@@ -294,8 +295,8 @@
       if(flashNode){
         flashNode.style.left=p.muzzle.x.toFixed(1)+'px';
         flashNode.style.top=p.muzzle.y.toFixed(1)+'px';
-        flashNode.style.opacity=shown!=='knife'&&!player.isScoped&&firing>.45?
-          String(Math.min(1,(firing-.45)*2.0)):'0';
+        flashNode.style.opacity=shown!=='knife'&&!player.isScoped&&flashAge<50?
+          String(1-flashAge/50):'0';
       }
       layer.classList.toggle('weapon-aiming',adsT>.01);
     }
@@ -981,8 +982,6 @@
         editHand(rightHand,'handL');
         editHand(leftHand,'handR');
         editWeapon();
-        aimForearm(rightHand,1);
-        if(leftHand.visible)aimForearm(leftHand,-1);
       }
     }
     let duration=750, reloadStarted=0, startModelDraw=false, stridePhase=0;
@@ -1262,11 +1261,16 @@
         pivot.position.y+=Math.max(0,limit-gripAfter.y)*weight;
       }
       syncHands({reloadT,draw,aim,age,shot,stride});
-      if(!knife)rotateHeldPoseFromShoulder(aimedKick(api.getVisualKick(now),aim));
+      if(!knife){
+        rotateHeldPoseFromShoulder(aimedKick(api.getVisualKick(now),aim));
+        // Forearms live in the overlay scene. Fit their cuffs to the recoiled wrists.
+        if(rightHand?.parent===pivot&&rightHand.visible)aimForearm(rightHand,1);
+        if(leftHand?.parent===pivot&&leftHand.visible)aimForearm(leftHand,-1);
+      }
       const photo=document.querySelector('#fps-weapon-sprite-layer .fps-paper-weapon');
       if(photo)photo.style.opacity='0';
       const flash=photo?.nextElementSibling;
-      if(flash && now-fired<135){
+      if(flash && now-fired<50){
         const muzzle=projectTip();
         flash.style.left=muzzle.x+'px';
         flash.style.top=muzzle.y+'px';

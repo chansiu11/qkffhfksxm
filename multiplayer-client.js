@@ -341,10 +341,10 @@
             const split = xyz(data.split) ? new THREE.Vector3(...data.split) : null;
             const localWeapon = data.shooter === this.myId ? data.weapon : undefined;
             const tracerStart = localWeapon ? a.currentMuzzlePosition(localWeapon) || start : start;
-            if (split) a.spawnBulletTracer(tracerStart, split, gun?.color, localWeapon);
+            const tracerDelay = split ? a.spawnBulletTracer(tracerStart, split, gun?.color) : 0;
             for (const coords of lines) {
               const end = new THREE.Vector3(...coords);
-              a.spawnBulletTracer(split || tracerStart, end, gun?.color || 0xffd567, split ? undefined : localWeapon);
+              a.spawnBulletTracer(split || tracerStart, end, gun?.color || 0xffd567, tracerDelay);
             }
           }
           break;
