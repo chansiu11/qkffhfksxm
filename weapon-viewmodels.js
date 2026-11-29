@@ -93,6 +93,10 @@
     blade:{front:[.585,.668],rear:[1.092,.863],height:.42}
   });
   const FRONT_DEPTH=2.9, REAR_DEPTH=.76, FOV=75;
+  // Approximate shoulder in view space. The paper overlay uses a deeper scene.
+  const RIGHT_SHOULDER={x:.24,y:-.21,z:-.23};
+  const RECOIL_PITCH=.12, RECOIL_YAW=-.025, RECOIL_TRAVEL=.018;
+  const aimedKick=(kick,aim)=>kick*(1-.45*aim);
   function viewEndpoints(id,width,height){
     const kind=styles[id]?.kind||'rifle', cfg=VIEW_ENDPOINTS[kind]||VIEW_ENDPOINTS.rifle;
     // Anchor to the lower-right using one scale for both axes, including on tablets.
@@ -143,10 +147,10 @@
     // The central overlaid receiver completes the non-sniper sight picture.
     const adsFront={x:w*.50,y:h*.545};
     const adsRear={x:w*.50,y:h*1.23};
-    const front={x:mix(endpoints.front.x,adsFront.x)+motionX*(1-adsT)+4*recoil+swing,
-      y:mix(endpoints.front.y,adsFront.y)+motionY*(1-adsT)-12*recoil+drop};
-    const rear={x:mix(endpoints.edge.x,adsRear.x)+motionX*(1-adsT)+12*recoil+swing*.42,
-      y:mix(endpoints.edge.y,adsRear.y)+motionY*(1-adsT)+15*recoil+drop+(options.gripY||0)};
+    const front={x:mix(endpoints.front.x,adsFront.x)+motionX*(1-adsT)+swing,
+      y:mix(endpoints.front.y,adsFront.y)+motionY*(1-adsT)+drop};
+    const rear={x:mix(endpoints.edge.x,adsRear.x)+motionX*(1-adsT)+swing*.42,
+      y:mix(endpoints.edge.y,adsRear.y)+motionY*(1-adsT)+drop+(options.gripY||0)};
     const M=atDepth(front,endpoints.frontDepth,w,h,fl),R=atDepth(rear,REAR_DEPTH,w,h,fl);
     const upright=endpoints.paperHeight*(1-.38*adsT);
     const point=(u,v)=>({
@@ -158,9 +162,23 @@
     // source v=alpha is the point where the leftmost muzzle pixels are centered.
     // Translate image height so exactly THAT location projects to `front`.
     const actual=(u,v)=>point(u,v-alpha+.5);
-    const corners=[actual(0,0),actual(1,0),actual(1,1),actual(0,1)].map(p=>project(p,w,h,fl));
+    const kick=id==='knife'?0:aimedKick(recoil,adsT);
+    const shoulderX=RIGHT_SHOULDER.x*3, shoulderY=RIGHT_SHOULDER.y*3, shoulderZ=RIGHT_SHOULDER.z*3;
+    const cp=Math.cos(RECOIL_PITCH*kick), sp=Math.sin(RECOIL_PITCH*kick);
+    const cy=Math.cos(RECOIL_YAW*kick), sy=Math.sin(RECOIL_YAW*kick);
+    const pushback=3*RECOIL_TRAVEL*kick;
+    const rotateFromShoulder=p=>{
+      if(!kick)return p;
+      const x=p.x-shoulderX,y=p.y-shoulderY,z=p.z-shoulderZ;
+      const pitchedZ=y*sp+z*cp;
+      return {x:shoulderX+x*cy+pitchedZ*sy,y:shoulderY+y*cp-z*sp,z:shoulderZ+pitchedZ*cy-x*sy+pushback};
+    };
+    const corners=[actual(0,0),actual(1,0),actual(1,1),actual(0,1)]
+      .map(p=>project(rotateFromShoulder(p),w,h,fl));
     const [iw,ih]=sourceSize[id]||sourceSize.classic;
-    let muzzle=project(actual(0,alpha),w,h,fl);
+    const muzzlePoint=rotateFromShoulder(actual(0,alpha));
+    const rearPoint=rotateFromShoulder(R);
+    let muzzle=project(muzzlePoint,w,h,fl);
     if(id==='knife'){
       const dx=rear.x-front.x,dy=rear.y-front.y;
       const corner=(u,v)=>({x:front.x+dx*u-dy*(v-alpha)*ih/iw,y:front.y+dy*u+dx*(v-alpha)*ih/iw});
@@ -168,16 +186,16 @@
     }
     // Rotate and translate the entire projected image, including its visual anchor.
     const pose=options.equipPose;
-    let renderedFront=front,renderedRear=rear;
+    let renderedFront=kick?muzzle:front,renderedRear=kick?project(rearPoint,w,h,fl):rear;
     if(pose&&(pose.x||pose.y||pose.roll)){
       const c=Math.cos(pose.roll),s=Math.sin(pose.roll);
       const transform=p=>{const x=p.x-rear.x,y=p.y-rear.y;return {
         x:rear.x+x*c-y*s+pose.x,y:rear.y+x*s+y*c+pose.y};};
       for(let i=0;i<corners.length;i++)corners[i]=transform(corners[i]);
-      muzzle=transform(muzzle);renderedFront=transform(front);renderedRear=transform(rear);
+      muzzle=transform(muzzle);renderedFront=transform(renderedFront);renderedRear=transform(renderedRear);
     }
     return {matrix:quadToMatrix(corners,iw,ih),corners,muzzle,
-      frontDepth:endpoints.frontDepth,rearDepth:REAR_DEPTH,source:{width:iw,height:ih},front:renderedFront,rear:renderedRear};
+      frontDepth:-muzzlePoint.z,rearDepth:-rearPoint.z,source:{width:iw,height:ih},front:renderedFront,rear:renderedRear};
   }
   function makeSvg(id){
     // Keep a compatibility SVG public method for existing tooling; the real HUD
@@ -1054,6 +1072,16 @@
     api.setWeapon=(id,time)=>{set(id,time);duration=(time??catalog[id]?.equipTime??.75)*1000;if(modelLoadingEnabled)select(api.current);};
     api.hasRenderedModel=id=>visible && selected===id && !!model;
     const releasePosition=new T.Vector3(),releaseRotation=new T.Quaternion();
+    const shoulder=new T.Vector3(RIGHT_SHOULDER.x,RIGHT_SHOULDER.y,RIGHT_SHOULDER.z);
+    const recoilAngles=new T.Euler(0,0,0,'YXZ'), recoilRotation=new T.Quaternion();
+    function rotateHeldPoseFromShoulder(kick){
+      if(!kick)return;
+      recoilAngles.set(RECOIL_PITCH*kick,RECOIL_YAW*kick,0);
+      recoilRotation.setFromEuler(recoilAngles);
+      pivot.position.sub(shoulder).applyQuaternion(recoilRotation).add(shoulder);
+      pivot.position.z+=RECOIL_TRAVEL*kick;
+      pivot.quaternion.premultiply(recoilRotation);
+    }
     let releaseTime=-Infinity,releaseModel=null;
     function interruptInspect(){
       if(Number.isFinite(inspected) && model && performance.now()-inspected<=gunInspectDuration*1000){
@@ -1167,7 +1195,8 @@
       // Hold the broad side in view, then turn back upright for the second pose.
       const shortyReload=shorty?smooth(reloadT/.22)*(1-smooth((reloadT-.72)/.28)):0;
       const loading=reloadMotion(selected,catalog[selected]?.slot);
-      const shot=(now-fired)/1000, kick=selected==='knife'?(shot<.25?Math.sin(Math.PI*Math.min(1,shot/.055)/2)*Math.exp(-shot*18):0):.4*api.getVisualKick(now);
+      const shot=(now-fired)/1000;
+      const knifeKick=knife&&shot<.25?Math.sin(Math.PI*Math.min(1,shot/.055)/2)*Math.exp(-shot*18):0;
       const move=Math.min(1,Math.hypot(player.vel?.x||0,player.vel?.z||0)/7.6);
       stridePhase=(stridePhase+Math.min(.05,Math.max(0,dt))*(3+move*8))%(Math.PI*2);
       const stride=Math.sin(stridePhase)*move*(1-.65*aim);
@@ -1195,10 +1224,10 @@
       }
       pivot.position.set(restX+(knife?.09:pistol?.061:.079)*draw-.009*settle,
         restY-(knife?.23:pistol?.21:.26)*draw+.013*settle-loading.drop*dip+.019*seat,
-        restZ+.040*draw+.045*kick);
+        restZ+.040*draw+.045*knifeKick);
       pivot.position.x+=offsetX+.004*sway;
       pivot.position.y+=offsetY+.004*stride;
-      pivot.rotation.set(.12+.30*kick+loading.pitch*liftBarrel+.18*seat-(knife?.64:pistol?.39:.46)*draw+.045*settle,
+      pivot.rotation.set(.12+.30*knifeKick+loading.pitch*liftBarrel+.18*seat-(knife?.64:pistol?.39:.46)*draw+.045*settle,
         (pose.yaw??.30)+.13*dip+(knife?.26:.22)*draw,
         -.06-loading.roll*dip-.12*seat-.19*shortyReload+(knife?.69:pistol?.39:.22)*draw-.038*settle);
       if(selected==='knife'){
@@ -1231,6 +1260,7 @@
         pivot.position.y+=Math.max(0,limit-gripAfter.y)*weight;
       }
       syncHands({reloadT,draw,aim,age,shot,stride});
+      if(!knife)rotateHeldPoseFromShoulder(aimedKick(api.getVisualKick(now),aim));
       const photo=document.querySelector('#fps-weapon-sprite-layer .fps-paper-weapon');
       if(photo)photo.style.opacity='0';
       const flash=photo?.nextElementSibling;
