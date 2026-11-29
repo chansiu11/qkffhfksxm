@@ -28,7 +28,7 @@
   <script src="crosshair-profile.js"></script>
   <script src="crosshair-ui.js" defer></script>
   <script src="ads-system.js?v=armory20"></script>
-  <script src="weapon-viewmodels.js?v=arm-screen-edge"></script>
+  <script src="weapon-viewmodels.js?v=primary-muzzle"></script>
 
   <style>
     :root {
@@ -2408,11 +2408,21 @@ window.setModeMaps=function(mode,select,wanted){
         handL:[-0.252,0.02,0.291,0,0,-74,1.21],
         forearmR:[-0.048,-0.151,-0.004,39,-20,14,1]
       };
+      const judgePartDefaults={
+        weapon:[0.166,0.052,0.177,2,-21,5,1.5],
+        handR:[-0.094,0.066,0.096,-22,-22,70,1.05],
+        Thumb1R:[0,0,0,-3,0,33,1],
+        Thumb2R:[0,0,0,12,7,34,1],
+        Index1R:[0,0,0,-25,0,54,1],
+        handL:[0.009,0,-0.3,0,0,0,1],
+        forearmL:[-0.002,0,0.004,0,0,0,1],
+        forearmR:[0,0,-0.252,21,0,-1,1]
+      };
       const weaponPartDefaults={
         knife:knifePartDefaults,classic:classicPartDefaults,shorty:shortyPartDefaults,
         frenzy:frenzyPartDefaults,ghost:ghostPartDefaults,bandit:banditPartDefaults,
         sheriff:sheriffPartDefaults,stinger:stingerPartDefaults,spectre:spectrePartDefaults,
-        bucky:buckyPartDefaults
+        bucky:buckyPartDefaults,judge:judgePartDefaults
       };
       function buildFirstPersonHands(asset,settings=knifeGripDefaults,sides=['L','R'],adjustments={}) {
         return sides.map(side=>{

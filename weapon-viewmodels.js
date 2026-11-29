@@ -560,6 +560,9 @@
     const tip=cap.getCenter(new T.Vector3());
     tip.z=bounds.min.z;
     body.userData.muzzle=body.worldToLocal(tip);
+    if(['stinger','spectre','bucky','judge'].includes(id)){
+      body.userData.tracerMuzzle=measureBarrelFace(T,mesh,body);
+    }
     const grip=bounds.getCenter(new T.Vector3());
     grip.y-=.20*(bounds.max.y-bounds.min.y);
     grip.z+=.30*(bounds.max.z-bounds.min.z);
@@ -611,6 +614,33 @@
         for(const z of [bounds.min.z,bounds.max.z])
           body.userData.inspectCorners.push(body.worldToLocal(new T.Vector3(x,y,z)));
     return body;
+  }
+  function measureBarrelFace(T,mesh,body){
+    const face=new T.Box3();
+    const point=new T.Vector3();
+    let nose=Infinity;
+    mesh.traverse(node=>{
+      if(!node.isMesh)return;
+      const vertices=node.geometry.attributes.position;
+      for(let i=0;i<vertices.count;i++){
+        point.fromBufferAttribute(vertices,i).applyMatrix4(node.matrixWorld);
+        nose=Math.min(nose,point.z);
+      }
+    });
+    // Use the actual front surface so nearby sights do not shift the effect.
+    const faceDepth=.002;
+    mesh.traverse(node=>{
+      if(!node.isMesh)return;
+      const vertices=node.geometry.attributes.position;
+      for(let i=0;i<vertices.count;i++){
+        point.fromBufferAttribute(vertices,i).applyMatrix4(node.matrixWorld);
+        if(point.z<=nose+faceDepth)face.expandByPoint(point);
+      }
+    });
+    if(face.isEmpty())return body.userData.muzzle;
+    const center=face.getCenter(point);
+    center.z=nose;
+    return body.worldToLocal(center);
   }
   WeaponViewmodels.create = function(T,catalog,readViewport=()=>({width:innerWidth,height:innerHeight})) {
     const api=createSprite(T,catalog,readViewport), cache=new Map();
@@ -1214,11 +1244,12 @@
     const tip=new T.Vector3();
     function projectTip(){
       const front=modelParts?.front;
+      const muzzle=model.userData.tracerMuzzle??model.userData.muzzle;
       if(front?.userData.rest){
         // The muzzle marker is stored in the original model's local space.
-        front.localToWorld(tip.copy(model.userData.muzzle).sub(front.userData.rest));
+        front.localToWorld(tip.copy(muzzle).sub(front.userData.rest));
       }else{
-        readMuzzle();
+        model.localToWorld(tip.copy(muzzle));
       }
       const depth=-tip.z;
       tip.project(camera);
