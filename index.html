@@ -454,6 +454,7 @@
         <label for="look-sensitivity">시점 감도 (마우스 · 터치)</label>
         <output id="look-value" for="look-sensitivity">1.00×</output>
         <input id="look-sensitivity" class="block w-full" type="range" min="0.25" max="3" step="0.01" value="1">
+        <p class="mt-2 text-sm text-slate-300">키보드 앉기 <kbd>Z</kbd> (누르고 있는 동안)</p>
       </div>
       <p class="text-sm text-slate-300 mb-4">발로란트에서 복사한 <code>0;P;...</code> 프로필 코드를 그대로 붙여넣으세요. 조준점 디자인만 변경되고 명중 방향은 유지됩니다.</p>
       <div class="bg-[#202c3a] border border-white/20 min-h-[160px] grid place-items-center mb-4" aria-label="조준점 미리보기">
@@ -643,7 +644,7 @@
 
         <!-- Ghost Noclip Banner -->
         <div id="hud-ghost-banner" class="hidden mt-1 px-4 py-0.5 bg-purple-900/95 border border-purple-300 text-white font-bold text-[11px] shadow-lg">
-          NOCLIP GHOST MODE ACTIVE — 벽 통과 비행 (Space: 상승 / Ctrl: 하강 / V: 해제)
+          NOCLIP GHOST MODE ACTIVE — 벽 통과 비행 (Space: 상승 / Z: 하강 / V: 해제)
         </div>
 
         <!-- Spike Plant / Defuse Progress Bar -->
@@ -4627,6 +4628,7 @@ window.setModeMaps=function(mode,select,wanted){
       }, true);
 
       window.addEventListener('keydown', (e) => {
+        if(e.ctrlKey||e.altKey||e.metaKey)return;
         const editing = e.target?.matches?.('input, textarea, select, [contenteditable]');
         if (window.isCrosshairSettingsOpen?.()) {
           if (e.code === 'Escape') { e.preventDefault(); window.closeCrosshairSettings(); }
@@ -4848,6 +4850,7 @@ window.setModeMaps=function(mode,select,wanted){
       bindFiringButton(rFireBtn, 'right', true);
       bindFiringButton(lFireBtn, 'left', false);
       window.addEventListener('blur', () => {
+        keys.KeyZ=false;
         clearJoyState(); lookPointerId = null;
         isMouseFiring = isKeyboardFiring = isRightTouchFiring = isLeftTouchFiring = false;
         rFireBtn.classList.remove('active-hold');
@@ -5303,13 +5306,13 @@ window.setModeMaps=function(mode,select,wanted){
             const flySpeed = 21;
             player.pos.addScaledVector(wishDir, flySpeed * dt);
             if (keys['Space']) player.pos.y += 14 * dt;
-            if (keys['ControlLeft'] || keys['ShiftLeft']) player.pos.y -= 14 * dt;
+            if (keys.KeyZ || keys['ShiftLeft']) player.pos.y -= 14 * dt;
             player.footY = player.pos.y - EYE_HEIGHT;
             GameMovement.reset(player);
             player.audioRunning=false;player.audioAirTime=0;player.audioJumped=false;player.audioPeak=player.footY;stepDistance=0;
           } else {
             const locked=!!planting()||defusing();
-            const isCrouching = locked || keys['ControlLeft'] || player.crouchToggle;
+            const isCrouching = locked || keys.KeyZ || player.crouchToggle;
             const isWalkingSlow = keys['ShiftLeft'] || player.walkToggle || (joyState.active && joyState.distRatio < 0.52);
             const walkSpeed = ShootingSpread.movementSpeed(getActiveWeapon().id,isCrouching,isWalkingSlow)
               * ShootingSpread.tagMultiplier(player,performance.now());
