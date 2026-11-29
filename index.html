@@ -4254,9 +4254,9 @@ window.setModeMaps=function(mode,select,wanted){
         setTimeout(() => { hm.style.opacity = '0'; }, 120);
       }
 
-      // The hit is instant. Only the short streak moves along the sampled shot.
+      // The hit is instant. Draw a continuous trail from the muzzle as the streak advances.
       const TRACER_SPEED = 650;
-      const TRACER_LENGTH = 5;
+      const TRACER_FADE = .075;
       const TRACER_COLOR = 0xffe331;
       const TRACER_WIDTH_PIXEL_OFFSETS = [-.95, 0, .95];
       function spawnBulletTracer(startPos, endPos, _originalColor, delay = 0) {
@@ -4287,15 +4287,19 @@ window.setModeMaps=function(mode,select,wanted){
 
       function updateTracer(tracer, dt) {
         const {line, position, start, end, right, startWidth, endWidth, distance, duration} = tracer;
+        const previousAge = tracer.age;
         tracer.age += dt;
         if (tracer.age < 0) return true;
         const firstFrame = !tracer.started;
         tracer.started = true;
-        // Even point-blank shots show one frame, including at lower FPS.
-        if (!firstFrame && tracer.age >= duration + .026) return false;
-        const headDistance = Math.min(distance, Math.max(1.4, firstFrame ? 0 : tracer.age * TRACER_SPEED));
+        // Render the complete trail at least once before fading it.
+        if (firstFrame || previousAge < duration) tracer.age = Math.min(tracer.age, duration);
+        const fade = Math.max(0, tracer.age - duration) / TRACER_FADE;
+        if (!firstFrame && fade >= 1) return false;
+        // Start visibly at the muzzle even when the first update arrives late.
+        const firstAge = firstFrame ? Math.min(tracer.age, .008) : tracer.age;
+        const headDistance = Math.min(distance, Math.max(1.4, firstAge * TRACER_SPEED));
         const head = headDistance / distance;
-        const tail = Math.max(0, headDistance - TRACER_LENGTH) / distance;
         const writePoint = (index, t, offset) => {
           const width = (startWidth + (endWidth - startWidth) * t) * offset;
           position.setXYZ(index,
@@ -4304,12 +4308,12 @@ window.setModeMaps=function(mode,select,wanted){
             start.z + (end.z - start.z) * t + right.z * width);
         };
         TRACER_WIDTH_PIXEL_OFFSETS.forEach((offset, i) => {
-          writePoint(i * 2, tail, offset);
+          writePoint(i * 2, 0, offset);
           writePoint(i * 2 + 1, head, offset);
         });
         position.needsUpdate = true;
         line.visible = true;
-        line.material.opacity = .8 * (1 - Math.min(.8, Math.max(0, tracer.age - duration) / .026));
+        line.material.opacity = .8 * (1 - Math.min(1, fade));
         return true;
       }
 
