@@ -4,6 +4,29 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>VALORANT : ASCENT — TACTICAL FPS</title>
+  <script>
+    const assetCacheReady = (() => {
+      if (!window.isSecureContext || !('serviceWorker' in navigator)) return Promise.resolve();
+      const workers = navigator.serviceWorker;
+      const registration = workers.register('./asset-cache-worker.js', {updateViaCache:'none'});
+      if (workers.controller) {
+        registration.catch(() => {});
+        return Promise.resolve();
+      }
+      // Give the first worker a moment to claim the page before downloading media.
+      return new Promise(resolve => {
+        const timer = setTimeout(finish, 1000);
+        function finish() {
+          clearTimeout(timer);
+          workers.removeEventListener('controllerchange', finish);
+          resolve();
+        }
+        workers.addEventListener('controllerchange', finish);
+        if (workers.controller) finish();
+        registration.catch(finish);
+      });
+    })();
+  </script>
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Google Fonts -->
@@ -6758,6 +6781,7 @@ window.setModeMaps=function(mode,select,wanted){
           skipped=true;enter();
         });
         try{
+          await assetCacheReady;
           sfx.init();
           const data=sfx.ctx?[
             ...previews.map(({load})=>load),
