@@ -315,10 +315,12 @@
       get isReloading(){return reloading;},get current(){return shown;},styles};
   }
   window.WeaponViewmodels={create,styles,makeSvg,referenceImages,sourceSize,referencePlacement,
-    viewEndpoints,paperProjection,quadToMatrix,muzzleEdgeY,equipPose};
+    viewEndpoints,paperProjection,quadToMatrix,muzzleEdgeY,equipPose,
+    shoulderRecoil:{RIGHT_SHOULDER,RECOIL_PITCH,RECOIL_YAW,RECOIL_TRAVEL,aimedKick}};
 })();
 (function () {
-  const {create:createSprite,referenceImages,sourceSize,styles}=window.WeaponViewmodels;
+  const {create:createSprite,referenceImages,sourceSize,styles,shoulderRecoil}=window.WeaponViewmodels;
+  const {RIGHT_SHOULDER,RECOIL_PITCH,RECOIL_YAW,RECOIL_TRAVEL,aimedKick}=shoulderRecoil;
   const files = {
     phantom:'Phantom_Rifle', vandal:'Tactical_Rifle_Menu', bulldog:'Bulldog_Rifle', guardian:'Guardian', warden:'Valorant_New_Gun_Warden', knife:'Tactical_Shadow_Blade',
     classic: 'Black_Semi_Automatic_Pistol', shorty: 'Shadowbreaker',
