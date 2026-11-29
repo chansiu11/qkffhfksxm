@@ -2625,6 +2625,20 @@ window.setModeMaps=function(mode,select,wanted){
         });
       }
 
+      const enemyOutlineMaterial=new THREE.MeshBasicMaterial({
+        color:0xffda42, side:THREE.BackSide, depthTest:true, depthWrite:false
+      });
+      enemyOutlineMaterial.skinning=true;
+      enemyOutlineMaterial.onBeforeCompile=shader=>{
+        shader.vertexShader=shader.vertexShader.replace('#include <project_vertex>',`
+          #include <beginnormal_vertex>
+          #include <skinnormal_vertex>
+          vec4 mvPosition=modelViewMatrix*vec4(transformed,1.0);
+          mvPosition.xyz+=normalize(normalMatrix*objectNormal)*.012;
+          gl_Position=projectionMatrix*mvPosition;
+        `);
+      };
+
       function mountCharacterVisual(group, hitMeshes, onlineFacing) {
         loadCharacterAsset().then(asset => {
           if (!asset || group.parent !== scene) return;
@@ -2633,8 +2647,10 @@ window.setModeMaps=function(mode,select,wanted){
           model.scale.set(.86, .80, .86).multiplyScalar(CharacterHitboxes.modelScale);
           model.rotation.y = onlineFacing ? Math.PI : 0;
           const accents = [];
+          const outlineSources=[];
           model.traverse(obj => {
             if (!obj.isSkinnedMesh) return;
+            if(obj.geometry.attributes.normal)outlineSources.push(obj);
             obj.castShadow = true;
             obj.frustumCulled = false;
             if (/^(Petrol visor|Cyan indicators)$/.test(obj.material.name)) {
@@ -2642,11 +2658,21 @@ window.setModeMaps=function(mode,select,wanted){
               accents.push({ material: obj.material, color: obj.material.color.clone(), light: obj.material.emissive.clone() });
             }
           });
+          const outlines=outlineSources.map(obj=>{
+            const rim=new THREE.SkinnedMesh(obj.geometry,enemyOutlineMaterial);
+            rim.bindMode=obj.bindMode;
+            rim.bind(obj.skeleton,obj.bindMatrix);
+            rim.frustumCulled=false;
+            rim.renderOrder=1;
+            rim.visible=false;
+            obj.add(rim);
+            return rim;
+          });
           const mixer = new THREE.AnimationMixer(model);
           const actions = new Map(Array.from(asset.clips, ([name, clip]) => [name, mixer.clipAction(clip)]));
           group.add(model);
           group.userData.character = {
-            mixer, actions, accents, motion: null, isEnemy: null,
+            mixer, actions, accents, outlines, motion: null, isEnemy: null,
             hand: model.getObjectByName('HandL'),
             support: model.getObjectByName('HandR'),
             rightPalm: new THREE.Vector3(-.036,-.064,.072), leftPalm: new THREE.Vector3(.036,-.064,.072),
@@ -2678,6 +2704,7 @@ window.setModeMaps=function(mode,select,wanted){
         }
         if (rig.isEnemy === !!isEnemy) return;
         rig.isEnemy = !!isEnemy;
+        for(const rim of rig.outlines)rim.visible=rig.isEnemy;
         for (const {material, color, light} of rig.accents) {
           material.color.copy(color);
           material.emissive.copy(light);
