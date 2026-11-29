@@ -6019,10 +6019,16 @@ window.setModeMaps=function(mode,select,wanted){
             <p><button type="button" data-inspect>자세히 보기</button>
             <button type="button" data-reload hidden>장전 보기</button>
             <button type="button" data-reset>전체 초기화</button>
-            <button type="button" data-copy>값 복사</button></p>
+            <button type="button" data-copy>값 복사</button>
+            <button type="button" data-paste aria-controls="grip-paste" aria-expanded="false">값 붙여넣기</button></p>
+            <div id="grip-paste" hidden>
+              <label for="grip-paste-json">선택한 무기에 적용할 JSON</label>
+              <textarea id="grip-paste-json" rows="5" spellcheck="false"></textarea>
+              <p><button type="button" data-apply-paste>적용</button></p>
+            </div>
           </fieldset>
           <p role="status">무기와 손 모델을 불러오는 중…</p>
-          <textarea readonly hidden rows="5" aria-label="복사할 조정 값"></textarea>
+          <textarea data-copy-output readonly hidden rows="5" aria-label="복사할 조정 값"></textarea>
           <a href="./">게임으로 돌아가기</a>`;
         const centerDot=document.createElement('span');
         centerDot.id='model-editor-aim-dot';
@@ -6033,6 +6039,10 @@ window.setModeMaps=function(mode,select,wanted){
         const partSelect=panel.querySelector('#grip-part');
         const weaponSelect=panel.querySelector('#grip-weapon');
         const reloadButton=panel.querySelector('[data-reload]');
+        const pasteButton=panel.querySelector('[data-paste]');
+        const pastePanel=panel.querySelector('#grip-paste');
+        const pasteInput=panel.querySelector('#grip-paste-json');
+        const applyPasteButton=panel.querySelector('[data-apply-paste]');
         const jobs=new Map(viewmodel.preloadJobs().map(job=>[job.id,job.load]));
         const editableWeapons=Object.values(WEAPON_CATALOG).filter(spec=>jobs.has(spec.id));
         for(const [slot,label] of [['knife','근접 무기'],['secondary','보조 무기'],['primary','주무기']]){
@@ -6178,11 +6188,72 @@ window.setModeMaps=function(mode,select,wanted){
             await navigator.clipboard.writeText(data);
             status.textContent='조정 값을 복사했어요.';
           }catch{
-            const output=panel.querySelector('textarea');
+            const output=panel.querySelector('[data-copy-output]');
             output.hidden=false;
             output.value=data;
             output.select();
             status.textContent='선택된 값을 복사하세요.';
+          }
+        };
+        function setPasteOpen(open){
+          pastePanel.hidden=!open;
+          pasteButton.setAttribute('aria-expanded',String(open));
+          (open?pasteInput:pasteButton).focus();
+        }
+        pasteButton.onclick=()=>setPasteOpen(pastePanel.hidden);
+        function readPastedPose(text,allowedParts,allowQuickSettings){
+          const data=JSON.parse(text);
+          if(!data?.parts||typeof data.parts!=='object'||Array.isArray(data.parts)){
+            throw new Error('값 복사로 가져온 JSON을 붙여넣으세요.');
+          }
+          const parts={};
+          const index={};
+          let skipped=0;
+          for(const [key,values] of Object.entries(data.parts)){
+            if(!allowedParts.has(key)){
+              skipped++;
+              continue;
+            }
+            const hasEdge=Array.isArray(values)&&values.length===8&&/^forearm[LR]$/.test(key)
+              &&['bottom','left','right'].includes(values[7]);
+            if(!Array.isArray(values)||(values.length!==7&&!hasEdge)
+              ||!values.slice(0,7).every(Number.isFinite)||values[6]<=0){
+              throw new Error(key+'의 위치, 회전 또는 크기 값을 확인하세요.');
+            }
+            parts[key]=values;
+          }
+          if(allowQuickSettings&&data.index!=null){
+            for(const key of Object.keys(knifeGripDefaults)){
+              if(!Object.hasOwn(data.index,key))continue;
+              if(!Number.isFinite(data.index[key]))throw new Error('검지 빠른 조정 값을 확인하세요.');
+              index[key]=data.index[key];
+            }
+          }
+          if(!Object.keys(parts).length&&!Object.keys(index).length){
+            throw new Error('선택한 무기에 적용할 수 있는 조정 값이 없어요.');
+          }
+          return {parts,index,skipped};
+        }
+        applyPasteButton.onclick=()=>{
+          if(weaponSelect.value!==weapon){
+            status.textContent='선택한 무기의 모델이 로드된 후 적용하세요.';
+            return;
+          }
+          try{
+            const allowedParts=new Set(Array.from(partSelect.options,option=>option.value));
+            allowedParts.delete('quick');
+            const {parts,index,skipped}=readPastedPose(pasteInput.value,allowedParts,weapon==='knife');
+            Object.assign(edits,parts);
+            Object.assign(settings,index);
+            pending.add('L');pending.add('R');
+            partFields.forEach(sync=>sync());
+            pasteInput.value='';
+            setPasteOpen(false);
+            const name=WEAPON_CATALOG[weapon].name;
+            status.textContent=name+'에 조정 값을 적용했어요.'
+              +(skipped?' 지원하지 않는 부위 '+skipped+'개를 건너뛰었어요.':'');
+          }catch(error){
+            status.textContent=error instanceof SyntaxError?'붙여넣은 값의 JSON 형식을 확인하세요.':error.message;
           }
         };
         try{
