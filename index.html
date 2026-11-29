@@ -4211,7 +4211,9 @@ window.setModeMaps=function(mode,select,wanted){
           sfx.playKnifeSlash(knifeMode);
           scene.updateMatrixWorld(true);
           const candidates=bots.filter(b=>b.alive && b.team==='enemy').map(bot=>({
-            bot,x:bot.group.position.x,z:bot.group.position.z,footY:bot.footY,yaw:bot.yaw
+            bot,x:bot.group.position.x,z:bot.group.position.z,footY:bot.footY,
+            // Offline models face local +Z. Melee uses camera yaw, whose forward is -Z.
+            yaw:bot.group.rotation.y+Math.PI
           }));
           const hit=MeleeRules.selectTarget(player.pos,player.yaw,player.pitch,knifeMode,candidates,(target,info)=>{
             const dir=new THREE.Vector3(info.dx,info.bodyY-player.pos.y,info.dz);
