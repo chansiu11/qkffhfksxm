@@ -128,11 +128,12 @@ server.on('upgrade', (req, socket, head) => {
 const engine = require('./room-core.js')({
   rooms,send,close,crypto,catalog,ground,ShotgunPellets,ShootingSpread,MeleeRules,
   recordPosition,samplePosition,rayCharacter,MAX_REWIND_MS,
-  sendSnapshot(r,state){
+  sendSnapshot(r,state,defenseState){
     const frame=encodeFrame(1,JSON.stringify(state));
+    const defenseFrame=defenseState===state?frame:encodeFrame(1,JSON.stringify(defenseState));
     for(const p of r.players.values()){
       const c=p.client;
-      if(c&&!c.closed&&c.socket.writable&&!c.socket.destroyed&&c.socket.writableLength<8*1024)c.socket.write(frame);
+      if(c&&!c.closed&&c.socket.writable&&!c.socket.destroyed&&c.socket.writableLength<8*1024)c.socket.write(p.team==='defense'?defenseFrame:frame);
     }
   }
 });

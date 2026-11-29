@@ -104,7 +104,7 @@ window.MatchAnnouncer = (() => {
         }else{
           if(last.allies>1&&next.allies===1)events.push('lastAlly');
           if(last.enemies>1&&next.enemies===1)events.push('lastEnemy');
-          if(next.drop&&next.dropKey!==last.dropKey&&next.phase==='combat')events.push(next.drop);
+          if(next.side==='defense'&&next.drop&&next.dropKey!==last.dropKey&&next.phase==='combat')events.push(next.drop);
         }
         const threshold=[10,30,60].find(n=>crossed(n,last.timer,next.timer));
         if(threshold&&!events.length)events.push({10:'ten',30:'thirty',60:'sixty'}[threshold]);

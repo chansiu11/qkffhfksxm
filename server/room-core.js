@@ -144,7 +144,7 @@ function resumeRoom(c, msg) {
   if (old && old !== c) close(old, true);
   send(c, {type:'resumed',id:p.id,token:p.sessionToken,team:p.team,
     started:r.started,room:lobbyInfo(r)});
-  if (r.started&&!r.hostMode) send(c, snapshot(r));
+  if (r.started&&!r.hostMode) send(c, snapshotForDefense(snapshot(r),r,p.team));
   broadcastLobby(r);
 }
 function resetRound(r) {
@@ -152,7 +152,7 @@ function resetRound(r) {
   r.phase = 'buy';
   r.until = Date.now() + 16000;
   r.spike = null;
-  r.drops=[]; r.dropSeq=0;
+  r.drops=[]; r.dropSeq=0; r.defenderSpikeKey=null;
   r.carrier=null;
   const [x,spawnZ]=ground.maps[r.map].labels['Attacker Side Spawn'];
   const z=spawnZ-1.25;
@@ -673,8 +673,37 @@ function snapshot(r) {
     scores:r.scores,host:r.host,winRounds:r.winRounds,spike:r.spike,carrier:r.carrier,drops:r.drops,
     players:roomUsers(r).map(p=>({id:p.id,kills:r.mode==='deathmatch'?p.kills:undefined,deaths:r.mode==='deathmatch'?p.deaths:undefined,life:p.life,respawnIn:p.respawnAt&&!p.alive?q(Math.max(0,(p.respawnAt-now)/1000)):undefined,name:p.name,team:p.team,x:q(p.x),y:q(p.y),z:q(p.z),footY:q(p.footY),yaw:q(p.yaw),pitch:q(p.pitch),spikeSelected:!!p.spikeSelected,aiming:!!p.aiming,hp:p.hp,armor:p.armor,alive:p.alive,credits:p.credits,inventory:p.inventory,weapon:p.weapon,mag:p.mag,reserve:p.reserve,reloading:p.reloading,reloadWeapon:p.reloadWeapon,spikeAction:spikeAction(r,p,now)}))};
 }
+function trackDefenderSpikeSight(r){
+  const dropped=r.phase==='combat'&&r.drops?.find(item=>item.id==='spike'&&item.key!=='spawn-spike');
+  if(!dropped){r.defenderSpikeKey=null;return;}
+  if(r.defenderSpikeKey===dropped.key)return;
+  r.defenderSpikeKey=null;
+  const half=Math.tan(75*Math.PI/360);
+  for(const p of r.players.values()){
+    if(p.team!=='defense'||!p.alive||!p.client||p.client.closed)continue;
+    const dx=dropped.x-p.x,dy=dropped.y+.24-p.y,dz=dropped.z-p.z;
+    const distance=Math.hypot(dx,dy,dz);
+    const forward=-Math.sin(p.yaw)*dx-Math.cos(p.yaw)*dz;
+    const depth=forward*Math.cos(p.pitch)+dy*Math.sin(p.pitch);
+    const side=dx*Math.cos(p.yaw)-dz*Math.sin(p.yaw);
+    const up=dy*Math.cos(p.pitch)-forward*Math.sin(p.pitch);
+    if(distance>=.25){
+      if(depth<=0||Math.abs(side)>depth*half*16/9||Math.abs(up)>depth*half)continue;
+      const range=distance-.06;
+      if(mapImpact(r,p.x,p.y,p.z,dx/distance,dy/distance,dz/distance,range).impactDistance<range)continue;
+    }
+    r.defenderSpikeKey=dropped.key;
+    break;
+  }
+}
+function snapshotForDefense(state,r,team){
+  return team==='defense'&&r.defenderSpikeKey?{...state,defenderSpikeKey:r.defenderSpikeKey}:state;
+}
 function broadcastState(r) {
-  if(r.started)sendSnapshot(r,snapshot(r));
+  if(!r.started)return;
+  trackDefenderSpikeSight(r);
+  const state=snapshot(r);
+  sendSnapshot(r,state,snapshotForDefense(state,r,'defense'));
 }
 function step(r,now){
   if(!r.started)return;

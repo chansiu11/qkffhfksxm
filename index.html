@@ -12,7 +12,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&family=Rajdhani:wght@600;700&family=Teko:wght@600;700&display=swap" rel="stylesheet">
   <script src="match-plans.js?v=map-barrier-layout5"></script>
   <script src="config.js?v=spike-blast"></script>
-  <script src="host-transport.js?v=spike-blast"></script>
+  <script src="host-transport.js?v=defender-spike-sight"></script>
   <script src="movement-physics.js?v=move25"></script>
   <script src="multiplayer-client.js?v=spike-blast"></script>
   <link rel="stylesheet" href="menu.css" />
@@ -22,7 +22,7 @@
   <script defer src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/utils/SkeletonUtils.js"></script>
   <script src="server/hit-registry.js?v=character-scale"></script>
   <script src="match-samples.js?v=equip-recording3"></script>
-  <script src="match-announcer.js?v=uploaded-recordings"></script>
+  <script src="match-announcer.js?v=defender-spike-sight"></script>
   <script src="melee-rules.js?v=equipment2"></script>
   <script src="shotgun-pellets.js"></script>
   <script src="shooting-spread.js?v=weapon-leg-values2"></script>
@@ -2304,7 +2304,7 @@ window.setModeMaps=function(mode,select,wanted){
         Pinky1L:[0,0,0,-3,17,-36,1],
         forearmR:[-0.015,0.026,-0.191,33,-11,-4,1],
         weapon:[0.039,-0.007,0.009,-34,-14,-8,1.3],
-        handR:[-0.074,-0.037,0,1,-1,29,1.5]
+        handR:[-0.058,-0.037,0,15,-5,4,1.5]
       };
       const classicPartDefaults={
         weapon:[-0.015,-0.013,-0.007,4,-20,7,1.26],
@@ -3540,6 +3540,7 @@ window.setModeMaps=function(mode,select,wanted){
       function startNewRound() {
         roundEliminations=personalEliminations=0;
         announcerCasualties.clear();
+        offlineSpottedSpike=lastSpottedSpikeNotice=null;
         blastAt=-Infinity;plantBegan=null;syncLoot([]);offlineCarrier=false;deathView=null;setSpikeHeld(false);
         resetRoundStartAudio();
         clearTimeout(roundTransitionTimer);roundTransitionTimer=0;roundTransitionDeadline=0;
@@ -5378,6 +5379,22 @@ window.setModeMaps=function(mode,select,wanted){
         spikeRay.set(pos,spikeDir);spikeRay.far=Math.max(0,distance-.06);
         return !spikeRay.intersectObjects(mapTargetMeshes,false).length;
       }
+      let offlineSpottedSpike=null, lastSpottedSpikeNotice=null;
+      function defenderSpottedSpike(){
+        if(roomState.playerSide!=='defense'||matchState.phase!=='combat')return null;
+        const mp=window.MP;
+        const dropped=Array.from(loot.values()).find(({item})=>item.id==='spike'&&item.key!=='spawn-spike')?.item;
+        if(mp.active)return dropped&&mp.state?.defenderSpikeKey===dropped.key?dropped:null;
+        if(!dropped){offlineSpottedSpike=null;return null;}
+        if(offlineSpottedSpike===dropped.key)return dropped;
+        const seen=player.alive&&seesDroppedSpike(player.pos,player.yaw,player.lookPitch??player.pitch,dropped);
+        if(seen||bots.some(b=>b.alive&&b.team==='ally'&&seesDroppedSpike(
+          spikeEye.set(b.group.position.x,b.footY+EYE_HEIGHT,b.group.position.z),b.yaw||0,b.pitch||0,dropped))){
+          offlineSpottedSpike=dropped.key;
+          return dropped;
+        }
+        return null;
+      }
       function spikeRadarPoint(){
         if(matchState.spikePlanted)return matchState.spikePos;
         let dropped;
@@ -5388,10 +5405,7 @@ window.setModeMaps=function(mode,select,wanted){
           const id=window.MP.active&&window.MP.state?.carrier;
           return id?bots.find(b=>b.id===id&&b.alive)?.group.position:null;
         }
-        if(!dropped)return null;
-        if(player.alive&&seesDroppedSpike(player.pos,player.yaw,player.lookPitch??player.pitch,dropped))return dropped;
-        return bots.some(b=>b.alive&&b.team==='ally'&&seesDroppedSpike(
-          spikeEye.set(b.group.position.x,b.footY+EYE_HEIGHT,b.group.position.z),b.yaw||0,b.pitch||0,dropped))?dropped:null;
+        return defenderSpottedSpike();
       }
       function drawAscentRadar() {
         const w = radarCanvas.width, h = radarCanvas.height;
@@ -6131,12 +6145,14 @@ window.setModeMaps=function(mode,select,wanted){
             if(bot.team==='ally')allies++;
             else if(bot.team==='enemy')enemies++;
           }
-          if(matchState.phase==='combat'&&roomState.playerSide==='attack'){
-            for(const {item} of loot.values())if(item.id==='spike'&&item.key!=='spawn-spike'){
-              drop=droppedSpikeCue(item);dropKey=item.key;
-              break;
-            }
+          const spotted=defenderSpottedSpike();
+          if(spotted){
+            drop=droppedSpikeCue(spotted);
+            dropKey=spotted.key;
+            if(lastSpottedSpikeNotice!==dropKey)
+              showRoundBanner('수비팀 공유','떨어진 스파이크를 발견했습니다');
           }
+          lastSpottedSpikeNotice=dropKey;
         }
         const target=(mp.active?mp.room?.winRounds:roomState.winRounds)||roomState.winRounds;
         matchAnnouncer.watch({phase:matchState.phase,timer:matchState.timer,round:matchState.round,

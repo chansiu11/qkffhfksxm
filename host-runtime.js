@@ -1,7 +1,7 @@
 /* Dedicated browser worker: uses the same room engine as Render. */
 'use strict';
 self.window=self;
-importScripts('match-plans.js?v=audio22','config.js?v=spike-blast','shotgun-pellets.js','shooting-spread.js?v=weapon-leg-values2','melee-rules.js','server/room-core.js?v=spike-blast');
+importScripts('match-plans.js?v=audio22','config.js?v=spike-blast','shotgun-pellets.js','shooting-spread.js?v=weapon-leg-values2','melee-rules.js','server/room-core.js?v=defender-spike-sight');
 self.module={exports:{}};
 importScripts('server/hit-registry.js?v=character-scale');
 const registry=self.module.exports;
@@ -14,7 +14,7 @@ function remove(peer){if(!peer||peer.closed)return;peer.closed=true;peers.delete
 fetch('server/weapons.json?v=armory20').then(r=>{if(!r.ok)throw Error('catalog unavailable');return r.json();}).then(catalog=>{
   core=createRoomCore({rooms,send,close:remove,crypto:self.crypto,catalog,ground:AscentGround,
     ShotgunPellets,ShootingSpread,MeleeRules,...registry,
-    sendSnapshot(r,state){for(const p of r.players.values())send(p.client,state);}
+    sendSnapshot(r,state,defenseState){for(const p of r.players.values())send(p.client,p.team==='defense'?defenseState:state);}
   });
   postMessage({type:'ready'});
 }).catch(()=>postMessage({type:'failed'}));
