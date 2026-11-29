@@ -177,7 +177,7 @@ function resetRound(r) {
   }
   emitRoom(r, { type: 'round', round: r.round });
 }
-function endRound(r, team, reason) {
+function endRound(r, team, reason, blast=null, blastVictims=[]) {
   if (r.phase === 'round_end' || !r.started) return;
   if(deathmatch(r))return;
   for(const p of roomUsers(r))p.wonLast=p.team===team;
@@ -185,7 +185,7 @@ function endRound(r, team, reason) {
   r.phase = 'round_end';
   r.until = Date.now() + 3500;
   for (const p of r.players.values()) p.credits = clamp(p.credits + (team === p.team ? 3000 : 1900), 0, 9000);
-  emitRoom(r, { type: 'round_end', team, reason });
+  emitRoom(r, { type: 'round_end', team, reason, ...(blast&&{blast,blastVictims}) });
 }
 function start(r) {
   if(duel(r)&&roomUsers(r).length>4)return notify(r.players.get(r.host).client,'난투는 4명 이하만 가능합니다.');
@@ -699,7 +699,24 @@ function step(r,now){
   if (now>=r.until) {
     if (r.phase==='buy'){r.phase='combat';r.until=now+100000;}
     else if(r.phase==='combat')endRound(r,'defense','TIME EXPIRED');
-    else if(r.phase==='planted')endRound(r,'attack','SPIKE DETONATED');
+    else if(r.phase==='planted'){
+      const blast=r.spike;
+      const victims=[];
+      if(blast){
+        for(const p of roomUsers(r)){
+          if(!p.alive||!ground.inSpikeBlast(blast,p.x,p.footY,p.z))continue;
+          p.hp=p.armor=0;
+          p.alive=false;
+          p.reloading=p.heldSpike=false;
+          p.reloadWeapon=null;
+          p.actionFrom=0;
+          dropDefeatedWeapon(r,p);
+          victims.push(p.id);
+        }
+      }
+      r.spike=null;
+      endRound(r,'attack','SPIKE DETONATED',blast,victims);
+    }
     else if(r.phase==='round_end') {
       if(Math.max(r.scores.attack,r.scores.defense)>=r.winRounds) {
         r.started=false;r.phase='waiting';emitRoom(r,{type:'match_end',scores:r.scores});broadcastLobby(r);return;

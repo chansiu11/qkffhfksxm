@@ -11,10 +11,10 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&family=Rajdhani:wght@600;700&family=Teko:wght@600;700&display=swap" rel="stylesheet">
   <script src="match-plans.js?v=map-barrier-layout5"></script>
-  <script src="config.js?v=arena-gates4"></script>
-  <script src="host-transport.js?v=character-scale"></script>
+  <script src="config.js?v=spike-blast"></script>
+  <script src="host-transport.js?v=spike-blast"></script>
   <script src="movement-physics.js?v=move25"></script>
-  <script src="multiplayer-client.js?v=round-cues"></script>
+  <script src="multiplayer-client.js?v=spike-blast"></script>
   <link rel="stylesheet" href="menu.css" />
   <!-- Three.js r128 -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -32,6 +32,10 @@
   <script src="weapon-viewmodels.js?v=recoil-arm-streak"></script>
 
   <style>
+    #hud-spike-timer { color: #d50028; width: 28px; height: 28px; margin: 2px 0; animation: spike-timer-pulse 1s ease-in-out infinite; }
+    #hud-spike-timer[hidden], #hud-timer-text[hidden] { display: none; }
+    @keyframes spike-timer-pulse { 50% { opacity: .26; } }
+    @media (prefers-reduced-motion: reduce) { #hud-spike-timer { animation: none; } }
     :root {
       --val-red: #ff4655;
       --val-teal: #38e2c7;
@@ -634,6 +638,10 @@
           <div class="val-top-trapezoid bg-[#ece8e1] text-[#0f1923] px-5 sm:px-7 py-1 flex flex-col items-center min-w-[106px] sm:min-w-[136px] shadow-xl">
             <div id="hud-round-label" class="text-[9px] font-num font-extrabold tracking-widest text-[#0f1923]/75 uppercase">ROUND 1</div>
             <div id="hud-timer-text" class="font-num text-xl sm:text-3xl font-black text-[#0f1923] leading-none my-0.5">0:20</div>
+            <svg id="hud-spike-timer" viewBox="0 0 24 24" role="img" aria-label="스파이크 설치됨" hidden>
+              <path fill="currentColor" d="M12 1 16 6v9l-4 4-4-4V6zm-5 8-4 5v5l5-2-1-2zm10 0 4 5v5l-5-2 1-2zm-7 11 2 3 2-3-2 1z"/>
+              <path fill="#ffe8ed" d="m12 7 2 3-2 4-2-4z"/>
+            </svg>
           </div>
 
           <!-- Enemy Score -->
@@ -3354,7 +3362,6 @@ window.setModeMaps=function(mode,select,wanted){
         resetADS();resetCameraEffects();GameMovement.reset(player);resetMovementAudio(player);
         isSpikeKeyHeld=false;isKeyboardFiring=false;isMouseFiring=false;isLeftTouchFiring=false;isRightTouchFiring=false;
         document.getElementById('hud-phase-badge').textContent='대전 종료 · 자유 이동 / 대기실 버튼으로 종료';
-        document.getElementById('hud-timer-text').textContent='END';
         document.getElementById('hud-context-prompt').classList.add('hidden');
         document.getElementById('spike-action-box').classList.add('hidden');
         document.getElementById('spectator-banner').classList.add('hidden');
@@ -3432,7 +3439,18 @@ window.setModeMaps=function(mode,select,wanted){
       function hudVisible(el,visible){
         if(el&&el.classList.contains('hidden')===visible)el.classList.toggle('hidden',!visible);
       }
+      function updateMatchTimer(){
+        const timer=hudElement('hud-timer-text'), icon=hudElement('hud-spike-timer');
+        const planted=matchState.phase==='planted'&&matchState.spikePlanted;
+        timer.hidden=planted;
+        icon.toggleAttribute('hidden',!planted);
+        if(planted)return;
+        const seconds=Math.max(0,Math.ceil(matchState.timer));
+        hudText(timer,matchState.phase==='post_match'?'END':
+          `${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`);
+      }
       function updateHUD() {
+        updateMatchTimer();
         const mode=window.MP.active ? window.MP.room?.mode : null;
         const dm=mode==='deathmatch';
         const hud=hudElement('ingame-hud');
@@ -5280,11 +5298,16 @@ window.setModeMaps=function(mode,select,wanted){
         playSpikeClip('planted', 'countdown', p.x, p.y, p.z, false, Math.max(0, 45 - matchState.timer));
       }
 
-      function spikeRoundResult(reason) {
+      function spikeRoundResult(reason, blastPosition) {
         stopSpikeClip('countdown');
-        const p = matchState.spikePos;
+        const p = blastPosition||matchState.spikePos;
         if (/defused|해체/i.test(reason)) playSpikeClip('defused', 'result', p.x, p.y, p.z, false);
-        else if (/detonat|explod|explosion|폭발/i.test(reason)) {blast.position.copy(p);blastAt=performance.now();playSpikeClip('boom', 'result', p.x, p.y, p.z, false);}
+        else if (/detonat|explod|explosion|폭발/i.test(reason)) {
+          spikeMesh.visible=false;
+          blast.position.copy(p);
+          blastAt=performance.now();
+          playSpikeClip('boom', 'result', p.x, p.y, p.z, false);
+        }
       }
       function gameSound(kind,x,z,own=false,y=AscentGround.height(activeMap,x,z)+.8,weapon){
         if (kind === 'half') { spikeHalf = true; return; }
@@ -5826,15 +5849,29 @@ window.setModeMaps=function(mode,select,wanted){
               endRound(defWin, 'TIME EXPIRED');
             } else if (matchState.phase === 'planted') {
               const atkWin = roomState.playerSide === 'attack' ? 'ally' : 'enemy';
+              const spike=matchState.spikePos;
+              if(player.alive&&AscentGround.inSpikeBlast(spike,player.pos.x,player.footY,player.pos.z)){
+                player.hp=player.armor=0;
+                player.alive=false;
+                resetADS();
+                player.spectateIdx=0;
+                flashDamage();
+              }
+              for(const bot of bots){
+                const {x,z}=bot.group.position;
+                if(bot.alive&&AscentGround.inSpikeBlast(spike,x,bot.footY,z)){
+                  bot.hp=bot.armor=0;
+                  bot.alive=false;
+                  bot.group.visible=false;
+                }
+              }
+              matchState.spikePlanted=false;
               endRound(atkWin, 'SPIKE DETONATED');
             }
           }
         }
 
-        const sec = Math.max(0, Math.ceil(matchState.timer));
-        const m = Math.floor(sec / 60);
-        const s = String(sec % 60).padStart(2, '0');
-        hudText(hudElement('hud-timer-text'), matchState.spikePlanted ? `SPIKE ${sec}s` : `${m}:${s}`);
+        updateMatchTimer();
 
         const inSite = gameSpikeSiteAt(player.pos.x, player.pos.z, player.footY);
         const promptEl = document.getElementById('hud-context-prompt');
@@ -5864,7 +5901,7 @@ window.setModeMaps=function(mode,select,wanted){
               spikeMesh.visible = true;
               player.credits = Math.min(9000, player.credits + 300);
               boxEl.classList.add('hidden');
-              document.getElementById('hud-phase-badge').textContent = `스파이크 설치 완료 (${inSite} SITE) — 45초 후 폭발`;
+              document.getElementById('hud-phase-badge').textContent = `스파이크 설치 완료 (${inSite} SITE)`;
               showRoundBanner(`SITE ${inSite} COMPROMISED`, '스파이크 설치 완료');
               updateHUD();
             }
@@ -6042,7 +6079,7 @@ window.setModeMaps=function(mode,select,wanted){
         previewSource=source;
         source.start();
       });
-      function announceRoundResult(side,reason){
+      function announceRoundResult(side,reason,blastVictims=[]){
         const events=[];
         if(/defused|해체/i.test(reason||''))events.push('defused');
         const mp=window.MP;
@@ -6052,7 +6089,7 @@ window.setModeMaps=function(mode,select,wanted){
             {id:'YOU',team:roomState.playerSide,alive:player.alive},
             ...bots.map(bot=>({id:bot.name,team:bot.team==='ally'?roomState.playerSide:other,alive:bot.alive}))
           ];
-          events.push(...window.MatchAnnouncer.roundAwards(roster,side,announcerCasualties));
+          events.push(...window.MatchAnnouncer.roundAwards(roster.filter(Boolean).map(p=>blastVictims.includes(p.id)?{...p,alive:false}:p),side,announcerCasualties));
         }
         events.push(side==='attack'?'attackWin':side==='defense'?'defenseWin':'roundLoss');
         matchAnnouncer.play(events);
@@ -6258,7 +6295,7 @@ window.setModeMaps=function(mode,select,wanted){
           blast.visible=matchState.inMatch && age>=0 && age<expand+hold+collapse;
           if(blast.visible){
             const t=Math.max(0,Math.min(1,(age-expand-hold)/collapse));
-            const radius=35*Math.min(1,age/expand)*(1-t*t*(3-2*t));
+            const radius=AscentGround.spikeBlastRadius*Math.min(1,age/expand)*(1-t*t*(3-2*t));
             blast.scale.setScalar(Math.max(.001,radius));
             blast.material.opacity=.97;
           }

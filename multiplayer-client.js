@@ -382,7 +382,11 @@
           this.spikePlanter=data.spike.planter??this.state?.carrier??this.spikePlanter;
           a.showRoundBanner('SITE ' + data.spike.site, '스파이크 설치 완료');
           break;
-        case 'round_end': a.spikeRoundResult(data.reason); a.announceRoundResult(data.team,data.reason); a.showRoundBanner(data.reason, data.team === a.roomState.playerSide ? '라운드 WON' : '라운드 LOST'); break;
+        case 'round_end':
+          a.spikeRoundResult(data.reason,data.blast);
+          a.announceRoundResult(data.team,data.reason,data.blastVictims);
+          a.showRoundBanner(data.reason, data.team === a.roomState.playerSide ? '라운드 WON' : '라운드 LOST');
+          break;
         case 'match_end':
           a.announceMatchResult(data.team||data.winner);
           a.resetChat();
@@ -650,8 +654,6 @@
       for (const [id,b] of this.peers) {
         if (!present.has(id)) { a.scene.remove(b.group); this.peers.delete(id); const ix = a.bots.indexOf(b); if (ix>=0) a.bots.splice(ix,1); }
       }
-      const seconds = Math.max(0,Math.ceil(state.timer));
-      document.getElementById('hud-timer-text').textContent = state.spike ? `스파이크 ${seconds}s` : `${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`;
       a.updateHUD();
     },
     removePeers() {

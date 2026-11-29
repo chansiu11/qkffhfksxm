@@ -600,7 +600,11 @@ if (typeof window !== "undefined") window.GAME_SERVER_URL = 'https://qkffhfksxm-
       pos.x+=c*px+s*pz;pos.z+=-s*px+c*pz;
     }
   }
-  const ground={stairHeight,resolve,maps,gates,interactives,stopAtGate,height,hitDistance,siteAt,limit};
+  const spikeBlastRadius=35;
+  function inSpikeBlast(spike,x,footY,z){
+    return Math.hypot(x-spike.x,footY-spike.y,z-spike.z)<=spikeBlastRadius;
+  }
+  const ground={stairHeight,resolve,maps,gates,interactives,stopAtGate,height,hitDistance,siteAt,limit,spikeBlastRadius,inSpikeBlast};
   if(typeof module==='object')module.exports=ground;
   else window.AscentGround=ground;
 })();
