@@ -34,7 +34,8 @@ function send(c, msg) {
   if (!c || c.closed || !c.socket.writable || c.socket.destroyed) return false;
   // Movement snapshots are disposable. Drop outdated states rather than building
   // up seconds of buffering over a slow phone or unstable mobile network.
-  if (msg.type === 'state' && c.socket.writableLength > 24 * 1024) return false;
+  const kind=msg.type==='host_output'||msg.type==='host_input'?msg.data?.type:msg.type;
+  if ((kind==='state'||kind==='move')&&c.socket.writableLength>24*1024)return false;
   writeFrame(c.socket, 1, JSON.stringify(msg));
   return true;
 }
@@ -59,13 +60,16 @@ function close(c, immediate = false) {
   const p = r.players.get(c.id);
   if (!p || p.client !== c) return; // superseded by a resumed connection
   p.client = null;
-  if(r.hostMode&&r.host===p.id)fallbackRoom(r,'방장 연결 종료');
+  if(immediate&&r.hostMode&&r.host===p.id)endHostMatch(r,'방장이 나갔습니다.');
   if (immediate) { removePlayer(r, c.id); return; }
   p.disconnectedAt = Date.now();
   // Preserve the player identity, team, round and inventory during short outages.
   // A room on a restarted free-tier instance cannot be recovered without DB storage.
   p.rejoinTimer = setTimeout(() => {
-    if (!p.client && r.players.get(p.id) === p) removePlayer(r, p.id);
+    if (!p.client && r.players.get(p.id) === p) {
+      if(r.hostMode&&r.host===p.id)endHostMatch(r,'방장이 재연결하지 못했습니다.');
+      removePlayer(r,p.id);
+    }
   }, REJOIN_GRACE_MS);
   p.rejoinTimer.unref?.();
   broadcastLobby(r);
@@ -139,19 +143,20 @@ const engine = require('./room-core.js')({
 });
 const {start,step,broadcastLobby,broadcastState,lobbyInfo,emitRoom}=engine;
 const CONTROL=new Set(['host_opt','host_signal','host_input','host_output','host_abort','host_finish','host_alive']);
-function fallbackRoom(r,reason){
+function endHostMatch(r,reason){
   if(!r.hostMode)return;
-  r.hostMode=false;r.started=false;
-  const online=[...r.players.values()].filter(p=>p.client&&!p.client.closed);
-  if(!online.some(p=>p.id===r.host))r.host=online[0]?.id||r.host;
-  emitRoom(r,{type:'host_fallback',reason});
-  if(online.length)start(r);
-  else broadcastLobby(r);
+  r.hostMode=false;r.started=false;r.phase='waiting';
+  emitRoom(r,{type:'host_complete',reason});
+  broadcastLobby(r);
 }
 function receive(c,m){
   if(!m||typeof m!=='object'||Array.isArray(m)||typeof m.type!=='string')return;
   const r=c.room,p=r?.players.get(c.id);
-  if(!p)return engine.receive(c,m);
+  if(!p){
+    engine.receive(c,m);
+    if(m.type==='resume'&&c.room?.hostMode&&c.room.host===c.id)c.room.hostAliveAt=Date.now();
+    return;
+  }
   if(m.type==='host_opt'){
     if(!r.started){p.direct=m.enabled===true;broadcastLobby(r);}
     return;
@@ -189,14 +194,15 @@ function receive(c,m){
     return;
   }
   if(m.type==='host_alive'){if(r.hostMode&&p.id===r.host&&m.run===r.hostRun)r.hostAliveAt=Date.now();return;}
-  if(m.type==='host_abort'){if(r.hostMode&&p.id===r.host)fallbackRoom(r,'방장 연결 문제');return;}
+  if(m.type==='host_abort'){if(r.hostMode&&p.id===r.host)endHostMatch(r,'방장 경기 처리에 문제가 발생했습니다.');return;}
   if(m.type==='host_finish'){
-    if(r.hostMode&&p.id===r.host){emitRoom(r,{type:'host_complete'});r.hostMode=false;r.started=false;r.phase='waiting';broadcastLobby(r);}
+    if(r.hostMode&&p.id===r.host)endHostMatch(r);
     return;
   }
   if(r.hostMode&&!['ping','leave','resume'].includes(m.type))return;
   engine.receive(c,m);
 }
-setInterval(()=>{const now=Date.now();for(const room of rooms.values()){if(room.hostMode){if(now-room.hostAliveAt>10000)fallbackRoom(room,'방장 응답 없음');}else step(room,now);}},TICK_MS).unref();
+setInterval(()=>{const now=Date.now();for(const room of rooms.values()){if(room.hostMode){if(room.players.get(room.host)?.client&&now-room.hostAliveAt>REJOIN_GRACE_MS)
+  endHostMatch(room,'방장 응답이 없어 P2P 경기를 종료했습니다.');}else step(room,now);}},TICK_MS).unref();
 server.listen(PORT,process.env.BIND_HOST || '0.0.0.0',()=>console.log(`Realtime game server ready on :${PORT}`));
 module.exports={server,rooms};

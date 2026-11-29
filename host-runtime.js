@@ -32,7 +32,7 @@ onmessage=ev=>{
       core.spawn(p,i,l.map);room.players.set(u.id,p);
     });
     core.start(room);core.broadcastState(room);
-    timer=setInterval(()=>{if(room?.started)core.step(room,Date.now());else{clearInterval(timer);timer=null;postMessage({type:'finished'});}},100);
+    timer=setInterval(()=>{if(room?.started)core.step(room,Date.now());else{clearInterval(timer);timer=null;postMessage({type:'finished'});}},50);
   }else if(m.type==='input'&&room?.started&&m.data&&typeof m.data.type==='string'&&!forbidden.has(m.data.type)){
     const c=peers.get(m.from);if(c&&!c.closed)core.receive(c,m.data);
   }else if(m.type==='left')remove(peers.get(m.id));

@@ -14,7 +14,7 @@
       this.status('온라인 서버에 연결하지 않았습니다.');
       // Fast heartbeat and measured network RTT; never label a prediction as real ping.
       this.heartbeat = setInterval(() => {
-        if (this.socket?.readyState !== WebSocket.OPEN) return;
+        if (this.socket?.readyState !== WebSocket.OPEN&&!this.hostTransport?.directReady) return;
         const seq = ++this.pingSeq;
         this.pingSent.set(seq, performance.now());
         if (this.pingSent.size > 8) this.pingSent.delete(this.pingSent.keys().next().value);
@@ -36,7 +36,8 @@
     rawSend(value) {
       if (this.socket?.readyState === WebSocket.OPEN) {
         // Position packets are replaceable. Never overload a clogged connection.
-        if (value.type === 'move' && this.socket.bufferedAmount > 8192) return false;
+        const kind=value.type==='host_input'||value.type==='host_output'?value.data?.type:value.type;
+        if ((kind==='move'||kind==='state')&&this.socket.bufferedAmount>8192)return false;
         try { this.socket.send(JSON.stringify(value)); return true; } catch (_) { return false; }
       }
       return false;
@@ -137,7 +138,7 @@
     scheduleReconnect(delay) {
       clearTimeout(this.reconnectTimer);
       if (!this.reconnecting || this.disconnecting) return;
-      if (performance.now()-this.reconnectStarted > 40000) {
+      if (performance.now()-this.reconnectStarted > 40000&&!this.hostTransport?.directReady) {
         this.reconnecting = false; this.active = false;
         this.status('재접속 실패 · 방 정보를 확인해 주세요.', true);
         if (this.api.matchState.inMatch) this.api.openEntryScreen();
@@ -157,7 +158,10 @@
         case 'host_input': this.hostTransport?.relayInput(data);break;
         case 'host_output': this.hostTransport?.relayOutput(data);break;
         case 'host_complete':
-          this.hostTransport?.fallback();if(this.started)this.receive({type:'match_end'});break;
+          this.hostTransport?.fallback();
+          if(this.started)this.receive({type:'match_end'});
+          if(data.reason)this.status(data.reason,true);
+          break;
         case 'host_peer_left': this.hostTransport?.left(data.id);break;
         case 'host_fallback':
           this.hostTransport?.fallback();this.started=false;this.lastRound=0;this.removePeers();
@@ -821,7 +825,8 @@
       if(held!==this.lastSpike) {
         if (this.send({type:'spike',held})) this.lastSpike=held;
       }
-      const interval=this.socket?.bufferedAmount>4096?130:(this.rtt!=null&&this.rtt>140?80:65);
+      const interval=this.hostTransport?.directReady?33:
+        this.socket?.bufferedAmount>4096?130:(this.rtt!=null&&this.rtt>140?80:65);
       if(now-this.lastSent < interval)return;
       // Do not flood the room with identical stationary/aim-still packets.
       // A periodic 600ms refresh keeps server presence and hold state alive.

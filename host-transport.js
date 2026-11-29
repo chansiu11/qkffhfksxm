@@ -3,10 +3,10 @@
 'use strict';
 const CONTROL=new Set(['create','join','resume','leave','host_opt','host_signal','host_input','host_output','host_abort','host_finish','host_alive']);
 function make(mp){
-  let room=null,worker=null,workerReady=false,mode=false,enabled=false,epoch=0,lastWorkerAt=0;
+  let room=null,worker=null,workerReady=false,mode=false,enabled=false,epoch=0,lastWorkerAt=0,healthTimer=null;
   const links=new Map(),early=[];
   let invitationDismissed=false,requestWasOn=false,withdrawing=false;
-  const privacyNotice='신뢰하는 참가자끼리만 직접 연결하세요. WebRTC 연결에서는 상대방에게 네트워크 주소가 노출될 수 있습니다. 방장이 경기를 제어하며 연결이 끊기면 경기가 재시작될 수 있습니다.';
+  const privacyNotice='신뢰하는 참가자끼리만 직접 연결하세요. WebRTC 연결에서는 상대방에게 네트워크 주소가 노출될 수 있습니다. 방장이 경기를 제어하며 연결이 끊기면 방장과 재연결할 수 없으면 경기가 종료될 수 있습니다.';
   let diagnostics=null,reading=false,lastRead=0,lastProbeRoute=null;
   const workerProbes=new Map();
   function noteWorkerProbe(from,data){
@@ -54,7 +54,24 @@ function make(mp){
   }
   const raw=m=>mp.rawSend(m);
   function clearLink(id){const l=links.get(id);if(!l)return;links.delete(id);try{l.pc.close();}catch(_){}}
-  function stopWorker(){workerProbes.clear();if(worker)worker.terminate();worker=null;workerReady=false;}
+  function maintainHost(){
+    if(!mode||!isHost())return;
+    const now=performance.now();
+    if(worker&&now-lastWorkerAt<15000)raw({type:'host_alive',run:room.hostRun});
+    for(const p of room.players){
+      if(p.id===mp.myId||!p.direct||p.online===false)continue;
+      const link=links.get(p.id);
+      if(!link){
+        try{createLink(p.id,true);}catch(_){}
+      }else if(now-link.lastOfferAt>=5000&&(link.dc?.readyState!=='open'||['disconnected','failed'].includes(link.pc.connectionState))){
+        if(link.dc?.readyState==='closed'){
+          clearLink(p.id);
+          try{createLink(p.id,true);}catch(_){}
+        }else sendOffer(link,true);
+      }
+    }
+  }
+  function stopWorker(){clearInterval(healthTimer);healthTimer=null;workerProbes.clear();if(worker)worker.terminate();worker=null;workerReady=false;}
   function reset(){epoch++;invitationDismissed=false;requestWasOn=false;withdrawing=false;diagnostics=null;lastProbeRoute=null;mode=false;enabled=false;room=null;early.length=0;for(const id of [...links.keys()])clearLink(id);stopWorker();}
   function hostRequested(){return !!room?.players.find(p=>p.id===room.host)?.direct;}
   function readyIds(){return [...links.values()].filter(l=>l.dc?.readyState==='open').map(l=>l.id);}
@@ -96,7 +113,7 @@ function make(mp){
   }
   function getWorker(){
     if(worker)return;
-    try{worker=new Worker('host-runtime.js?v=movement-ack');}catch(_){return;}
+    try{worker=new Worker('host-runtime.js?v=stable-p2p');}catch(_){return;}
     worker.onmessage=e=>{
       const m=e.data;lastWorkerAt=performance.now();
       if(m.type==='ready'){workerReady=true;report();}
@@ -111,7 +128,11 @@ function make(mp){
     const link=links.get(to),dc=link?.dc;
     packet={...packet,run:room?.hostRun};
     const encoded=JSON.stringify(packet);
-    if(dc?.readyState==='open'&&dc.bufferedAmount<32768){try{dc.send(encoded);if(packet.data?.type==='ping')lastProbeRoute='P2P';return true;}catch(_){}}
+    const replaceable=packet.data?.type==='state'||packet.data?.type==='move';
+    if(dc?.readyState==='open'){
+      if(replaceable&&dc.bufferedAmount>8192)return false;
+      try{dc.send(encoded);if(packet.data?.type==='ping')lastProbeRoute='P2P';return true;}catch(_){}
+    }
     if(packet.data?.type==='ping')lastProbeRoute='RELAY';
     if(packet.kind==='input')return raw({type:'host_input',run:packet.run,data:packet.data});
     return raw({type:'host_output',run:packet.run,to,data:packet.data});
@@ -130,16 +151,27 @@ function make(mp){
     dc.onopen=report;dc.onclose=report;
     dc.onmessage=e=>{if(typeof e.data!=='string'||e.data.length>65536)return;try{deliver(link.id,JSON.parse(e.data));}catch(_){}};
   }
+  function sendOffer(link,restart=false){
+    link.lastOfferAt=performance.now();
+    const {pc,id}=link;
+    link.chain=link.chain.then(async()=>{
+      if(links.get(id)!==link||pc.signalingState==='closed')return;
+      if(pc.signalingState==='have-local-offer')await pc.setLocalDescription({type:'rollback'});
+      if(pc.signalingState!=='stable')return;
+      await pc.setLocalDescription(await pc.createOffer({iceRestart:restart}));
+      raw({type:'host_signal',to:id,signal:{kind:'offer',sdp:pc.localDescription.toJSON()}});
+    }).catch(()=>{if(links.get(id)===link)clearLink(id);});
+  }
   function createLink(id,offer){
     if(links.has(id))return links.get(id);
     const pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});
-    const link={id,pc,dc:null,ice:[],chain:Promise.resolve()};links.set(id,link);
+    const link={id,pc,dc:null,ice:[],chain:Promise.resolve(),lastOfferAt:0};links.set(id,link);
     pc.onicecandidate=e=>{if(e.candidate&&links.get(id)===link)raw({type:'host_signal',to:id,signal:{kind:'ice',candidate:e.candidate.toJSON()}});};
     pc.ondatachannel=e=>{if(links.get(id)===link)attach(link,e.channel);};
     pc.onconnectionstatechange=report;
     if(offer){
       attach(link,pc.createDataChannel('room',{ordered:true}));
-      link.chain=link.chain.then(async()=>{await pc.setLocalDescription(await pc.createOffer());raw({type:'host_signal',to:id,signal:{kind:'offer',sdp:pc.localDescription.toJSON()}});}).catch(()=>clearLink(id));
+      sendOffer(link);
     }
     return link;
   }
@@ -169,24 +201,27 @@ function make(mp){
   }
   function signal(m){
     if(!enabled||!room||!room.players.some(p=>p.id===m.from&&p.direct)||(m.from!==room.host&&!isHost()))return;
-    let l;try{l=links.get(m.from)||createLink(m.from,false);}catch(_){return;}
     const s=m.signal;
+    if(s.kind==='offer'&&!isHost()&&links.get(m.from)?.dc?.readyState==='closed')clearLink(m.from);
+    let l;try{l=links.get(m.from)||createLink(m.from,false);}catch(_){return;}
     l.chain=l.chain.then(async()=>{
       if(s.kind==='ice'){
         if(l.pc.remoteDescription)await l.pc.addIceCandidate(s.candidate);else l.ice.push(s.candidate);
       }else if(s.kind==='offer'||s.kind==='answer'){
         if((s.kind==='offer'&&isHost())||(s.kind==='answer'&&!isHost()))return;
+        if(s.kind==='answer'&&l.pc.signalingState!=='have-local-offer')return;
         await l.pc.setRemoteDescription(s.sdp);
         for(const c of l.ice.splice(0))await l.pc.addIceCandidate(c);
         if(s.kind==='offer'){await l.pc.setLocalDescription(await l.pc.createAnswer());raw({type:'host_signal',to:m.from,signal:{kind:'answer',sdp:l.pc.localDescription.toJSON()}});}
       }
-    }).catch(()=>clearLink(m.from));
+    }).catch(()=>{if(links.get(m.from)===l)clearLink(m.from);});
   }
   function begin(lobby){
     room=lobby;mode=true;diagnostics=null;lastProbeRoute=null;mp.rtt=null;mp.jitter=0;mp.pingSent.clear();report();
     if(isHost()){
       if(!workerReady){raw({type:'host_abort'});return;}
       worker.postMessage({type:'init',room:lobby});
+      healthTimer??=setInterval(maintainHost,2000);
     }else for(const [from,p] of early.splice(0))deliver(from,p);
   }
   function fallback(){diagnostics=null;lastProbeRoute=null;mode=false;early.length=0;stopWorker();mp.rtt=null;mp.jitter=0;mp.pingSent.clear();report();}
@@ -196,7 +231,7 @@ function make(mp){
       return raw({...m,hostReady:hostRequested()&&workerReady,ready:readyIds()});
     }
     if(!mode||CONTROL.has(m.type))return raw(m);
-    if(isHost()){if(!worker)return false;if(m.type==='ping'&&performance.now()-lastWorkerAt<3000)raw({type:'host_alive',run:room.hostRun});noteWorkerProbe(mp.myId,m);worker.postMessage({type:'input',from:mp.myId,data:m});return true;}
+    if(isHost()){if(!worker)return false;noteWorkerProbe(mp.myId,m);worker.postMessage({type:'input',from:mp.myId,data:m});return true;}
     return route(room.host,{kind:'input',data:m});
   }
   return {reset,update,signal,begin,fallback,send,setEnabled,respondToInvitation,sampleDiagnostics,
@@ -205,7 +240,8 @@ function make(mp){
     relayInput:m=>deliver(m.from,{kind:'input',run:m.run,data:m.data}),
     relayOutput:m=>deliver(room?.host,{kind:'output',run:m.run,data:m.data}),
     left:id=>{clearLink(id);worker?.postMessage({type:'left',id});},
-    get active(){return mode;},get label(){return mode?(isHost()?'HOST':links.get(room?.host)?.dc?.readyState==='open'?'P2P':'RELAY'):'RENDER';}};
+    get directReady(){return mode&&(isHost()?!!worker:links.get(room?.host)?.dc?.readyState==='open');},
+    get active(){return mode;},get label(){return mode?(isHost()?'HOST':links.get(room?.host)?.dc?.readyState==='open'?'P2P':'P2P 복구 중'):'RENDER';}};
 }
 window.createHostTransport=make;
 })();
