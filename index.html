@@ -5923,9 +5923,16 @@ window.setModeMaps=function(mode,select,wanted){
         const weaponSelect=panel.querySelector('#grip-weapon');
         const reloadButton=panel.querySelector('[data-reload]');
         const jobs=new Map(viewmodel.preloadJobs().map(job=>[job.id,job.load]));
-        const weaponIds=['knife','classic','shorty','frenzy','ghost','bandit','sheriff'].filter(id=>jobs.has(id));
-        for(const id of weaponIds)weaponSelect.append(new Option(WEAPON_CATALOG[id].name,id));
-        const drafts=new Map(weaponIds.map(id=>[id,{
+        const editableWeapons=Object.values(WEAPON_CATALOG).filter(spec=>jobs.has(spec.id));
+        for(const [slot,label] of [['knife','근접 무기'],['secondary','보조 무기'],['primary','주무기']]){
+          const group=document.createElement('optgroup');
+          group.label=label;
+          for(const spec of editableWeapons){
+            if(spec.slot===slot)group.append(new Option(spec.name,spec.id));
+          }
+          if(group.childElementCount)weaponSelect.append(group);
+        }
+        const drafts=new Map(editableWeapons.map(({id})=>[id,{
           index:{...knifeGripDefaults},parts:structuredClone(weaponPartDefaults[id]??{})
         }]));
         let weapon='knife', {index:settings,parts:edits}=drafts.get(weapon);
