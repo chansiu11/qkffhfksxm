@@ -159,20 +159,8 @@ window.MatchAnnouncer = (() => {
       ()=>{try{return root.localStorage.getItem(preference);}catch{return null;}},
       value=>{try{root.localStorage.setItem(preference,value);}catch{}});
     const control=doc.getElementById('match-announcer-enabled');
-    const list=doc.getElementById('match-announcer-cues');
-    const button=doc.getElementById('match-announcer-preview');
-    const status=doc.getElementById('match-announcer-status');
     control.checked=announcer.enabled;
     control.addEventListener('change',()=>announcer.setEnabled(control.checked));
-    for(const [key,line] of Object.entries(lines)){
-      const option=doc.createElement('option');
-      option.value=key;option.textContent=line;list.append(option);
-    }
-    button.addEventListener('click',()=>{
-      const unavailable='브라우저에서 한국어 음성을 재생할 수 없습니다.';
-      const played=announcer.play([list.value],true,()=>{status.textContent=unavailable;});
-      status.textContent=played?lines[list.value]:unavailable;
-    });
     return announcer;
   }
   return {create,mount,roundAwards};

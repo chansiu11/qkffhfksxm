@@ -21,8 +21,8 @@
   <script defer src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/utils/SkeletonUtils.js"></script>
   <script src="server/hit-registry.js?v=character-scale"></script>
-  <script src="match-samples.js?v=equip-recording3"></script>
-  <script src="match-announcer.js?v=half-enemy-cues"></script>
+  <script src="match-samples.js?v=recorded-preview"></script>
+  <script src="match-announcer.js?v=recorded-preview"></script>
   <script src="melee-rules.js?v=equipment2"></script>
   <script src="shotgun-pellets.js"></script>
   <script src="shooting-spread.js?v=weapon-leg-values2"></script>
@@ -475,9 +475,9 @@
       <details class="mt-5 border-t border-white/20 pt-3 text-white">
         <summary class="cursor-pointer font-bold">경기 나레이션</summary>
         <label class="block mt-3"><input type="checkbox" id="match-announcer-enabled" checked> 경기 중 음성 안내</label>
-        <label class="block mt-3" for="match-announcer-cues">안내 문구 미리 듣기</label>
-        <select id="match-announcer-cues" class="block w-full bg-[#0b131d] border border-white/25 p-2 mt-1"></select>
-        <button type="button" id="match-announcer-preview" class="border border-white/30 py-2 px-4 mt-2 cursor-pointer">재생</button>
+        <label class="block mt-3" for="match-announcer-cues">효과음 미리 듣기</label>
+        <select id="match-announcer-cues" class="block w-full bg-[#0b131d] border border-white/25 p-2 mt-1" disabled></select>
+        <button type="button" id="match-announcer-preview" class="border border-white/30 py-2 px-4 mt-2 cursor-pointer" disabled>재생</button>
         <p id="match-announcer-status" class="mt-2 text-sm text-slate-300" role="status"></p>
       </details>
     </div>
@@ -3178,12 +3178,6 @@ window.setModeMaps=function(mode,select,wanted){
           pending.then(buffer=>{if(!buffer&&killAudioBuffers.get(tier)===pending)killAudioBuffers.delete(tier);});
         }
         return killAudioBuffers.get(tier);
-      }
-      async function preloadKillAudio(tier){
-        const buffer=await loadKillAudio(tier);
-        if(!buffer)console.warn('Missing optional audio:',killAudioPath(tier));
-        // Record missing audio without locking startup indefinitely.
-        return !!buffer;
       }
       async function preloadKillIcon(tier){
         const path='assets/kill/kill-'+tier+'.png';
@@ -5978,6 +5972,69 @@ window.setModeMaps=function(mode,select,wanted){
       }
 
       const matchAnnouncer=window.MatchAnnouncer.mount(document,window);
+      const effectList=document.getElementById('match-announcer-cues');
+      const effectPlay=document.getElementById('match-announcer-preview');
+      const effectStatus=document.getElementById('match-announcer-status');
+      const loadedPreviews=new Map();
+      let previewSource=null;
+      function previewJob(label,load,volume){
+        return {load:async()=>{
+          const buffer=await load();
+          if(buffer)loadedPreviews.set(label,{buffer,volume});
+          return !!buffer;
+        }};
+      }
+      const previews=[
+        previewJob('라운드 시작 카운트다운',loadRoundStartAudio,.22),
+        ...killTiers.map(tier=>previewJob(tier+'킬 효과음',()=>loadKillAudio(tier),.55)),
+        ...[
+          ['planting','스파이크 설치 동작'],['planted','스파이크 카운트다운'],
+          ['defuse_start_1','스파이크 해체 시작'],['defuse_start_2','스파이크 해체 이어 하기'],
+          ['defused','스파이크 해체 완료'],['boom','스파이크 폭발']
+        ].map(([key,label])=>previewJob(label,()=>loadSpikeClip(key),.55))
+      ];
+      function refreshEffectPreviews(){
+        const selected=effectList.value;
+        const samples=MatchSamples.loadedSample;
+        const options=new Map(loadedPreviews);
+        for(const [key,label,volume] of [
+          ['menu-click','메뉴 클릭',.32],['knife-light','칼 기본 공격',.65],['knife-heavy','칼 강공격',.65],
+          ...Array.from({length:7},(_,i)=>['step-0'+(i+1),'발소리 '+(i+1),.4]),
+          ['land-01','착지',.4],
+          ...Object.values(WEAPON_CATALOG).filter(weapon=>weapon.slot!=='knife')
+            .map(weapon=>[weapon.id,weapon.name+' 발사음',.55])
+        ]){
+          const buffer=samples(key);
+          if(buffer)options.set(label,{buffer,volume});
+        }
+        previewOptions=options;
+        effectList.replaceChildren(...Array.from(options.keys(),label=>new Option(label,label)));
+        if(options.has(selected))effectList.value=selected;
+        effectList.disabled=effectPlay.disabled=!options.size;
+        effectStatus.textContent=options.size?'':'재생할 효과음이 없어요.';
+      }
+      let previewOptions=new Map();
+      function stopEffectPreview(){
+        if(previewSource){previewSource.stop();previewSource=null;}
+      }
+      const audioSettings=effectList.closest('details');
+      audioSettings.addEventListener('toggle',()=>{if(audioSettings.open)refreshEffectPreviews();else stopEffectPreview();});
+      effectList.addEventListener('change',stopEffectPreview);
+      document.getElementById('crosshair-close').addEventListener('click',stopEffectPreview);
+      effectPlay.addEventListener('click',()=>{
+        const clip=previewOptions.get(effectList.value);
+        if(!clip)return;
+        stopEffectPreview();
+        sfx.init();
+        const ctx=sfx.ctx;
+        if(!ctx)return;
+        const source=ctx.createBufferSource(), gain=ctx.createGain();
+        source.buffer=clip.buffer;gain.gain.value=clip.volume;
+        source.connect(gain).connect(sfx.effectsBus||ctx.destination);
+        source.onended=()=>{if(previewSource===source)previewSource=null;source.disconnect();gain.disconnect();};
+        previewSource=source;
+        source.start();
+      });
       function announceRoundResult(side,reason){
         const events=[];
         if(/defused|해체/i.test(reason||''))events.push('defused');
@@ -6593,7 +6650,11 @@ window.setModeMaps=function(mode,select,wanted){
         });
         try{
           sfx.init();
-          const data=sfx.ctx?[()=>loadRoundStartAudio(),...killTiers.map(tier=>()=>preloadKillAudio(tier)),...MatchSamples.preloadJobs(sfx.ctx),...['planting','planted','defuse_start_1','defuse_start_2','defused','boom'].map(name=>()=>loadSpikeClip(name)),...killTiers.map(tier=>()=>preloadKillIcon(tier))]:[];
+          const data=sfx.ctx?[
+            ...previews.map(({load})=>load),
+            ...MatchSamples.preloadJobs(sfx.ctx),
+            ...killTiers.map(tier=>()=>preloadKillIcon(tier))
+          ]:[];
           data.push(()=>matchAnnouncer.prepare());
           const models=viewmodel.preloadJobs();
           let dataDone=0, dataFailed=0, modelDone=0, nextData=0, nextModel=0;
