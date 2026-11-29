@@ -55,6 +55,9 @@
       this.active = false; this.started = false; this.myId = null;
       this.state = null; this.lastRound = 0; this.lastLife = null; this.lastSpike = null; this.spikePlanter=null;
       this.lastMoveKey = null;
+      this.moveSequence=0;
+      this.pendingMoves?.clear();
+      this.lastMoveAck=0;
       this.token = null; this.roomCode = null; this.rtt = null;
       this.pingSent.clear(); this.retries = 0;
       this.removePeers();
@@ -491,6 +494,7 @@
     },
     applyState(state) {
       const previousState=this.state;
+      if(this.lastRound===state.round&&previousState?.round===state.round&&state.serverAt<previousState.serverAt)return;
       if(state.round!==this.state?.round)this.spikePlanter=null;
       else if(state.spike&&!this.state?.spike)
         this.spikePlanter=state.spike.planter??this.state?.carrier??this.spikePlanter;
@@ -520,6 +524,9 @@
         this.lastRound=state.round;
       }
       if(newRound||respawned){
+        this.pendingMoves?.clear();
+        this.lastMoveAck=this.moveSequence??0;
+        this.lastMoveKey=null;
         // Restore the server loadout before rendering or accepting input.
         const equipped = a.WEAPON_CATALOG[me.weapon];
         for (const slot of ['primary','secondary']) {
@@ -599,9 +606,8 @@
         a.player.audioAirTime=0;a.player.audioJumped=false;a.player.audioPeak=me.footY;a.player.audioGrounded=true;
         a.player.yaw = me.yaw;
         a.player.lookPitch = me.pitch;
-      } else if (Math.hypot(a.player.pos.x - me.x, a.player.pos.z - me.z) > 2.5) {
-        a.player.pos.x = me.x; a.player.pos.z = me.z;
-        a.player.vel.x=0;a.player.vel.z=0;
+      } else if(me.alive) {
+        this.applyMoveAcknowledgement(me);
       }
       const present = new Set();
       for (const rp of state.players) {
@@ -617,8 +623,11 @@
           this.peers.set(rp.id, b);
           a.bots.push(b);
         }
-        b.team = isAlly ? 'ally' : 'enemy';
-        a.setEnemyOutline(b, !isAlly);
+        const team=isAlly?'ally':'enemy';
+        if(b.team!==team){
+          b.team=team;
+          a.setEnemyOutline(b,!isAlly);
+        }
         b.name = rp.name; b.alive = rp.alive; b.hp = rp.hp; b.armor = rp.armor;
         b.footY = rp.footY; b.yaw = rp.yaw; b.pitch = rp.pitch;
         const weaponId = rp.weapon in a.WEAPON_CATALOG ? rp.weapon : 'classic';
@@ -699,8 +708,8 @@
       const from=[p.pos.x,p.pos.y,p.pos.z];
       // Update the authoritative firing origin before the fire request. WebSocket
       // preserves message ordering; this avoids shooting from stale positions.
-      this.send({type:'move',x:p.pos.x,y:p.pos.y,z:p.pos.z,footY:p.footY,
-        yaw:p.yaw,pitch:p.lookPitch??p.pitch});
+      this.sendMove({type:'move',x:p.pos.x,y:p.pos.y,z:p.pos.z,footY:p.footY,
+        yaw:p.yaw,pitch:p.lookPitch??p.pitch,aiming:!!p.adsRequested});
       if(!this.send({type:'shoot',yaw:p.yaw,pitch:p.pitch,scatter:pelletRotation,
         burst,seed,speed:Math.min(8.5,locomotion.speed),airborne:locomotion.airborne,
         crouched:locomotion.crouched,ads:locomotion.ads,
@@ -753,6 +762,33 @@
       a.updateHUD();
       const fb=document.getElementById('shop-feedback');if(fb)fb.textContent='서버: 구매 완료';
     },
+    sendMove(move) {
+      const sequence=(this.moveSequence??0)+1;
+      if(!this.send({...move,moveSeq:sequence}))return false;
+      this.moveSequence=sequence;
+      const pending=this.pendingMoves??=new Map();
+      pending.set(sequence,{x:move.x,z:move.z});
+      if(pending.size>48)pending.delete(pending.keys().next().value);
+      return true;
+    },
+    applyMoveAcknowledgement(me) {
+      const seq=me.moveAck, pending=this.pendingMoves;
+      if(!Number.isSafeInteger(seq)||seq<=(this.lastMoveAck??0)||!pending)return;
+      this.lastMoveAck=seq;
+      const sent=pending.get(seq);
+      for(const key of pending.keys()){
+        if(key>seq)break;
+        pending.delete(key);
+      }
+      if(!sent)return;
+      const dx=me.x-sent.x,dz=me.z-sent.z;
+      if(Math.hypot(dx,dz)<.45)return;
+      const pos=this.api.player.pos;
+      pos.x+=dx;pos.z+=dz;
+      // A new prediction starts from the corrected position. Ignore older queued replies.
+      pending.clear();
+      this.lastMoveKey=null;
+    },
     tick(dt) {
       const frame=this.peerFrame;
       const span=frame?frame.to-frame.from:0;
@@ -765,7 +801,7 @@
         b.group.rotation.y=progress<.5?b.previousYaw:b.targetYaw;
         b.crouched=progress<.5?b.previousCrouched:b.targetCrouched;
         b.group.scale.y=b.crouched?CharacterHitboxes.crouchScale:1;
-        if(b.hold){
+        if(b.hold&&b.group.visible){
           const t=b.aimBlend=(b.aimBlend||0)+((b.peerAim?1:0)-(b.aimBlend||0))*alpha;
           b.hold.position.set(.23-.19*t,1.01+.32*t,-.34-.07*t);
           b.hold.rotation.x=(b.pitch||0)-.13*(1-t);
@@ -794,7 +830,7 @@
         footY:q(p.footY),yaw:q(p.yaw),pitch:q(p.lookPitch??p.pitch)};
       const key=`${move.aiming}|${move.x}|${move.y}|${move.z}|${move.footY}|${move.yaw}|${move.pitch}|${move.audioRunning}|${move.audioGrounded}|${move.landSeq}`;
       if (key !== this.lastMoveKey || now-this.lastSent >= 600) {
-        if (this.send(move)) {this.lastMoveKey=key; this.lastSent=now;}
+        if (this.sendMove(move)) {this.lastMoveKey=key; this.lastSent=now;}
       }
       const el=document.getElementById('hud-context-prompt');
       const box=document.getElementById('spike-action-box');

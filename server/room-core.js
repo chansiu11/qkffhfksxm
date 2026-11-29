@@ -92,6 +92,7 @@ function spawn(p, idx, map, keepWeapons = false) {
   p.actionFrom = 0;
   p.actionBase = 0;
   p.lastPosAt = 0;
+  p.moveAck = undefined;
   p.stepDistance=0;p.lastLandSeq=0;p.lastLandAt=0;
   p.bulldogCount=0;p.lastShot = 0;p.lastInterval=0;p.equipUntil=0;
   p.spreadState = {};
@@ -511,27 +512,39 @@ function receive(c,m) {
   // Keep non-combat inter-round position updates synchronized, using the existing bounds checks.
   else if(m.type==='move' && r.started && p.alive && ['combat','buy','planted','round_end'].includes(r.phase)) {
     if(planting(r,p)||defusing(r,p)){p.y=p.footY+1.2;return;}
-    const x=finite(m.x,-LIMIT,LIMIT,p.x),z=finite(m.z,-LIMIT,LIMIT,p.z),
-          footY=finite(m.footY,-5,16,p.footY),y=finite(m.y,-4,20,p.y);
+    if(Number.isSafeInteger(m.moveSeq)&&m.moveSeq>0){
+      if(m.moveSeq<=(p.moveAck??0))return;
+      p.moveAck=m.moveSeq;
+    }
+    const x=finite(m.x,-LIMIT,LIMIT,p.x),z=finite(m.z,-LIMIT,LIMIT,p.z);
+    const requestedFootY=finite(m.footY,-5,16,p.footY), requestedY=finite(m.y,-4,20,p.y);
     const dt=p.lastPosAt?clamp((now-p.lastPosAt)/1000,0.03,0.35):0.2;
     // Server bounds movement speed and does not accept arbitrary teleports.
     const moved=Math.hypot(x-p.x,z-p.z);
-    if(moved<=12.0*dt+0.8 && Math.abs(footY-p.footY)<4.0) {
+    if(Math.abs(requestedFootY-p.footY)<4.0) {
+      const allowed=12.0*dt+0.8;
+      const step=moved>allowed?allowed/moved:1;
+      const footY=p.footY+(requestedFootY-p.footY)*step;
+      const y=footY+(requestedY-requestedFootY);
+      const moveX=p.x+(x-p.x)*step, moveZ=p.z+(z-p.z)*step;
       if(moved>.015) {
         p.movementSpeed=clamp(moved/dt,0,8.5);
         p.lastMovedAt=now;
       } else if(now-(p.lastMovedAt||0)>160) p.movementSpeed=0;
-      const next={x,z};
+      const next={x:moveX,z:moveZ};
       let gateCorrected=false;
       const applyGate=()=>{
         const beforeX=next.x,beforeZ=next.z;
         ground.stopAtGate(r.map,p.team,p.x,p.z,next,.62);
         gateCorrected ||= Math.hypot(next.x-beforeX,next.z-beforeZ)>.001;
       };
-      if(r.phase==='buy')applyGate();
-      ground.resolve(r.map,next,footY,r.phase==='buy'?.62:.38);
-      if(r.phase==='buy')applyGate();
-      for(const [id,state] of Object.entries(r.objects||{})){
+      const positionChanged=Math.abs(next.x-p.x)+Math.abs(next.z-p.z)+Math.abs(footY-p.footY)>.0001;
+      if(positionChanged){
+        if(r.phase==='buy')applyGate();
+        ground.resolve(r.map,next,footY,r.phase==='buy'?.62:.38);
+        if(r.phase==='buy')applyGate();
+      }
+      if(positionChanged)for(const [id,state] of Object.entries(r.objects||{})){
         const door=ground.interactives[r.map][id];
         if(!door.lift||!state.closed||state.hp<=0)continue;
         const [l,rgt,b,t,n,f]=door.box;
@@ -563,8 +576,8 @@ function receive(c,m) {
       p.pitch=finite(m.pitch,-1.48,1.48,p.pitch);
       p.aiming=m.aiming===true;
       recordPosition(p,now);
+      p.lastPosAt=now;
     }
-    p.lastPosAt=now;
   } else if(m.type==='shoot' && r.started) {
     if(deathmatch(r)&&now>=r.until){finishDM(r);return;}
     fire(r,p,m);
@@ -672,7 +685,7 @@ function snapshot(r) {
   const q=n=>Math.round(n*100)/100;
   return {type:'state',mode:r.mode,objects:r.objects,serverAt:now,code:r.code,round:r.round,phase:r.phase,timer:q(Math.max(0,(r.until-now)/1000)),
     scores:r.scores,host:r.host,winRounds:r.winRounds,spike:r.spike,carrier:r.carrier,drops:r.drops,
-    players:roomUsers(r).map(p=>({id:p.id,kills:r.mode==='deathmatch'?p.kills:undefined,deaths:r.mode==='deathmatch'?p.deaths:undefined,life:p.life,respawnIn:p.respawnAt&&!p.alive?q(Math.max(0,(p.respawnAt-now)/1000)):undefined,name:p.name,team:p.team,x:q(p.x),y:q(p.y),z:q(p.z),footY:q(p.footY),yaw:q(p.yaw),pitch:q(p.pitch),spikeSelected:!!p.spikeSelected,aiming:!!p.aiming,hp:p.hp,armor:p.armor,alive:p.alive,credits:p.credits,inventory:p.inventory,weapon:p.weapon,mag:p.mag,reserve:p.reserve,reloading:p.reloading,reloadWeapon:p.reloadWeapon,spikeAction:spikeAction(r,p,now)}))};
+    players:roomUsers(r).map(p=>({id:p.id,kills:r.mode==='deathmatch'?p.kills:undefined,deaths:r.mode==='deathmatch'?p.deaths:undefined,life:p.life,respawnIn:p.respawnAt&&!p.alive?q(Math.max(0,(p.respawnAt-now)/1000)):undefined,name:p.name,team:p.team,moveAck:p.moveAck,x:q(p.x),y:q(p.y),z:q(p.z),footY:q(p.footY),yaw:q(p.yaw),pitch:q(p.pitch),spikeSelected:!!p.spikeSelected,aiming:!!p.aiming,hp:p.hp,armor:p.armor,alive:p.alive,credits:p.credits,inventory:p.inventory,weapon:p.weapon,mag:p.mag,reserve:p.reserve,reloading:p.reloading,reloadWeapon:p.reloadWeapon,spikeAction:spikeAction(r,p,now)}))};
 }
 function trackDefenderSpikeSight(r){
   const dropped=r.phase==='combat'&&r.drops?.find(item=>item.id==='spike'&&item.key!=='spawn-spike');
