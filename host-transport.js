@@ -63,8 +63,13 @@ function make(mp){
       const link=links.get(p.id);
       if(!link){
         try{createLink(p.id,true);}catch(_){}
-      }else if(now-link.lastOfferAt>=5000&&(link.dc?.readyState!=='open'||['disconnected','failed'].includes(link.pc.connectionState))){
-        if(link.dc?.readyState==='closed'){
+      }else{
+        const failed=link.pc.connectionState==='failed';
+        const usable=link.dc?.readyState==='open'&&!failed&&link.pc.connectionState!=='disconnected';
+        if(usable){link.unstableSince=null;continue;}
+        link.unstableSince??=now;
+        if(now-link.lastOfferAt<12000||(!failed&&now-link.unstableSince<4000))continue;
+        if(link.dc?.readyState==='closed'||link.pc.connectionState==='closed'){
           clearLink(p.id);
           try{createLink(p.id,true);}catch(_){}
         }else sendOffer(link,true);
@@ -113,29 +118,52 @@ function make(mp){
   }
   function getWorker(){
     if(worker)return;
-    try{worker=new Worker('host-runtime.js?v=stable-p2p');}catch(_){return;}
+    try{worker=new Worker('host-runtime.js?v=p2p-state-channel');}catch(_){return;}
+    const activeWorker=worker;
     worker.onmessage=e=>{
+      if(worker!==activeWorker)return;
       const m=e.data;lastWorkerAt=performance.now();
       if(m.type==='ready'){workerReady=true;report();}
       else if(m.type==='failed'){stopWorker();if(mode)raw({type:'host_abort'});report();}
+      else if(m.type==='snapshots'&&mode){
+        for(const {ids,data} of m.groups){
+          const encoded=JSON.stringify({kind:'output',data,run:room.hostRun});
+          for(const id of ids){
+            if(id===mp.myId)mp.receive(data);
+            else route(id,{kind:'output',data},encoded);
+          }
+        }
+      }
       else if(m.type==='output'&&mode){const data=annotateWorkerProbe(m.to,m.data);if(m.to===mp.myId)mp.receive(data);else route(m.to,{kind:'output',data});}
       else if(m.type==='finished'&&mode){raw({type:'host_finish'});mode=false;stopWorker();report();}
     };
-    worker.onerror=()=>{stopWorker();if(mode)raw({type:'host_abort'});report();};
+    worker.onerror=()=>{if(worker!==activeWorker)return;stopWorker();if(mode)raw({type:'host_abort'});report();};
   }
   function isHost(){return room?.host===mp.myId;}
-  function route(to,packet){
-    const link=links.get(to),dc=link?.dc;
-    packet={...packet,run:room?.hostRun};
-    const encoded=JSON.stringify(packet);
-    const replaceable=packet.data?.type==='state'||packet.data?.type==='move';
-    if(dc?.readyState==='open'){
+  function directAvailable(link){
+    return link?.dc?.readyState==='open'&&!['disconnected','failed','closed'].includes(link.pc.connectionState);
+  }
+  function route(to,packet,encoded){
+    const link=links.get(to);
+    const data=packet.data;
+    const stateKey=data.type==='state'?`${data.round}:${data.phase}`:null;
+    // The first snapshot of each phase travels with reliable game events.
+    const fast=stateKey&&link?.lastStateKey===stateKey&&link.stateChannel?.readyState==='open';
+    const dc=fast?link.stateChannel:link?.dc;
+    const run=room?.hostRun;
+    const replaceable=data.type==='state'||data.type==='move';
+    if(directAvailable(link)&&dc.readyState==='open'){
       if(replaceable&&dc.bufferedAmount>8192)return false;
-      try{dc.send(encoded);if(packet.data?.type==='ping')lastProbeRoute='P2P';return true;}catch(_){}
+      try{
+        dc.send(encoded??JSON.stringify({...packet,run}));
+        if(stateKey)link.lastStateKey=stateKey;
+        if(data.type==='ping')lastProbeRoute='P2P';
+        return true;
+      }catch(_){}
     }
-    if(packet.data?.type==='ping')lastProbeRoute='RELAY';
-    if(packet.kind==='input')return raw({type:'host_input',run:packet.run,data:packet.data});
-    return raw({type:'host_output',run:packet.run,to,data:packet.data});
+    if(data.type==='ping')lastProbeRoute='RELAY';
+    if(packet.kind==='input')return raw({type:'host_input',run,data});
+    return raw({type:'host_output',run,to,data});
   }
   function deliver(from,packet){
     if(!packet||!packet.data||typeof packet.data.type!=='string')return;
@@ -147,9 +175,28 @@ function make(mp){
     }else if(packet.kind==='output'&&!isHost()&&from===room.host&&!CONTROL.has(packet.data.type)&&!['host_begin','host_fallback','hello','joined','resumed','resume_failed'].includes(packet.data.type))mp.receive(packet.data);
   }
   function attach(link,dc){
-    link.dc=dc;
-    dc.onopen=report;dc.onclose=report;
-    dc.onmessage=e=>{if(typeof e.data!=='string'||e.data.length>65536)return;try{deliver(link.id,JSON.parse(e.data));}catch(_){}};
+    const stateOnly=dc.label==='snapshots';
+    if(!stateOnly&&dc.label!=='room'){dc.close();return;}
+    if(stateOnly)link.stateChannel=dc;
+    else link.dc=dc;
+    dc.onopen=()=>{if(!stateOnly)link.lastStateKey=null;report();};
+    dc.onclose=report;
+    dc.onmessage=e=>{
+      if(links.get(link.id)!==link||typeof e.data!=='string'||e.data.length>65536)return;
+      try{
+        const packet=JSON.parse(e.data);
+        if(stateOnly&&(packet.kind!=='output'||packet.data?.type!=='state'))return;
+        deliver(link.id,packet);
+      }catch(_){}
+    };
+  }
+  function sendDescription(link,kind){
+    const {pc,id,session,offerId}=link;
+    link.descriptionSent=raw({type:'host_signal',to:id,signal:{kind,session,offerId,stateChannel:true,sdp:pc.localDescription.toJSON()}});
+    if(link.descriptionSent)for(const candidate of link.localIce.splice(0))sendCandidate(link,candidate);
+  }
+  function sendCandidate(link,candidate){
+    raw({type:'host_signal',to:link.id,signal:{kind:'ice',session:link.session,offerId:link.offerId,candidate}});
   }
   function sendOffer(link,restart=false){
     link.lastOfferAt=performance.now();
@@ -158,15 +205,25 @@ function make(mp){
       if(links.get(id)!==link||pc.signalingState==='closed')return;
       if(pc.signalingState==='have-local-offer')await pc.setLocalDescription({type:'rollback'});
       if(pc.signalingState!=='stable')return;
+      link.offerId++;
+      link.descriptionSent=false;
+      link.localIce.length=0;
       await pc.setLocalDescription(await pc.createOffer({iceRestart:restart}));
-      raw({type:'host_signal',to:id,signal:{kind:'offer',sdp:pc.localDescription.toJSON()}});
-    }).catch(()=>{if(links.get(id)===link)clearLink(id);});
+      sendDescription(link,'offer');
+    }).catch(()=>{if(links.get(id)===link&&link.dc?.readyState!=='open')clearLink(id);});
   }
-  function createLink(id,offer){
+  function createLink(id,offer,session=null){
     if(links.has(id))return links.get(id);
     const pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});
-    const link={id,pc,dc:null,ice:[],chain:Promise.resolve(),lastOfferAt:0};links.set(id,link);
-    pc.onicecandidate=e=>{if(e.candidate&&links.get(id)===link)raw({type:'host_signal',to:id,signal:{kind:'ice',candidate:e.candidate.toJSON()}});};
+    const link={id,pc,dc:null,stateChannel:null,lastStateKey:null,ice:[],localIce:[],chain:Promise.resolve(),
+      lastOfferAt:0,unstableSince:null,session:offer?crypto.randomUUID():session,offerId:0,remoteOfferId:null,descriptionSent:false};
+    links.set(id,link);
+    pc.onicecandidate=e=>{
+      if(!e.candidate||links.get(id)!==link)return;
+      const candidate=e.candidate.toJSON();
+      if(link.descriptionSent)sendCandidate(link,candidate);
+      else if(link.localIce.length<32)link.localIce.push(candidate);
+    };
     pc.ondatachannel=e=>{if(links.get(id)===link)attach(link,e.channel);};
     pc.onconnectionstatechange=report;
     if(offer){
@@ -202,19 +259,48 @@ function make(mp){
   function signal(m){
     if(!enabled||!room||!room.players.some(p=>p.id===m.from&&p.direct)||(m.from!==room.host&&!isHost()))return;
     const s=m.signal;
-    if(s.kind==='offer'&&!isHost()&&links.get(m.from)?.dc?.readyState==='closed')clearLink(m.from);
-    let l;try{l=links.get(m.from)||createLink(m.from,false);}catch(_){return;}
+    const session=s.session??null;
+    let link=links.get(m.from);
+    if(s.kind==='offer'&&!isHost()&&link&&(link.session!==session||link.dc?.readyState==='closed')){
+      clearLink(m.from);link=null;
+    }
+    if(!link){
+      if(s.kind==='answer'||s.kind==='ice'&&session)return;
+      try{link=createLink(m.from,false,session);}catch(_){return;}
+    }
+    if(session&&link.session!==session)return;
+    const l=link;
     l.chain=l.chain.then(async()=>{
+      if(links.get(m.from)!==l)return;
       if(s.kind==='ice'){
-        if(l.pc.remoteDescription)await l.pc.addIceCandidate(s.candidate);else l.ice.push(s.candidate);
+        if(s.offerId!=null&&s.offerId!==(isHost()?l.offerId:l.remoteOfferId))return;
+        if(l.pc.remoteDescription&&l.pc.signalingState!=='have-local-offer'){
+          // Late or invalid candidates cannot tear down the active connection.
+          await l.pc.addIceCandidate(s.candidate).catch(()=>{});
+        }else if(l.ice.length<32)l.ice.push(s);
       }else if(s.kind==='offer'||s.kind==='answer'){
         if((s.kind==='offer'&&isHost())||(s.kind==='answer'&&!isHost()))return;
-        if(s.kind==='answer'&&l.pc.signalingState!=='have-local-offer')return;
+        if(s.kind==='answer'&&(l.pc.signalingState!=='have-local-offer'||s.offerId!=null&&s.offerId!==l.offerId))return;
+        if(s.kind==='offer'){
+          if(s.offerId!=null&&l.remoteOfferId!=null&&s.offerId<=l.remoteOfferId)return;
+          l.remoteOfferId=s.offerId??null;
+          l.offerId=s.offerId??0;
+          l.descriptionSent=false;
+          l.localIce.length=0;
+        }
         await l.pc.setRemoteDescription(s.sdp);
-        for(const c of l.ice.splice(0))await l.pc.addIceCandidate(c);
-        if(s.kind==='offer'){await l.pc.setLocalDescription(await l.pc.createAnswer());raw({type:'host_signal',to:m.from,signal:{kind:'answer',sdp:l.pc.localDescription.toJSON()}});}
+        for(const queued of l.ice.splice(0)){
+          if(queued.offerId==null||queued.offerId===l.offerId)
+            await l.pc.addIceCandidate(queued.candidate).catch(()=>{});
+        }
+        if(s.kind==='offer'){
+          await l.pc.setLocalDescription(await l.pc.createAnswer());
+          sendDescription(l,'answer');
+        }else if(s.stateChannel===true&&!l.stateChannel){
+          attach(l,l.pc.createDataChannel('snapshots',{ordered:false,maxRetransmits:0}));
+        }
       }
-    }).catch(()=>{if(links.get(m.from)===l)clearLink(m.from);});
+    }).catch(()=>{if(links.get(m.from)===l&&l.dc?.readyState!=='open')clearLink(m.from);});
   }
   function begin(lobby){
     room=lobby;mode=true;diagnostics=null;lastProbeRoute=null;mp.rtt=null;mp.jitter=0;mp.pingSent.clear();report();
@@ -240,8 +326,8 @@ function make(mp){
     relayInput:m=>deliver(m.from,{kind:'input',run:m.run,data:m.data}),
     relayOutput:m=>deliver(room?.host,{kind:'output',run:m.run,data:m.data}),
     left:id=>{clearLink(id);worker?.postMessage({type:'left',id});},
-    get directReady(){return mode&&(isHost()?!!worker:links.get(room?.host)?.dc?.readyState==='open');},
-    get active(){return mode;},get label(){return mode?(isHost()?'HOST':links.get(room?.host)?.dc?.readyState==='open'?'P2P':'P2P 복구 중'):'RENDER';}};
+    get directReady(){return mode&&(isHost()?!!worker:directAvailable(links.get(room?.host)));},
+    get active(){return mode;},get label(){return mode?(isHost()?'HOST':directAvailable(links.get(room?.host))?'P2P':'P2P 복구 중'):'RENDER';}};
 }
 window.createHostTransport=make;
 })();

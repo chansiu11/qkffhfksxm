@@ -498,6 +498,7 @@
     },
     applyState(state) {
       const previousState=this.state;
+      if(this.hostTransport?.active&&this.lastRound&&previousState&&state.serverAt<=previousState.serverAt)return;
       if(this.lastRound===state.round&&previousState?.round===state.round&&state.serverAt<previousState.serverAt)return;
       if(state.round!==this.state?.round)this.spikePlanter=null;
       else if(state.spike&&!this.state?.spike)

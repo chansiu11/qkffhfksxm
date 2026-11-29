@@ -14,7 +14,11 @@ function remove(peer){if(!peer||peer.closed)return;peer.closed=true;peers.delete
 fetch('server/weapons.json?v=armory20').then(r=>{if(!r.ok)throw Error('catalog unavailable');return r.json();}).then(catalog=>{
   core=createRoomCore({rooms,send,close:remove,crypto:self.crypto,catalog,ground:AscentGround,
     ShotgunPellets,ShootingSpread,MeleeRules,...registry,
-    sendSnapshot(r,state,defenseState){for(const p of r.players.values())send(p.client,p.team==='defense'?defenseState:state);}
+    sendSnapshot(r,state,defenseState){
+      const attack={ids:[],data:state},defense={ids:[],data:defenseState};
+      for(const p of r.players.values())(p.team==='defense'?defense:attack).ids.push(p.id);
+      postMessage({type:'snapshots',groups:[attack,defense]});
+    }
   });
   postMessage({type:'ready'});
 }).catch(()=>postMessage({type:'failed'}));
