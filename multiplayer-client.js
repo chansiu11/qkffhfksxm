@@ -375,8 +375,9 @@
           break;
         }
         case 'spike_planted': a.showRoundBanner('SITE ' + data.spike.site, '스파이크 설치 완료'); break;
-        case 'round_end': a.spikeRoundResult(data.reason); a.showRoundBanner(data.reason, data.team === a.roomState.playerSide ? '라운드 WON' : '라운드 LOST'); break;
+        case 'round_end': a.spikeRoundResult(data.reason); a.announceRoundResult(data.team,data.reason); a.showRoundBanner(data.reason, data.team === a.roomState.playerSide ? '라운드 WON' : '라운드 LOST'); break;
         case 'match_end':
+          a.announceMatchResult(data.team||data.winner);
           a.resetChat();
           a.showRoundBanner('대전 종료',data.winner?'데스매치 1위 · '+data.winner:'경기 종료');
           this.started = false; this.lastRound = 0;

@@ -14,7 +14,7 @@
   <script src="config.js?v=arena-gates4"></script>
   <script src="host-transport.js?v=character-scale"></script>
   <script src="movement-physics.js?v=move25"></script>
-  <script src="multiplayer-client.js?v=recoil-streak"></script>
+  <script src="multiplayer-client.js?v=match-announcer"></script>
   <link rel="stylesheet" href="menu.css" />
   <!-- Three.js r128 -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -22,6 +22,7 @@
   <script defer src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/utils/SkeletonUtils.js"></script>
   <script src="server/hit-registry.js?v=character-scale"></script>
   <script src="match-samples.js?v=equip-recording3"></script>
+  <script src="match-announcer.js?v=1"></script>
   <script src="melee-rules.js?v=equipment2"></script>
   <script src="shotgun-pellets.js"></script>
   <script src="shooting-spread.js?v=weapon-leg-values2"></script>
@@ -471,6 +472,14 @@
           <button type="button" id="crosshair-reset" class="border border-white/30 text-white py-2.5 px-4 font-bold cursor-pointer">기본값으로</button>
         </div>
       </form>
+      <details class="mt-5 border-t border-white/20 pt-3 text-white">
+        <summary class="cursor-pointer font-bold">경기 나레이션</summary>
+        <label class="block mt-3"><input type="checkbox" id="match-announcer-enabled" checked> 경기 중 음성 안내</label>
+        <label class="block mt-3" for="match-announcer-cues">안내 문구 미리 듣기</label>
+        <select id="match-announcer-cues" class="block w-full bg-[#0b131d] border border-white/25 p-2 mt-1"></select>
+        <button type="button" id="match-announcer-preview" class="border border-white/30 py-2 px-4 mt-2 cursor-pointer">재생</button>
+        <p id="match-announcer-status" class="mt-2 text-sm text-slate-300" role="status"></p>
+      </details>
     </div>
   </div>
 
@@ -3360,6 +3369,14 @@ window.setModeMaps=function(mode,select,wanted){
       }
       function addKillFeed(killer, victim, weaponName, isHead, ids) {
         recordScoreboard(killer,victim,ids);
+        if(activeMap!=='range'&&['combat','planted'].includes(matchState.phase)&&!(window.MP.active&&window.MP.state?.mode==='deathmatch')){
+          roundEliminations++;
+          if(killer==='YOU'){
+            personalEliminations++;
+            const cue=roundEliminations===1?'first':({3:'triple',4:'quad',5:'five'})[personalEliminations];
+            if(cue)matchAnnouncer.play([cue]);
+          }
+        }
         const feed = document.getElementById('kill-feed');
         if (!feed) return;
         const row = document.createElement('div');
@@ -3506,7 +3523,9 @@ window.setModeMaps=function(mode,select,wanted){
 
       let roundTransitionTimer=0,roundTransitionDeadline=0;
       const localShopReceipts={};
+      let roundEliminations=0, personalEliminations=0;
       function startNewRound() {
+        roundEliminations=personalEliminations=0;
         blastAt=-Infinity;plantBegan=null;syncLoot([]);offlineCarrier=false;deathView=null;setSpikeHeld(false);
         resetRoundStartAudio();
         clearTimeout(roundTransitionTimer);roundTransitionTimer=0;roundTransitionDeadline=0;
@@ -3811,6 +3830,7 @@ window.setModeMaps=function(mode,select,wanted){
 
           resetKillNotice();
           resetScoreboard();
+          matchAnnouncer.reset();
           matchState.inMatch = true;
           matchState.round = 1;
           matchState.allyScore = 0;
@@ -4151,6 +4171,7 @@ window.setModeMaps=function(mode,select,wanted){
         if (window.MP.active) return;
         if (matchState.phase === 'round_end') return;
         try{spikeRoundResult(reasonText);}catch(error){console.warn('Optional result audio:',error);}
+        announceRoundResult(winnerTeam==='ally'?roomState.playerSide:(roomState.playerSide==='attack'?'defense':'attack'),reasonText);
         matchState.phase = 'round_end';
         roundTransitionDeadline=performance.now()+3500;
         matchState.timer = 3.5;
@@ -4173,6 +4194,7 @@ window.setModeMaps=function(mode,select,wanted){
           if (matchState.allyScore >= roomState.winRounds || matchState.enemyScore >= roomState.winRounds) {
             const wonMatch = matchState.allyScore >= roomState.winRounds;
             showRoundBanner('대전 종료', wonMatch ? '대전 승리' : '대전 패배');
+            matchAnnouncer.play([wonMatch?'matchWin':'matchLoss']);
             enterPostMatch();
             return;
           } else {
@@ -5952,6 +5974,50 @@ window.setModeMaps=function(mode,select,wanted){
         renderQuality.fastestFrame = 100;
       }
 
+      const matchAnnouncer=window.MatchAnnouncer.mount(document,window);
+      function announceRoundResult(side,reason){
+        const events=[];
+        if(/defused|해체/i.test(reason||''))events.push('defused');
+        events.push(side==='attack'?'attackWin':side==='defense'?'defenseWin':'roundLoss');
+        matchAnnouncer.play(events);
+      }
+      function announceMatchResult(winner){
+        const mp=window.MP, own=mp.state?.players?.find(p=>p.id===mp.myId);
+        if(mp.state?.mode==='deathmatch')
+          matchAnnouncer.play([winner&&own?.name===winner?'matchWin':winner?'matchLoss':'matchEnd']);
+        else matchAnnouncer.play([winner===roomState.playerSide?'matchWin':
+          winner==='attack'||winner==='defense'?'matchLoss':'matchEnd']);
+      }
+      function syncMatchAnnouncer(){
+        if(!matchState.inMatch||activeMap==='range'){
+          matchAnnouncer.watch(null);
+          return;
+        }
+        const mp=window.MP, state=mp.active?mp.state:null;
+        if(mp.active&&(!mp.started||!state))return;
+        const mode=state?.mode||'normal';
+        const isPlaying=matchState.phase==='combat'||matchState.phase==='planted';
+        let allies=0,enemies=0,drop=null;
+        if(isPlaying&&mode!=='deathmatch'){
+          allies=Number(player.alive);
+          for(const bot of bots)if(bot.alive){
+            if(bot.team==='ally')allies++;
+            else if(bot.team==='enemy')enemies++;
+          }
+          if(matchState.phase==='combat'&&roomState.playerSide==='attack'){
+            for(const {item} of loot.values())if(item.id==='spike'){
+              const site=gameSpikeSiteAt(item.x,item.z,item.y);
+              drop=['A','B','C'].includes(site)?'drop'+site:'drop';
+              break;
+            }
+          }
+        }
+        const target=(mp.active?mp.room?.winRounds:roomState.winRounds)||roomState.winRounds;
+        matchAnnouncer.watch({phase:matchState.phase,timer:matchState.timer,round:matchState.round,
+          side:roomState.playerSide,mode,target,online:!!state,halfRound:mode==='normal'||mode==='swift'?target-1:null,
+          allyScore:matchState.allyScore,enemyScore:matchState.enemyScore,kills:matchState.allyScore,allies,enemies,drop});
+      }
+
       let prevTime = performance.now();
       // Display only: use the already generated fictional shot event, not a
       // second independent sample. Never change input angles or hit testing.
@@ -6059,6 +6125,7 @@ window.setModeMaps=function(mode,select,wanted){
           }
         }
 
+        syncMatchAnnouncer();
         for (let i = activeTracers.length - 1; i >= 0; i--) {
           const tracer = activeTracers[i];
           if (!updateTracer(tracer, dt)) {
@@ -6122,7 +6189,7 @@ window.setModeMaps=function(mode,select,wanted){
       window.MP.install({syncLoot,spikeRoundResult,stopSpikeClip,gameSound,afterScopedShot,syncMapObjects,selectMap,resetChat,appendChat,roomState,matchState,player,bots,scene,spikeMesh,barrierGroup,gunGroup,muzzleFlashMesh,viewmodel,gameSpikeSiteAt,sfx,
         createTacticalBotMesh,setEnemyOutline,spawnBulletTracer,spawnHitBurst,drawLocalShot,currentMuzzlePosition,recordCameraVisual,
         cloneWeaponInstance,WEAPON_CATALOG,getActiveWeapon,startNewRound,
-        updateHUD,flashDamage,showHitmarker,showRoundBanner,addKillFeed,syncCheatPermissionUI,
+        updateHUD,flashDamage,showHitmarker,showRoundBanner,announceRoundResult,announceMatchResult,addKillFeed,syncCheatPermissionUI,
         launchAscentMatchImmediate,enterPostMatch,showGroundDisplay,openWaitingLobby:window.openWaitingLobby,openEntryScreen:window.openEntryScreen,
         switchWeaponSlot:window.switchWeaponSlot,getSpikeHeld:()=>!!planting()||defusing()});
       const knifeEditorMode=new URLSearchParams(location.search).get('knife-editor')==='1';
