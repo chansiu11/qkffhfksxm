@@ -12,7 +12,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&family=Rajdhani:wght@600;700&family=Teko:wght@600;700&display=swap" rel="stylesheet">
   <script src="match-plans.js?v=map-barrier-layout5"></script>
   <script src="config.js?v=arena-gates4"></script>
-  <script src="host-transport.js?v=weapon-leg-values2"></script>
+  <script src="host-transport.js?v=character-scale"></script>
   <script src="movement-physics.js?v=move25"></script>
   <script src="multiplayer-client.js?v=muzzle-frame-sync"></script>
   <link rel="stylesheet" href="menu.css" />
@@ -20,7 +20,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/utils/SkeletonUtils.js"></script>
-  <script src="server/hit-registry.js?v=kayo1"></script>
+  <script src="server/hit-registry.js?v=character-scale"></script>
   <script src="match-samples.js?v=equip-recording3"></script>
   <script src="melee-rules.js?v=equipment2"></script>
   <script src="shotgun-pellets.js"></script>
@@ -2628,8 +2628,8 @@ window.setModeMaps=function(mode,select,wanted){
         loadCharacterAsset().then(asset => {
           if (!asset || group.parent !== scene) return;
           const model = THREE.SkeletonUtils.clone(asset.scene);
-          // Keep feet on y=0 and place the visor inside the existing standing head box.
-          model.scale.set(.86, .80, .86);
+          // Match the standing hitbox while keeping the model rooted at the feet.
+          model.scale.set(.86, .80, .86).multiplyScalar(CharacterHitboxes.modelScale);
           model.rotation.y = onlineFacing ? Math.PI : 0;
           const accents = [];
           model.traverse(obj => {

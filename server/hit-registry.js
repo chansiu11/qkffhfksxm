@@ -3,6 +3,8 @@
   if(typeof module==='object'&&module.exports)module.exports=factory();
   else root.CharacterHitboxes=factory();
 })(typeof globalThis!=='undefined'?globalThis:this,function(){
+const standingHeight=1.8;
+const modelScale=standingHeight/1.677;
 const zones = [
   {zone:'head', min:[-.079,1.45,-.097], max:[.079,1.677,.114]},
   {zone:'body', min:[-.184,1.13,-.167], max:[.184,1.432,.193]},
@@ -14,7 +16,9 @@ const zones = [
     {zone:'leg', min:[side*.169-.088,.108,-.086], max:[side*.169+.088,.504,.146]},
     {zone:'leg', min:[side*.178-.070,0,-.135], max:[side*.178+.070,.125,.151]}
   ])
-];
+].map(({zone,min,max})=>({
+  zone,min:min.map(value=>value*modelScale),max:max.map(value=>value*modelScale)
+}));
 const crouchScale=.75;
 function isCrouched(p) { return Number.isFinite(p.y) && p.y-p.footY<1.39; }
 const MAX_HISTORY_MS = 750;
@@ -74,5 +78,5 @@ function rayCharacter(ox,oy,oz,dx,dy,dz,target,at) {
   }
   return hit;
 }
-return {zones,crouchScale,isCrouched,recordPosition,samplePosition,rayCharacter,MAX_REWIND_MS};
+return {zones,standingHeight,modelScale,crouchScale,isCrouched,recordPosition,samplePosition,rayCharacter,MAX_REWIND_MS};
 });
