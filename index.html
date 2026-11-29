@@ -2432,11 +2432,27 @@ window.setModeMaps=function(mode,select,wanted){
         Index1L:[-0.007,0.039,-0.002,4,-1,-32,1],
         Thumb2L:[0,0,0,-8,-30,-67,1]
       };
+      const guardianPartDefaults={
+        weapon:[0.186,0.073,0.236,7,-23,9,1.5],
+        handR:[-0.199,0.079,0.136,9,0,56,0.95],
+        Thumb1L:[0,0,0,1,25,17,1],
+        Thumb1R:[0,-0.015,-0.004,-41,9,58,1],
+        Thumb2R:[0,0,0,28,24,-25,1],
+        Index1R:[0,0,0,51,0,-1,1],
+        Index2L:[0,0,0,0,0,1,1],
+        Index2R:[0,0,0,0,0,-72,1],
+        Middle1R:[0,0,0,0,0,-12,1],
+        Middle2R:[0,0,0,0,0,-89,1],
+        handL:[-0.3,0.092,0.223,-16,1,-49,1.06],
+        Thumb2L:[0,0,0,0,-93,-74,0.73],
+        forearmR:[-0.05,-0.162,-0.037,0,0,0,1]
+      };
       const weaponPartDefaults={
         knife:knifePartDefaults,classic:classicPartDefaults,shorty:shortyPartDefaults,
         frenzy:frenzyPartDefaults,ghost:ghostPartDefaults,bandit:banditPartDefaults,
         sheriff:sheriffPartDefaults,stinger:stingerPartDefaults,spectre:spectrePartDefaults,
-        bucky:buckyPartDefaults,judge:judgePartDefaults,bulldog:bulldogPartDefaults
+        bucky:buckyPartDefaults,judge:judgePartDefaults,bulldog:bulldogPartDefaults,
+        guardian:guardianPartDefaults
       };
       function buildFirstPersonHands(asset,settings=knifeGripDefaults,sides=['L','R'],adjustments={}) {
         return sides.map(side=>{
