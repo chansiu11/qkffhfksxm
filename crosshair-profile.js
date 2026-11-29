@@ -90,6 +90,7 @@
     container.style.height = '0px';
     container.style.position = 'relative';
     container.style.flexShrink = '0';
+    container.style.overflow = 'visible';
     const outline = Math.min(3, settings.outlineThickness);
     function paint(el, alpha) {
       el.style.backgroundColor = settings.color;
@@ -99,7 +100,7 @@
       el.style.pointerEvents = 'none';
       return el;
     }
-    if (settings.dot) {
+    if (settings.dot && settings.dotAlpha > 0) {
       const dot = paint(container.ownerDocument.createElement('span'), settings.dotAlpha);
       const n = settings.dotSize;
       dot.style.left = -(n/2)+'px';dot.style.top = -(n/2)+'px';
@@ -125,6 +126,19 @@
         if (direction==='bottom') {part.style.top=l.offset+'px';part.style.left=(-l.thickness/2)+'px';}
         container.appendChild(part);
       }
+    }
+    // A profile can disable every visible component (including zero-opacity
+    // dots and zero-length lines). Keep the visual UI from becoming blank
+    // while retaining the user's actual stored settings for further editing.
+    if (!container.childElementCount) {
+      const fallback = paint(container.ownerDocument.createElement('span'), 1);
+      fallback.style.left = '-1px';
+      fallback.style.top = '-1px';
+      fallback.style.width = '2px';
+      fallback.style.height = '2px';
+      fallback.style.boxShadow = '0 0 0 1px rgba(0,0,0,0.8)';
+      fallback.dataset.visibilityFallback = 'true';
+      container.appendChild(fallback);
     }
   }
   function errorOffset(container, movement = 0, firing = 0) {
