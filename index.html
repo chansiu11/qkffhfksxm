@@ -26,8 +26,8 @@
   <script src="melee-rules.js?v=equipment2"></script>
   <script src="shotgun-pellets.js"></script>
   <script src="shooting-spread.js?v=weapon-leg-values2"></script>
-  <script src="crosshair-profile.js"></script>
-  <script src="crosshair-ui.js" defer></script>
+  <script src="crosshair-profile.js?v=editor2"></script>
+  <script src="crosshair-ui.js?v=editor2" defer></script>
   <script src="ads-system.js?v=armory20"></script>
   <script src="weapon-viewmodels.js?v=recoil-arm-streak"></script>
 
@@ -451,20 +451,31 @@
        class="hidden fixed inset-0 z-[70] overflow-y-auto bg-[#070d14]/95 backdrop-blur-md p-3 sm:p-6">
     <div class="mx-auto my-6 max-w-lg bg-[#0f1923] border border-[#38e2c7]/50 p-5 sm:p-7 shadow-2xl">
       <div class="flex items-start justify-between gap-3 mb-4">
-        <div><div class="text-xs font-num font-bold text-[#38e2c7] tracking-widest">조준점 설정 가져오기</div>
-          <h2 id="crosshair-dialog-title" class="text-xl sm:text-2xl font-black text-white">감도 · 조준점 설정</h2></div>
+        <div><h2 id="crosshair-dialog-title" class="text-xl sm:text-2xl font-black text-white">감도 · 조준점 설정</h2></div>
         <button type="button" id="crosshair-close" class="px-3 py-2 border border-white/30 text-white cursor-pointer">닫기 ×</button>
       </div>
       <div class="mb-5 text-white">
-        <label for="look-sensitivity">시점 감도 (마우스 · 터치)</label>
+        <div class="grid grid-cols-2 gap-3 mb-3">
+          <label for="mouse-sensitivity">마우스 감도
+            <input id="mouse-sensitivity" class="block w-full bg-[#0b131d] border border-white/25 p-2" type="number" inputmode="decimal" min="0.001" max="10" step="0.001" value="1.801">
+          </label>
+          <label for="mouse-scope-multiplier">저격 스코프 감도 배율
+            <input id="mouse-scope-multiplier" class="block w-full bg-[#0b131d] border border-white/25 p-2" type="number" inputmode="decimal" min="0.001" max="10" step="0.001" value="0.5">
+          </label>
+          <label for="mouse-ads-multiplier">일반 조준 감도 배율
+            <input id="mouse-ads-multiplier" class="block w-full bg-[#0b131d] border border-white/25 p-2" type="number" inputmode="decimal" min="0.001" max="10" step="0.001" value="0.5">
+          </label>
+        </div>
+        <p class="mb-3 text-sm text-slate-300">같은 마우스 DPI에서 발로란트 감도 값을 입력하세요.</p>
+        <label for="look-sensitivity">터치 시점 감도</label>
         <output id="look-value" for="look-sensitivity">1.00×</output>
         <input id="look-sensitivity" class="block w-full" type="range" min="0.25" max="3" step="0.01" value="1">
         <p class="mt-2 text-sm text-slate-300">키보드 앉기 <kbd>Q</kbd> (누르고 있는 동안)</p>
       </div>
-      <p class="text-sm text-slate-300 mb-4">발로란트에서 복사한 <code>0;P;...</code> 프로필 코드를 그대로 붙여넣으세요. 조준점 디자인만 변경되고 명중 방향은 유지됩니다.</p>
       <div class="bg-[#202c3a] border border-white/20 min-h-[160px] grid place-items-center mb-4" aria-label="조준점 미리보기">
         <div id="crosshair-preview" class="relative" aria-hidden="true"></div>
       </div>
+      <div id="crosshair-details" class="grid gap-3 mb-4 text-white"></div>
       <form id="crosshair-form" class="grid gap-3">
         <label for="crosshair-code" class="text-xs text-[#38e2c7] font-black tracking-widest">조준점 공유 코드</label>
         <textarea id="crosshair-code" rows="3" maxlength="4096" autocapitalize="off" autocomplete="off" spellcheck="false"
@@ -472,7 +483,7 @@
              placeholder="0;P;c;5;o;1;0t;1;0l;4;0o;2;0a;1;0f;0;1b;0"></textarea>
         <p id="crosshair-status" role="status" aria-live="polite" class="text-xs text-[#38e2c7]">기존 설정 불러오는 중...</p>
         <div class="flex gap-2 flex-wrap">
-          <button type="submit" class="flex-1 min-w-[135px] bg-[#ff4655] text-white py-2.5 font-black cursor-pointer">조준점 적용</button>
+          <button type="submit" class="flex-1 min-w-[135px] bg-[#ff4655] text-white py-2.5 font-black cursor-pointer">코드 적용</button>
           <button type="button" id="crosshair-reset" class="border border-white/30 text-white py-2.5 px-4 font-bold cursor-pointer">기본값으로</button>
         </div>
       </form>
@@ -1146,6 +1157,34 @@
     function showSensitivity() {
       document.getElementById('look-value').value = sensitivityControl.valueAsNumber.toFixed(2) + '×';
     }
+    const mouseYawPerCount = 0.07 * Math.PI / 180;
+    function bindMouseSetting(id,key,initial) {
+      const input=document.getElementById(id);
+      let value=initial;
+      const valid=n=>Number.isFinite(n)&&n>=.001&&n<=10;
+      try {
+        const saved=Number(localStorage.getItem(key));
+        if(valid(saved))value=saved;
+      } catch (_) {}
+      input.value=value;
+      input.addEventListener('input',()=>{
+        if(!valid(input.valueAsNumber))return;
+        value=input.valueAsNumber;
+        try {localStorage.setItem(key,String(value));} catch (_) {}
+      });
+      input.addEventListener('change',()=>{input.value=value;});
+      return {
+        get value(){return value;},
+        adjust(step){
+          input.value=Math.max(.001,Math.min(10,Number((value+step).toFixed(3))));
+          input.dispatchEvent(new Event('input'));
+        }
+      };
+    }
+    const mouseSensitivity=bindMouseSetting('mouse-sensitivity','ascent-mouse-sensitivity',
+      Number((.0022*sensitivityControl.valueAsNumber/mouseYawPerCount).toFixed(3)));
+    const mouseScopeMultiplier=bindMouseSetting('mouse-scope-multiplier','ascent-mouse-scope-multiplier',.5);
+    const mouseAdsMultiplier=bindMouseSetting('mouse-ads-multiplier','ascent-mouse-ads-multiplier',.5);
     showSensitivity();
     sensitivityControl.addEventListener('input', () => {
       showSensitivity();
@@ -3615,9 +3654,15 @@ window.setModeMaps=function(mode,select,wanted){
       function tryLockPointerSafe() {
         if(!mouseGameplayAllowed()||document.pointerLockElement===canvas||!canvas.requestPointerLock)return;
         try {
-          const result=canvas.requestPointerLock();
-          result?.catch?.(()=>updateMouseLockUI());
-        } catch (_) {updateMouseLockUI();}
+          const result=canvas.requestPointerLock({unadjustedMovement:true});
+          result?.catch?.(error=>{
+            if(error.name!=='NotSupportedError'){updateMouseLockUI();return;}
+            canvas.requestPointerLock()?.catch?.(()=>updateMouseLockUI());
+          });
+        } catch (_) {
+          try {canvas.requestPointerLock()?.catch?.(()=>updateMouseLockUI());}
+          catch (_) {updateMouseLockUI();}
+        }
       }
       document.addEventListener('pointerlockchange',()=>{
         if(document.pointerLockElement!==canvas){
@@ -4536,9 +4581,8 @@ window.setModeMaps=function(mode,select,wanted){
               if(button<2){if(button===1)setting('mode').value='practice';startRangeDrill();}
               else {
                 const step=[-.1,-.01,.01,.1][button-2];
-                sensitivityControl.value=(sensitivityControl.valueAsNumber+step).toFixed(2);
-                sensitivityControl.dispatchEvent(new Event('input'));
-                setting('result').textContent='감도 '+sensitivityControl.value;
+                mouseSensitivity.adjust(step);
+                setting('result').textContent='마우스 감도 '+mouseSensitivity.value;
               }
             }
             if(activeMap==='range' && firstHit.object===drill.board){
@@ -4948,10 +4992,13 @@ window.setModeMaps=function(mode,select,wanted){
 
       window.addEventListener('pointermove', (e) => {
         if(document.pointerLockElement===canvas&&mouseGameplayAllowed()&&roundEndViewAllowed()){
-          adjustRoundEndView(e.movementX,e.movementY,.0022*sensitivityControl.valueAsNumber);return;
+          adjustRoundEndView(e.movementX,e.movementY,mouseYawPerCount*mouseSensitivity.value);return;
         }
         if (document.pointerLockElement === canvas && mouseGameplayAllowed() && player.alive) {
-          const sens = (player.isScoped ? 0.0011 : 0.0022) * sensitivityControl.valueAsNumber;
+          const multiplier = player.isScoped
+            ? (GameADS.isSniper(getActiveWeapon()) ? mouseScopeMultiplier.value : mouseAdsMultiplier.value)
+            : 1;
+          const sens = mouseYawPerCount * mouseSensitivity.value * multiplier;
           player.yaw -= e.movementX * sens;
           player.lookPitch = Math.max(-1.48, Math.min(1.48, player.lookPitch - e.movementY * sens));
         }

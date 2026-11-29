@@ -14,12 +14,12 @@
     return v == null || v === '' || !Number.isFinite(x) ? fallback : Math.min(max, Math.max(min, x));
   };
   const flag = (v, def) => v == null ? def : !(v === '0' || v === 'false');
-  function parse(code) {
+  function readSections(code) {
     if (typeof code !== 'string' || code.length > 4096 || !/^\s*0\s*;/.test(code))
       throw new Error('발로란트 조준점 코드(0;P;...)를 입력하세요.');
     const parts = code.trim().split(';');
     if (parts.length < 3 || parts.length > 350) throw new Error('유효한 조준점 코드가 아닙니다.');
-    const sections = {root: {}, P: {}, A: {}, S: {}};
+    const sections = Object.fromEntries(["root","P","A","S"].map(key=>[key,Object.create(null)]));
     let section = 'root';
     for (let i = 1; i < parts.length; ++i) {
       const key = parts[i].trim();
@@ -31,6 +31,18 @@
         sections[section][key] = parts[++i].trim();
     }
     if (!Object.keys(sections.P).length) throw new Error('코드에 기본 조준점(P) 설정이 없습니다.');
+    return sections;
+  }
+  function updateCode(code, section, changes) {
+    const sections=readSections(code);
+    Object.assign(sections[section],changes);
+    return ['0',...Object.entries(sections).flatMap(([name,fields])=>{
+      const pairs=Object.entries(fields).flat();
+      return name==='root'||!pairs.length ? pairs : [name,...pairs];
+    })].join(';');
+  }
+  function parse(code) {
+    const sections=readSections(code);
     const make = (v, inherit) => {
       const cfg = Object.assign({}, inherit || {}, v);
       const paletteNumber = Math.round(num(cfg.c, 0, 0, 8));
@@ -50,7 +62,7 @@
           moveMultiplier: num(cfg[g+'s'], 1, 0, 5),
           fireMultiplier: num(cfg[g+'e'], 1, 0, 5),
           independentAxis: flag(cfg[g+'g'], false),
-          verticalLength: num(cfg[g+'v'], num(cfg[g+'l'], 4, 0, 30), 0, 30)
+          verticalLength: num(cfg[g+'v'], num(cfg[g+'l'], prefix === '0' ? 4 : 2, 0, 30), 0, 30)
         };
       }
       return {
@@ -125,5 +137,5 @@
       line.style[side]=offset+'px';
     }
   }
-  return {parse, render, errorOffset, DEFAULT};
+  return {parse, updateCode, render, errorOffset, DEFAULT};
 });
