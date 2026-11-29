@@ -22,7 +22,7 @@
   <script defer src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/utils/SkeletonUtils.js"></script>
   <script src="server/hit-registry.js?v=character-scale"></script>
   <script src="match-samples.js?v=equip-recording3"></script>
-  <script src="match-announcer.js?v=mp3-only"></script>
+  <script src="match-announcer.js?v=uploaded-recordings"></script>
   <script src="melee-rules.js?v=equipment2"></script>
   <script src="shotgun-pellets.js"></script>
   <script src="shooting-spread.js?v=weapon-leg-values2"></script>
@@ -5972,7 +5972,7 @@ window.setModeMaps=function(mode,select,wanted){
 
       const matchAnnouncer=window.MatchAnnouncer.create({
         load:async path=>{
-          const response=await fetch(path);
+          const response=await fetch(path.split('/').map(encodeURIComponent).join('/'));
           if(!response.ok)return null;
           return sfx.ctx.decodeAudioData(await response.arrayBuffer());
         },

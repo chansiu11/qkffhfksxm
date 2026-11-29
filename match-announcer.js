@@ -1,7 +1,23 @@
 // Korean match cues derived from the current match state.
 window.MatchAnnouncer = (() => {
   // Each recording supplies a cue key, a settings label, and a bundled MP3 path.
-  const recordings = [];
+  const recordingPrefix = "audio/announcer/YTDown.com_YouTube_Media_gk91SHnxFrs_발로란트-한국어-나레이션-효과음-모음_001_1080p_";
+  const recordings = [
+    {key:"sudden",label:"단판 승부전",path:recordingPrefix+"[cut_1sec].mp3"},
+    {key:"flawless",label:"무결점",path:recordingPrefix+"[cut_1sec] (1).mp3"},
+    {key:"teamAce",label:"팀 에이스",path:recordingPrefix+"[cut_1sec] (2).mp3"},
+    {key:"ace",label:"에이스",path:recordingPrefix+"[cut_1sec] (3).mp3"},
+    {key:"clutch",label:"클러치",path:recordingPrefix+"[cut_1sec] (4).mp3"},
+    {key:"dropMid",label:"스파이크 중앙 드랍",path:recordingPrefix+"[cut_2sec] (1).mp3"},
+    {key:"lastAlly",label:"아군이 한 명 남았습니다",path:recordingPrefix+"[cut_2sec] (2).mp3"},
+    {key:"dropA",label:"스파이크 A 지점 드랍",path:recordingPrefix+"[cut_2sec] (3).mp3"},
+    {key:"dropB",label:"스파이크 B 지점 드랍",path:recordingPrefix+"[cut_2sec] (4).mp3"},
+    {key:"dropC",label:"스파이크 C 지점 드랍",path:recordingPrefix+"[cut_2sec] (5).mp3"},
+    {key:"lastEnemy",label:"적군이 한 명 남았습니다",path:recordingPrefix+"[cut_2sec] (6).mp3"},
+    {key:"half",label:"전반전 최종 라운드",path:recordingPrefix+"[cut_2sec] (7).mp3"},
+    {key:"dropDefense",label:"스파이크 수비팀 시작 지점 드랍",path:recordingPrefix+"[cut_3sec] (1).mp3"},
+    {key:"dropAttack",label:"스파이크 공격팀 시작 지점 드랍",path:recordingPrefix+"[cut_3sec].mp3"},
+  ];
 
   function roundAwards(roster,side,casualties){
     const winners=roster.filter(p=>p.team===side);
