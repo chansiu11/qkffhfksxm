@@ -14,7 +14,7 @@
   <script src="config.js?v=arena-gates4"></script>
   <script src="host-transport.js?v=character-scale"></script>
   <script src="movement-physics.js?v=move25"></script>
-  <script src="multiplayer-client.js?v=match-announcer"></script>
+  <script src="multiplayer-client.js?v=round-cues"></script>
   <link rel="stylesheet" href="menu.css" />
   <!-- Three.js r128 -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -22,7 +22,7 @@
   <script defer src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/utils/SkeletonUtils.js"></script>
   <script src="server/hit-registry.js?v=character-scale"></script>
   <script src="match-samples.js?v=equip-recording3"></script>
-  <script src="match-announcer.js?v=1"></script>
+  <script src="match-announcer.js?v=round-cues"></script>
   <script src="melee-rules.js?v=equipment2"></script>
   <script src="shotgun-pellets.js"></script>
   <script src="shooting-spread.js?v=weapon-leg-values2"></script>
@@ -3369,6 +3369,7 @@ window.setModeMaps=function(mode,select,wanted){
       }
       function addKillFeed(killer, victim, weaponName, isHead, ids) {
         recordScoreboard(killer,victim,ids);
+        if(['combat','planted'].includes(matchState.phase))announcerCasualties.set(ids?.victim??victim,ids?.killer??killer);
         if(activeMap!=='range'&&['combat','planted'].includes(matchState.phase)&&!(window.MP.active&&window.MP.state?.mode==='deathmatch')){
           roundEliminations++;
           if(killer==='YOU'){
@@ -3524,8 +3525,10 @@ window.setModeMaps=function(mode,select,wanted){
       let roundTransitionTimer=0,roundTransitionDeadline=0;
       const localShopReceipts={};
       let roundEliminations=0, personalEliminations=0;
+      const announcerCasualties=new Map();
       function startNewRound() {
         roundEliminations=personalEliminations=0;
+        announcerCasualties.clear();
         blastAt=-Infinity;plantBegan=null;syncLoot([]);offlineCarrier=false;deathView=null;setSpikeHeld(false);
         resetRoundStartAudio();
         clearTimeout(roundTransitionTimer);roundTransitionTimer=0;roundTransitionDeadline=0;
@@ -5978,8 +5981,31 @@ window.setModeMaps=function(mode,select,wanted){
       function announceRoundResult(side,reason){
         const events=[];
         if(/defused|해체/i.test(reason||''))events.push('defused');
+        const mp=window.MP;
+        if(activeMap!=='range'&&(!mp.active||mp.state?.mode==='normal')&&!/CHEAT/i.test(reason||'')){
+          const other=roomState.playerSide==='attack'?'defense':'attack';
+          const roster=mp.active?mp.state?.players??[]:[
+            {id:'YOU',team:roomState.playerSide,alive:player.alive},
+            ...bots.map(bot=>({id:bot.name,team:bot.team==='ally'?roomState.playerSide:other,alive:bot.alive}))
+          ];
+          events.push(...window.MatchAnnouncer.roundAwards(roster,side,announcerCasualties));
+        }
         events.push(side==='attack'?'attackWin':side==='defense'?'defenseWin':'roundLoss');
         matchAnnouncer.play(events);
+      }
+      function announceSpikeElimination(event){matchAnnouncer.play([event]);}
+      function droppedSpikeCue(item){
+        const site=gameSpikeSiteAt(item.x,item.z,item.y);
+        if(['A','B','C'].includes(site))return 'drop'+site;
+        const labels=AscentGround.maps[activeMap]?.labels??{};
+        for(const [name,cue,radius] of [['Attacker Side Spawn','dropAttack',8],['Defender Side Spawn','dropDefense',8]]){
+          const point=labels[name];
+          if(point&&Math.hypot(item.x-point[0],item.z-point[1])<=radius)return cue;
+        }
+        for(const [name,point] of Object.entries(labels)){
+          if(name.startsWith('Mid ')&&Math.hypot(item.x-point[0],item.z-point[1])<=7)return 'dropMid';
+        }
+        return 'drop';
       }
       function announceMatchResult(winner){
         const mp=window.MP, own=mp.state?.players?.find(p=>p.id===mp.myId);
@@ -5997,7 +6023,7 @@ window.setModeMaps=function(mode,select,wanted){
         if(mp.active&&(!mp.started||!state))return;
         const mode=state?.mode||'normal';
         const isPlaying=matchState.phase==='combat'||matchState.phase==='planted';
-        let allies=0,enemies=0,drop=null;
+        let allies=0,enemies=0,drop=null,dropKey=null;
         if(isPlaying&&mode!=='deathmatch'){
           allies=Number(player.alive);
           for(const bot of bots)if(bot.alive){
@@ -6005,9 +6031,8 @@ window.setModeMaps=function(mode,select,wanted){
             else if(bot.team==='enemy')enemies++;
           }
           if(matchState.phase==='combat'&&roomState.playerSide==='attack'){
-            for(const {item} of loot.values())if(item.id==='spike'){
-              const site=gameSpikeSiteAt(item.x,item.z,item.y);
-              drop=['A','B','C'].includes(site)?'drop'+site:'drop';
+            for(const {item} of loot.values())if(item.id==='spike'&&item.key!=='spawn-spike'){
+              drop=droppedSpikeCue(item);dropKey=item.key;
               break;
             }
           }
@@ -6015,7 +6040,7 @@ window.setModeMaps=function(mode,select,wanted){
         const target=(mp.active?mp.room?.winRounds:roomState.winRounds)||roomState.winRounds;
         matchAnnouncer.watch({phase:matchState.phase,timer:matchState.timer,round:matchState.round,
           side:roomState.playerSide,mode,target,online:!!state,halfRound:mode==='normal'||mode==='swift'?target-1:null,
-          allyScore:matchState.allyScore,enemyScore:matchState.enemyScore,kills:matchState.allyScore,allies,enemies,drop});
+          allyScore:matchState.allyScore,enemyScore:matchState.enemyScore,kills:matchState.allyScore,allies,enemies,drop,dropKey});
       }
 
       let prevTime = performance.now();
@@ -6189,7 +6214,7 @@ window.setModeMaps=function(mode,select,wanted){
       window.MP.install({syncLoot,spikeRoundResult,stopSpikeClip,gameSound,afterScopedShot,syncMapObjects,selectMap,resetChat,appendChat,roomState,matchState,player,bots,scene,spikeMesh,barrierGroup,gunGroup,muzzleFlashMesh,viewmodel,gameSpikeSiteAt,sfx,
         createTacticalBotMesh,setEnemyOutline,spawnBulletTracer,spawnHitBurst,drawLocalShot,currentMuzzlePosition,recordCameraVisual,
         cloneWeaponInstance,WEAPON_CATALOG,getActiveWeapon,startNewRound,
-        updateHUD,flashDamage,showHitmarker,showRoundBanner,announceRoundResult,announceMatchResult,addKillFeed,syncCheatPermissionUI,
+        updateHUD,flashDamage,showHitmarker,showRoundBanner,announceRoundResult,announceMatchResult,announceSpikeElimination,addKillFeed,syncCheatPermissionUI,
         launchAscentMatchImmediate,enterPostMatch,showGroundDisplay,openWaitingLobby:window.openWaitingLobby,openEntryScreen:window.openEntryScreen,
         switchWeaponSlot:window.switchWeaponSlot,getSpikeHeld:()=>!!planting()||defusing()});
       const knifeEditorMode=new URLSearchParams(location.search).get('knife-editor')==='1';
@@ -6569,6 +6594,7 @@ window.setModeMaps=function(mode,select,wanted){
         try{
           sfx.init();
           const data=sfx.ctx?[()=>loadRoundStartAudio(),...killTiers.map(tier=>()=>preloadKillAudio(tier)),...MatchSamples.preloadJobs(sfx.ctx),...['planting','planted','defuse_start_1','defuse_start_2','defused','boom'].map(name=>()=>loadSpikeClip(name)),...killTiers.map(tier=>()=>preloadKillIcon(tier))]:[];
+          data.push(()=>matchAnnouncer.prepare());
           const models=viewmodel.preloadJobs();
           let dataDone=0, dataFailed=0, modelDone=0, nextData=0, nextModel=0;
           const modelFailed=[];
@@ -6576,7 +6602,7 @@ window.setModeMaps=function(mode,select,wanted){
             if(entered)return;
             const total=data.length+models.length;
             progress.value=total?Math.round((dataDone+modelDone)*100/total):100;
-            status.textContent=(stage==='data'?'1/2 기본 데이터 및 효과음 '+dataDone+'/'+data.length:'2/2 3D 모델 '+modelDone+'/'+models.length)+(dataFailed?' · 데이터 누락 '+dataFailed:'')+(modelFailed.length?' · 모델 실패 '+modelFailed.length+' ('+modelFailed.slice(-3).map(id=>id.toUpperCase()).join(', ')+')':'');
+            status.textContent=(stage==='data'?'1/2 기본 데이터 · 효과음 · 나레이션 '+dataDone+'/'+data.length:'2/2 3D 모델 '+modelDone+'/'+models.length)+(dataFailed?' · 데이터 누락 '+dataFailed:'')+(modelFailed.length?' · 모델 실패 '+modelFailed.length+' ('+modelFailed.slice(-3).map(id=>id.toUpperCase()).join(', ')+')':'');
           }
           showProgress();
           async function dataWorker(){

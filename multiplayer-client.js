@@ -3,7 +3,7 @@
   'use strict';
   const MP = {
     active: false, started: false, myId: null, socket: null, api: null,
-    state: null, room: null, lastLife: null, lastRound: 0, lastSent: 0, lastSpike: null,
+    state: null, room: null, lastLife: null, lastRound: 0, lastSent: 0, lastSpike: null, spikePlanter:null,
     token: null, roomCode: null, retries: 0, reconnecting: false, reconnectTimer: null,
     disconnecting: false, pingSeq: 0, pingSent: new Map(), rtt: null, jitter: 0,
     lastPing: 0, connectRequest: null, reconnectStarted: 0,
@@ -53,7 +53,7 @@
         ws.onclose = null; try { ws.close(); } catch (_) {}
       }
       this.active = false; this.started = false; this.myId = null;
-      this.state = null; this.lastRound = 0; this.lastLife = null; this.lastSpike = null;
+      this.state = null; this.lastRound = 0; this.lastLife = null; this.lastSpike = null; this.spikePlanter=null;
       this.lastMoveKey = null;
       this.token = null; this.roomCode = null; this.rtt = null;
       this.pingSent.clear(); this.retries = 0;
@@ -364,6 +364,10 @@
           const players = this.state?.players || [];
           const killer = players.find(p => p.id === data.killer), victim = players.find(p => p.id === data.victim);
           const myKill = data.killer === this.myId;
+          if(this.state?.mode==='normal'&&killer?.team===a.roomState.playerSide&&victim?.team!==killer.team){
+            if(data.victim===this.spikePlanter)a.announceSpikeElimination('planterDown');
+            else if(data.victim===this.state.carrier)a.announceSpikeElimination('carrierDown');
+          }
           // Finish the visual update even if the final state packet is delayed.
           const peer=this.peers.get(data.victim);
           if(peer){peer.alive=false;peer.group.visible=false;}
@@ -374,7 +378,10 @@
           a.addKillFeed(myKill ? 'YOU' : (killer?.name || 'PLAYER'), victim?.name || 'PLAYER', (data.weapon || '').toUpperCase(), !!data.headshot, {killer:data.killer,victim:data.victim});
           break;
         }
-        case 'spike_planted': a.showRoundBanner('SITE ' + data.spike.site, '스파이크 설치 완료'); break;
+        case 'spike_planted':
+          this.spikePlanter=data.spike.planter??this.state?.carrier??this.spikePlanter;
+          a.showRoundBanner('SITE ' + data.spike.site, '스파이크 설치 완료');
+          break;
         case 'round_end': a.spikeRoundResult(data.reason); a.announceRoundResult(data.team,data.reason); a.showRoundBanner(data.reason, data.team === a.roomState.playerSide ? '라운드 WON' : '라운드 LOST'); break;
         case 'match_end':
           a.announceMatchResult(data.team||data.winner);
@@ -479,6 +486,9 @@
       a.updateHUD();
     },
     applyState(state) {
+      if(state.round!==this.state?.round)this.spikePlanter=null;
+      else if(state.spike&&!this.state?.spike)
+        this.spikePlanter=state.spike.planter??this.state?.carrier??this.spikePlanter;
       if (this.state?.players?.some(q => q.id !== this.myId && q.spikeAction?.progress > 0) &&
           !state.players.some(q => q.id !== this.myId && q.spikeAction?.progress > 0)) {
         this.api?.stopSpikeClip('plant-world');

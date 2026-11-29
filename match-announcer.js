@@ -49,10 +49,43 @@ window.MatchAnnouncer = (() => {
     streak:'연속 처치를 이어가고 있습니다.'
   };
 
-  const priorities={matchWin:4,matchLoss:4,matchEnd:4,roundWin:3,roundLoss:3,attackWin:3,defenseWin:3,defused:3,planted:3,combat:2,lastAlly:2,lastEnemy:2};
+  function roundAwards(roster,side,casualties){
+    const winners=roster.filter(p=>p.team===side);
+    const opponents=roster.filter(p=>p.team!==side);
+    if(!winners.length||!opponents.length)return [];
+    const survivors=winners.filter(p=>p.alive&&!casualties.has(p.id));
+    const kills=new Map();
+    for(const opponent of opponents){
+      const killer=casualties.get(opponent.id);
+      if(killer!=null)kills.set(killer,(kills.get(killer)??0)+1);
+    }
+    const awards=[];
+    if(winners.length>1&&survivors.length===1)awards.push('clutch');
+    if(winners.some(p=>opponents.length>1&&kills.get(p.id)===opponents.length))awards.push('ace');
+    if(winners.length>1&&winners.every(p=>kills.get(p.id)===1)&&winners.length===opponents.length)awards.push('teamAce');
+    if(winners.length>1&&survivors.length===winners.length)awards.push('flawless');
+    return awards;
+  }
+
+  const priorities={matchWin:4,matchLoss:4,matchEnd:4,roundWin:3,roundLoss:3,attackWin:3,defenseWin:3,defused:3,planted:3,planterDown:3,carrierDown:3,combat:2,lastAlly:2,lastEnemy:2};
   const preference='qkffhfksxm-match-announcer';
   function create(speech, Utterance, readPreference, writePreference) {
-    let previous=null, current=null, enabled=readPreference()!=='off';
+    let previous=null, current=null, enabled=readPreference()!=='off', preload;
+    const findVoice=()=>speech?.getVoices().find(v=>/^ko(?:[-_]|$)/i.test(v.lang));
+    function prepare(){
+      preload??=new Promise(resolve=>{
+        if(!speech||findVoice()||!speech.addEventListener){resolve(true);return;}
+        const done=()=>{
+          clearTimeout(timer);
+          speech.removeEventListener('voiceschanged',check);
+          resolve(true);
+        };
+        const check=()=>{if(findVoice())done();};
+        const timer=setTimeout(done,800);
+        speech.addEventListener('voiceschanged',check);
+      });
+      return preload;
+    }
     function play(events, manual=false, onError) {
       const keys=events.filter(key=>Object.hasOwn(lines,key));
       if((!manual&&!enabled)||!speech||!Utterance||!keys.length)return false;
@@ -60,7 +93,7 @@ window.MatchAnnouncer = (() => {
       if(!manual&&current&&priority<current.priority)return false;
       if(current)speech.cancel();
       const cue=new Utterance(keys.map(key=>lines[key]).join(' '));
-      const voice=speech.getVoices().find(v=>/^ko(?:[-_]|$)/i.test(v.lang));
+      const voice=findVoice();
       if(voice)cue.voice=voice;
       cue.lang='ko-KR';cue.rate=1.12;cue.volume=.72;
       current={cue,priority};
@@ -91,7 +124,9 @@ window.MatchAnnouncer = (() => {
       else if(newRound&&next.phase==='buy'){
         if(last&&next.side!==last.side)events.push('swap');
         if(next.round===next.halfRound)events.push('half');
-        if(next.target>1&&Math.max(next.allyScore,next.enemyScore)===next.target-1)events.push('point');
+        if(next.mode==='normal'&&next.target>1&&next.allyScore===next.target-1&&next.enemyScore===next.target-1)
+          events.push('sudden');
+        else if(next.target>1&&Math.max(next.allyScore,next.enemyScore)===next.target-1)events.push('point');
         if(!events.length)events.push('ready');
       }else if(next.phase==='combat'&&last?.phase==='buy')events.push('combat');
       if(next.phase==='planted'&&last?.phase==='combat'&&!newRound)events.push('planted');
@@ -103,7 +138,7 @@ window.MatchAnnouncer = (() => {
         }else{
           if(last.allies>1&&next.allies===1)events.push('lastAlly');
           if(last.enemies>1&&next.enemies===1)events.push('lastEnemy');
-          if(next.drop&&!last.drop&&next.phase==='combat')events.push(next.drop);
+          if(next.drop&&next.dropKey!==last.dropKey&&next.phase==='combat')events.push(next.drop);
         }
         const threshold=[10,30,60].find(n=>crossed(n,last.timer,next.timer));
         if(threshold&&!events.length)events.push({10:'ten',30:'thirty',60:'sixty'}[threshold]);
@@ -113,7 +148,7 @@ window.MatchAnnouncer = (() => {
       return events;
     }
     return {
-      watch, play, reset(){previous=null;stop();},
+      watch, play, prepare, reset(){previous=null;stop();},
       get enabled(){return enabled;},
       setEnabled(value){enabled=value;writePreference(value?'on':'off');if(!value)stop();}
     };
@@ -140,5 +175,5 @@ window.MatchAnnouncer = (() => {
     });
     return announcer;
   }
-  return {create,mount};
+  return {create,mount,roundAwards};
 })();
