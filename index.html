@@ -4754,9 +4754,10 @@ window.setModeMaps=function(mode,select,wanted){
           return;
         }
         const amount=GameADS.update(player,now);
-        setAimedWeaponHidden(Boolean(player.adsRequested || amount>0));
         const ready=player.isScoped;
         const sniper=GameADS.isSniper(gun);
+        // Keep the existing first-person visual transition visible for non-snipers.
+        setAimedWeaponHidden(sniper && Boolean(player.adsRequested || amount>0));
         const zoomFov=GameADS.fov(gun,75,player.operatorZoom);
         const fov=75+(zoomFov-75)*amount;
         if(Math.abs(camera.fov-fov)>0.001){camera.fov=fov;camera.updateProjectionMatrix();}
@@ -4767,7 +4768,7 @@ window.setModeMaps=function(mode,select,wanted){
         document.getElementById('scope-overlay').dataset.weapon=gun.id;
         document.getElementById('scope-overlay').classList.toggle('hidden',!sniper||!ready);
         const iron=document.getElementById('ads-iron-overlay');
-        const open=!sniper&&amount>.001;
+        const open=!sniper&&amount>.001&&!viewmodel.hasRenderedModel?.(gun.id);
         iron.style.display=open?'block':'none';
         if(open){
           if(iron.dataset.weapon!==gun.id){
