@@ -490,6 +490,7 @@
       a.updateHUD();
     },
     applyState(state) {
+      const previousState=this.state;
       if(state.round!==this.state?.round)this.spikePlanter=null;
       else if(state.spike&&!this.state?.spike)
         this.spikePlanter=state.spike.planter??this.state?.carrier??this.spikePlanter;
@@ -504,6 +505,11 @@
       if (!me) return;
       const dm=state.mode==='deathmatch';
       const newRound = this.lastRound !== state.round;
+      const latestAt=Number.isFinite(state.serverAt)?state.serverAt:Date.now();
+      const previousAt=previousState?.serverAt;
+      const canInterpolate=!newRound&&Number.isFinite(previousAt)&&latestAt>previousAt&&latestAt-previousAt<=200;
+      this.peerFrame={from:canInterpolate?previousAt:latestAt,to:latestAt,received:performance.now()};
+      if(!canInterpolate)this.renderedPeerAt=latestAt;
       const respawned=dm&&this.lastLife!==me.life;
       a.roomState.playerSide = me.team;
       if (newRound) {
@@ -635,20 +641,26 @@
             b.hold.add(model);
           }).catch(()=>{});
         }
-        b.crouched=CharacterHitboxes.isCrouched(rp);
         b.peerAim=!!rp.aiming && !!b.weapon.canScope && !rp.reloading;
         b.spotted = state.phase !== 'buy' && (isAlly || Math.hypot(rp.x - a.player.pos.x, rp.z - a.player.pos.z) < 20);
-        if (!b.targetPosition) b.targetPosition = new THREE.Vector3();
-        b.targetPosition.set(rp.x, rp.footY, rp.z);
-        if (Number.isFinite(state.serverAt)) {
-          b.targetAt=state.serverAt;
-          if (!b.hasServerPosition) b.renderAt=b.targetAt;
-        }
-        if (!b.hasServerPosition || dm && b.life!==rp.life) {
-          b.group.position.copy(b.targetPosition); b.hasServerPosition=true; b.renderAt=b.targetAt;
+        const usePrevious=canInterpolate&&b.targetPosition&&b.life===rp.life;
+        b.previousPosition??=new THREE.Vector3();
+        b.targetPosition??=new THREE.Vector3();
+        if(usePrevious)b.previousPosition.copy(b.targetPosition);
+        b.previousYaw=b.targetYaw;
+        b.previousCrouched=b.targetCrouched;
+        b.targetPosition.set(rp.x,rp.footY,rp.z);
+        b.targetYaw=rp.yaw;
+        b.targetCrouched=CharacterHitboxes.isCrouched(rp);
+        if(!usePrevious){
+          b.previousPosition.copy(b.targetPosition);
+          b.previousYaw=b.targetYaw;
+          b.previousCrouched=b.targetCrouched;
+          b.group.position.copy(b.targetPosition);
+          b.group.rotation.y=b.targetYaw;
+          b.group.scale.y=b.targetCrouched?CharacterHitboxes.crouchScale:1;
         }
         b.life=rp.life;
-        b.group.rotation.y = rp.yaw;
         b.group.visible = rp.alive && state.phase !== 'buy';
       }
       for (const [id,b] of this.peers) {
@@ -682,23 +694,8 @@
       const locomotion=ShootingSpread.motion(p);
       const shotParams={recoilState:burstState,shotTime:nowMs,alt,ammo:w.mag,yaw:p.yaw,pitch:p.pitch,...locomotion,shotIndex:burst,seed,scatter:pelletRotation};
       const spreadResult=w.slot==='knife'?null:ShootingSpread.directions(w,shotParams,ShotgunPellets);
-      // Clients render opponent positions slightly behind the latest server
-      // state to smooth 10 Hz snapshots. Send that visual timestamp so the
-      // server can evaluate the same historical pose, not a newer position.
-      const cp=Math.cos(p.pitch);
-      const aim=[-Math.sin(p.yaw)*cp,Math.sin(p.pitch),-Math.cos(p.yaw)*cp];
-      let seenAt=Number.isFinite(this.state?.serverAt)?this.state.serverAt:Date.now();
-      let bestScore=Infinity;
-      for(const b of this.peers.values()) {
-        if (b.team!=='enemy'||!b.alive||!Number.isFinite(b.renderAt)) continue;
-        const v=[b.group.position.x-p.pos.x,b.group.position.y+1.4-p.pos.y,b.group.position.z-p.pos.z];
-        const dist=Math.hypot(...v);
-        if (dist<.1||dist>225)continue;
-        const dot=v[0]*aim[0]+v[1]*aim[1]+v[2]*aim[2];
-        if(dot<=0)continue;
-        const offset=Math.sqrt(Math.max(0,dist*dist-dot*dot));
-        if(offset<Math.max(1,dist*.04) && offset<bestScore){bestScore=offset;seenAt=b.renderAt;}
-      }
+      // Use the shared timestamp of the pose displayed for all remote players.
+      const seenAt=Math.round(this.renderedPeerAt??this.state?.serverAt??Date.now());
       const from=[p.pos.x,p.pos.y,p.pos.z];
       // Update the authoritative firing origin before the fire request. WebSocket
       // preserves message ordering; this avoids shooting from stale positions.
@@ -708,7 +705,7 @@
         burst,seed,speed:Math.min(8.5,locomotion.speed),airborne:locomotion.airborne,
         crouched:locomotion.crouched,ads:locomotion.ads,
         alt,mode:w.slot === 'knife' ? MeleeRules.modeFor(knifeMode) : undefined,
-        seenAt:Math.round(seenAt),from}))return;
+        seenAt,seenFrame:seenAt,from}))return;
       p.lastShotTime=now;
       p.bulldogCount=p.isScoped&&w.id==='bulldog'?((p.bulldogCount||0)+1)%3:0;p.lastInterval=rate;
       a.afterScopedShot?.(w);
@@ -757,11 +754,17 @@
       const fb=document.getElementById('shop-feedback');if(fb)fb.textContent='서버: 구매 완료';
     },
     tick(dt) {
+      const frame=this.peerFrame;
+      const span=frame?frame.to-frame.from:0;
+      const progress=span>0?Math.min(1,Math.max(0,(performance.now()-frame.received)/span)):1;
+      if(frame)this.renderedPeerAt=frame.from+span*progress;
       for (const b of this.peers.values()) {
         if (!b.targetPosition) continue;
         const alpha=Math.min(1,(dt||0.016)*13);
-        b.group.position.lerp(b.targetPosition,alpha);
-        b.group.scale.y+=((b.crouched ? CharacterHitboxes.crouchScale : 1)-b.group.scale.y)*alpha;
+        b.group.position.copy(b.previousPosition).lerp(b.targetPosition,progress);
+        b.group.rotation.y=progress<.5?b.previousYaw:b.targetYaw;
+        b.crouched=progress<.5?b.previousCrouched:b.targetCrouched;
+        b.group.scale.y=b.crouched?CharacterHitboxes.crouchScale:1;
         if(b.hold){
           const t=b.aimBlend=(b.aimBlend||0)+((b.peerAim?1:0)-(b.aimBlend||0))*alpha;
           b.hold.position.set(.23-.19*t,1.01+.32*t,-.34-.07*t);
@@ -774,8 +777,6 @@
             b.hold.rotation.x+=.35*Math.sin(Math.PI*p);
           }
         }
-        if (Number.isFinite(b.targetAt) && Number.isFinite(b.renderAt))
-          b.renderAt+=(b.targetAt-b.renderAt)*alpha;
       }
       if (!this.active || !this.started || !this.api?.matchState.inMatch) return;
       const now=performance.now();

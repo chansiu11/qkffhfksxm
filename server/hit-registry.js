@@ -23,22 +23,25 @@ const crouchScale=.75;
 function isCrouched(p) { return Number.isFinite(p.y) && p.y-p.footY<1.39; }
 const MAX_HISTORY_MS = 750;
 const MAX_REWIND_MS = 320;
-function recordPosition(player, at=Date.now()) {
-  const sample={at, x:player.x, z:player.z, footY:player.footY, yaw:player.yaw, crouched:isCrouched(player)};
-  if (!player.positionHistory) player.positionHistory=[];
-  const h=player.positionHistory;
+function recordPosition(player, at=Date.now(), frame) {
+  const pose=frame??player;
+  const sample={at, x:pose.x, z:pose.z, footY:pose.footY, yaw:pose.yaw, crouched:isCrouched(pose)};
+  const key=frame?'snapshotHistory':'positionHistory';
+  const h=player[key]??=[];
+  if(h.length&&h[h.length-1].at>at)return;
   if (h.length && h[h.length-1].at===at) h[h.length-1]=sample;
   else h.push(sample);
   while (h.length>2 && h[1].at<at-MAX_HISTORY_MS) h.shift();
   if (h.length>35) h.splice(0,h.length-35);
 }
-function samplePosition(player, at) {
-  const h=player.positionHistory;
+function samplePosition(player, at, useSnapshots=false) {
+  const frames=useSnapshots&&player.snapshotHistory?.length;
+  const h=frames?player.snapshotHistory:player.positionHistory;
   const actual={x:player.x,z:player.z,footY:player.footY,yaw:player.yaw,crouched:isCrouched(player)};
   if (!h?.length) return actual;
   const last=h[h.length-1];
   // Also covers server-side forced moves (teleport/round setup in tests).
-  if (Math.hypot(last.x-player.x,last.z-player.z)>0.03 || Math.abs(last.footY-player.footY)>0.03)
+  if (!frames&&(Math.hypot(last.x-player.x,last.z-player.z)>0.03 || Math.abs(last.footY-player.footY)>0.03))
     return actual;
   if (at>=last.at) return last;
   if (at<=h[0].at) return h[0];
@@ -47,7 +50,7 @@ function samplePosition(player, at) {
     if (at>=a.at) {
       const t=Math.max(0,Math.min(1,(at-a.at)/(b.at-a.at||1)));
       return {x:a.x+(b.x-a.x)*t,z:a.z+(b.z-a.z)*t,
-        footY:a.footY+(b.footY-a.footY)*t,yaw:b.yaw,crouched:t<.5?a.crouched:b.crouched};
+        footY:a.footY+(b.footY-a.footY)*t,yaw:frames&&t<.5?a.yaw:b.yaw,crouched:t<.5?a.crouched:b.crouched};
     }
   }
   return h[0];
@@ -62,8 +65,8 @@ function rayAabb(ox,oy,oz,dx,dy,dz,lx,hx,ly,hy,lz,hz) {
   }
   return far>=0 ? near : Infinity;
 }
-function rayCharacter(ox,oy,oz,dx,dy,dz,target,at) {
-  const pos=samplePosition(target,at);
+function rayCharacter(ox,oy,oz,dx,dy,dz,target,at,useSnapshots) {
+  const pos=samplePosition(target,at,useSnapshots);
   const angle=pos.yaw||0,c=Math.cos(angle),s=Math.sin(angle);
   const rx=ox-pos.x,rz=oz-pos.z;
   const x=c*rx-s*rz, z=s*rx+c*rz;

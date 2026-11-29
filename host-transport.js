@@ -96,7 +96,7 @@ function make(mp){
   }
   function getWorker(){
     if(worker)return;
-    try{worker=new Worker('host-runtime.js?v=defender-spike-sight');}catch(_){return;}
+    try{worker=new Worker('host-runtime.js?v=remote-pose-sync');}catch(_){return;}
     worker.onmessage=e=>{
       const m=e.data;lastWorkerAt=performance.now();
       if(m.type==='ready'){workerReady=true;report();}

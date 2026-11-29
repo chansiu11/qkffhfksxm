@@ -1,9 +1,9 @@
 /* Dedicated browser worker: uses the same room engine as Render. */
 'use strict';
 self.window=self;
-importScripts('match-plans.js?v=audio22','config.js?v=spike-blast','shotgun-pellets.js','shooting-spread.js?v=weapon-leg-values2','melee-rules.js','server/room-core.js?v=defender-spike-sight');
+importScripts('match-plans.js?v=audio22','config.js?v=spike-blast','shotgun-pellets.js','shooting-spread.js?v=weapon-leg-values2','melee-rules.js','server/room-core.js?v=remote-pose-sync');
 self.module={exports:{}};
-importScripts('server/hit-registry.js?v=character-scale');
+importScripts('server/hit-registry.js?v=remote-pose-sync');
 const registry=self.module.exports;
 delete self.module;
 const rooms=new Map(),peers=new Map();

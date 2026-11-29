@@ -34,7 +34,7 @@ function dmSpawn(r,p){
   const [ax,az]=labels['Attacker Side Spawn'],[dx,dz]=labels['Defender Side Spawn'];
   p.yaw=Math.atan2(p.x-(ax+dx)/2,p.z-(az+dz)/2);
   p.pitch=0;p.alive=true;p.respawnAt=null;p.life=(p.life||0)+1;
-  p.positionHistory=[];recordPosition(p);
+  p.positionHistory=[];p.snapshotHistory=[];recordPosition(p);
 }
 function dmKill(r,killer,victim){
   killer.kills++;victim.deaths++;victim.respawnAt=Date.now()+RESPAWN_DELAY_MS;
@@ -97,7 +97,7 @@ function spawn(p, idx, map, keepWeapons = false) {
   p.spreadState = {};
   p.movementSpeed = 0;
   p.lastMovedAt = 0;
-  p.positionHistory=[];
+  p.positionHistory=[];p.snapshotHistory=[];
   recordPosition(p);
 }
 function createRoom(c, msg) {
@@ -304,11 +304,12 @@ function fire(r, p, msg) {
   let ox=useFrom?from[0]:p.x,oy=useFrom?from[1]:p.y,oz=useFrom?from[2]:p.z;
   // Clients aim at the interpolated previous snapshot; rewind ONLY character
   // positions, never walls, by a strictly bounded amount of server time.
-  const shotAt=finite(msg.seenAt,now-MAX_REWIND_MS,now,now);
+  const useSnapshots=Number.isFinite(msg.seenFrame);
+  const shotAt=finite(useSnapshots?msg.seenFrame:msg.seenAt,now-MAX_REWIND_MS,now,now);
   if (w.id === 'knife') {
     emitRoom(r, {type:'knife_swing', shooter:p.id, mode:meleeMode, x:ox, y:oy, z:oz});
     const candidates = [...r.players.values()].filter(target => target.alive && target!==p && (r.mode==='deathmatch'||target.team!==p.team))
-      .map(target => Object.assign({player: target, alive: true}, samplePosition(target, shotAt)));
+      .map(target => Object.assign({player: target, alive: true}, samplePosition(target, shotAt, useSnapshots)));
     const meleeHit = MeleeRules.selectTarget({x: ox,y: oy,z: oz}, yaw,pitch,meleeMode,candidates,
       (target, info) => {
         // Walls block swings; a melee attack can never hit through a barrier.
@@ -357,7 +358,7 @@ function fire(r, p, msg) {
     const wall=mapImpact(r,ox,oy,oz,dx,dy,dz,w.range);
     const near=wall.impactDistance<=8 || [...r.players.values()].some(target=>{
       if (!target.alive || target===p || (r.mode!=='deathmatch'&&target.team===p.team)) return false;
-      const hit=rayCharacter(ox,oy,oz,dx,dy,dz,target,shotAt);
+      const hit=rayCharacter(ox,oy,oz,dx,dy,dz,target,shotAt,useSnapshots);
       return hit && hit.distance<=8;
     });
     if (near) directions=[directions[0]];
@@ -368,7 +369,7 @@ function fire(r, p, msg) {
     let best = impactDistance, hit = null, headshot = false, legshot = false;
     for (const target of r.players.values()) {
       if (!target.alive || target===p || (r.mode!=='deathmatch'&&target.team === p.team)) continue;
-      const intersection=rayCharacter(ox,oy,oz,dx,dy,dz,target,shotAt);
+      const intersection=rayCharacter(ox,oy,oz,dx,dy,dz,target,shotAt,useSnapshots);
       if(intersection && intersection.distance<best) {
         best=intersection.distance;hit=target;headshot=intersection.headshot;legshot=intersection.legshot;
       }
@@ -703,6 +704,7 @@ function broadcastState(r) {
   if(!r.started)return;
   trackDefenderSpikeSight(r);
   const state=snapshot(r);
+  for(const frame of state.players)recordPosition(r.players.get(frame.id),state.serverAt,frame);
   sendSnapshot(r,state,snapshotForDefense(state,r,'defense'));
 }
 function step(r,now){
