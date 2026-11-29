@@ -2385,10 +2385,24 @@ window.setModeMaps=function(mode,select,wanted){
         Thumb1L:[0,0,0,0,-9,0,1],
         Thumb2L:[0,0,0,-28,12,-59,1]
       };
+      const spectrePartDefaults={
+        weapon:[0.149,0.072,0.196,5,-18,7,1.3],
+        handR:[-0.175,0.077,0.164,7,-32,64,1.19],
+        Index1R:[0,0.007,0,21,-11,28,1],
+        Middle1R:[0,0,0,16,0,41,1],
+        Ring1R:[0,0,0,21,0,26,1],
+        Pinky1R:[0,0,0,16,1,42,1],
+        Index1L:[0,0,0,0,0,5,1],
+        Thumb1R:[0,-0.022,0.007,-24,21,63,1],
+        Thumb2R:[0,0,0,13,25,33,1],
+        handL:[-0.23,0.059,0.177,0,-1,-56,1.29],
+        Thumb1L:[0.004,-0.022,-0.007,30,0,-54,1],
+        forearmR:[-0.145,-0.112,-0.162,0,0,35,1]
+      };
       const weaponPartDefaults={
         knife:knifePartDefaults,classic:classicPartDefaults,shorty:shortyPartDefaults,
         frenzy:frenzyPartDefaults,ghost:ghostPartDefaults,bandit:banditPartDefaults,
-        sheriff:sheriffPartDefaults,stinger:stingerPartDefaults
+        sheriff:sheriffPartDefaults,stinger:stingerPartDefaults,spectre:spectrePartDefaults
       };
       function buildFirstPersonHands(asset,settings=knifeGripDefaults,sides=['L','R'],adjustments={}) {
         return sides.map(side=>{
