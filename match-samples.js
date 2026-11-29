@@ -185,5 +185,5 @@ const MatchSamples = (() => {
     });
   }
 
-  return {preloadJobs, play, updateHandling, loadedSample:name=>buffers.get(name)};
+  return {preloadJobs, play, updateHandling};
 })();
