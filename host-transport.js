@@ -2,6 +2,28 @@
 (function(){
 'use strict';
 const CONTROL=new Set(['create','join','resume','leave','host_opt','host_signal','host_input','host_output','host_abort','host_finish','host_alive']);
+const poseFields=['x','y','z','footY','yaw','pitch','moveAck','respawnIn','spikeAction'];
+const poseFieldSet=new Set(poseFields);
+function prepareSnapshot(state){
+  const {serverAt,timer,players,...rest}=state;
+  const metadata=players.map(player=>Object.fromEntries(Object.entries(player).filter(([key])=>!poseFieldSet.has(key))));
+  return {signature:JSON.stringify({...rest,players:metadata}),
+    poses:players.map(player=>poseFields.map(key=>player[key]))};
+}
+function expandSnapshot(base,delta){
+  if(!base||!Array.isArray(delta)||delta[0]!==base.serverAt||!Number.isFinite(delta[1])||
+    delta[1]<=base.serverAt||!Number.isFinite(delta[2])||!Array.isArray(delta[3])||
+    delta[3].length!==base.players.length)return null;
+  const players=[];
+  for(let i=0;i<base.players.length;i++){
+    const row=delta[3][i];
+    if(!Array.isArray(row)||row.length!==poseFields.length)return null;
+    const player={...base.players[i]};
+    poseFields.forEach((key,j)=>{player[key]=row[j];});
+    players.push(player);
+  }
+  return {...base,serverAt:delta[1],timer:delta[2],players};
+}
 function make(mp){
   let room=null,worker=null,workerReady=false,mode=false,enabled=false,epoch=0,lastWorkerAt=0,healthTimer=null;
   const links=new Map(),early=[];
@@ -41,14 +63,14 @@ function make(mp){
     const now=performance.now();
     if(reading||now-lastRead<1400)return;
     lastRead=now;
-    const link=mode&&!isHost()?links.get(room?.host):null;
-    if(!link||link.dc?.readyState!=='open'){diagnostics=null;return;}
+    const link=mode?(isHost()?[...links.values()].find(directAvailable):links.get(room?.host)):null;
+    if(!directAvailable(link)){diagnostics=null;return;}
     const generation=epoch;
     reading=true;
     try{
       const info=selectedPair(await link.pc.getStats());
-      if(generation===epoch&&mode&&links.get(room?.host)===link)
-        diagnostics={...info,queued:link.dc.bufferedAmount,at:performance.now()};
+      if(generation===epoch&&mode&&links.get(link.id)===link)
+        diagnostics={...info,queued:link.dc.bufferedAmount+(link.stateChannel?.bufferedAmount??0),at:performance.now()};
     }catch(_){diagnostics=null;}
     finally{reading=false;}
   }
@@ -118,7 +140,7 @@ function make(mp){
   }
   function getWorker(){
     if(worker)return;
-    try{worker=new Worker('host-runtime.js?v=p2p-state-channel');}catch(_){return;}
+    try{worker=new Worker('host-runtime.js?v=compact-p2p');}catch(_){return;}
     const activeWorker=worker;
     worker.onmessage=e=>{
       if(worker!==activeWorker)return;
@@ -127,11 +149,11 @@ function make(mp){
       else if(m.type==='failed'){stopWorker();if(mode)raw({type:'host_abort'});report();}
       else if(m.type==='snapshots'&&mode){
         for(const {ids,data} of m.groups){
-          const encoded=JSON.stringify({kind:'output',data,run:room.hostRun});
-          for(const id of ids){
-            if(id===mp.myId)mp.receive(data);
-            else route(id,{kind:'output',data},encoded);
-          }
+          const remote=ids.filter(id=>id!==mp.myId);
+          if(ids.includes(mp.myId))mp.receive(data);
+          if(!remote.length)continue;
+          const prepared=prepareSnapshot(data), packet={kind:'output',data,run:room.hostRun};
+          for(const id of remote)route(id,packet,prepared);
         }
       }
       else if(m.type==='output'&&mode){const data=annotateWorkerProbe(m.to,m.data);if(m.to===mp.myId)mp.receive(data);else route(m.to,{kind:'output',data});}
@@ -143,24 +165,32 @@ function make(mp){
   function directAvailable(link){
     return link?.dc?.readyState==='open'&&!['disconnected','failed','closed'].includes(link.pc.connectionState);
   }
-  function route(to,packet,encoded){
+  function route(to,packet,prepared){
     const link=links.get(to);
     const data=packet.data;
     const stateKey=data.type==='state'?`${data.round}:${data.phase}`:null;
     // The first snapshot of each phase travels with reliable game events.
     const fast=stateKey&&link?.lastStateKey===stateKey&&link.stateChannel?.readyState==='open';
-    const dc=fast?link.stateChannel:link?.dc;
+    const compact=!!(prepared&&link?.compactState&&link.stateChannel?.readyState==='open');
+    const delta=compact&&fast&&link.baseline?.signature===prepared.signature&&data.serverAt-link.baseline.at<2000;
+    const dc=(compact?delta:fast)?link.stateChannel:link?.dc;
     const run=room?.hostRun;
     const replaceable=data.type==='state'||data.type==='move';
     if(directAvailable(link)&&dc.readyState==='open'){
       if(replaceable&&dc.bufferedAmount>8192)return false;
       try{
-        dc.send(encoded??JSON.stringify({...packet,run}));
+        if(delta)dc.send(JSON.stringify({run,delta:[link.baseline.at,data.serverAt,data.timer,prepared.poses]}));
+        else if(compact){
+          dc.send(prepared.encodedBaseline??=JSON.stringify({kind:'output',run,data,baseline:true}));
+          link.baseline={at:data.serverAt,signature:prepared.signature};
+        }else if(prepared)dc.send(prepared.encodedFull??=JSON.stringify({...packet,run}));
+        else dc.send(JSON.stringify({...packet,run}));
         if(stateKey)link.lastStateKey=stateKey;
         if(data.type==='ping')lastProbeRoute='P2P';
         return true;
       }catch(_){}
     }
+    if(stateKey&&link){link.baseline=null;link.lastStateKey=null;}
     if(data.type==='ping')lastProbeRoute='RELAY';
     if(packet.kind==='input')return raw({type:'host_input',run,data});
     return raw({type:'host_output',run,to,data});
@@ -172,19 +202,37 @@ function make(mp){
     if(packet.kind==='input'&&isHost()&&room.players.some(p=>p.id===from)&&!CONTROL.has(packet.data.type)){
       noteWorkerProbe(from,packet.data);
       worker?.postMessage({type:'input',from,data:packet.data});
-    }else if(packet.kind==='output'&&!isHost()&&from===room.host&&!CONTROL.has(packet.data.type)&&!['host_begin','host_fallback','hello','joined','resumed','resume_failed'].includes(packet.data.type))mp.receive(packet.data);
+    }else if(packet.kind==='output'&&!isHost()&&from===room.host&&!CONTROL.has(packet.data.type)&&!['host_begin','host_fallback','hello','joined','resumed','resume_failed'].includes(packet.data.type)){
+      const link=links.get(from), data=packet.data;
+      if(packet.baseline===true&&link&&data.type==='state'&&Array.isArray(data.players)&&
+        data.serverAt>(link.receivedBaseline?.serverAt??-Infinity))link.receivedBaseline=data;
+      mp.receive(data);
+    }
   }
   function attach(link,dc){
     const stateOnly=dc.label==='snapshots';
     if(!stateOnly&&dc.label!=='room'){dc.close();return;}
     if(stateOnly)link.stateChannel=dc;
     else link.dc=dc;
-    dc.onopen=()=>{if(!stateOnly)link.lastStateKey=null;report();};
+    dc.onopen=()=>{
+      if(!stateOnly){
+        link.lastStateKey=null;
+        link.baseline=null;
+        link.receivedBaseline=null;
+      }
+      report();
+    };
     dc.onclose=report;
     dc.onmessage=e=>{
       if(links.get(link.id)!==link||typeof e.data!=='string'||e.data.length>65536)return;
       try{
         const packet=JSON.parse(e.data);
+        if(packet.delta){
+          if(!stateOnly||isHost()||packet.run!==room?.hostRun)return;
+          const data=expandSnapshot(link.receivedBaseline,packet.delta);
+          if(data)deliver(link.id,{kind:'output',run:packet.run,data});
+          return;
+        }
         if(stateOnly&&(packet.kind!=='output'||packet.data?.type!=='state'))return;
         deliver(link.id,packet);
       }catch(_){}
@@ -192,7 +240,7 @@ function make(mp){
   }
   function sendDescription(link,kind){
     const {pc,id,session,offerId}=link;
-    link.descriptionSent=raw({type:'host_signal',to:id,signal:{kind,session,offerId,stateChannel:true,sdp:pc.localDescription.toJSON()}});
+    link.descriptionSent=raw({type:'host_signal',to:id,signal:{kind,session,offerId,stateChannel:true,compactState:true,sdp:pc.localDescription.toJSON()}});
     if(link.descriptionSent)for(const candidate of link.localIce.splice(0))sendCandidate(link,candidate);
   }
   function sendCandidate(link,candidate){
@@ -289,6 +337,7 @@ function make(mp){
           l.localIce.length=0;
         }
         await l.pc.setRemoteDescription(s.sdp);
+        l.compactState=s.compactState===true;
         for(const queued of l.ice.splice(0)){
           if(queued.offerId==null||queued.offerId===l.offerId)
             await l.pc.addIceCandidate(queued.candidate).catch(()=>{});
@@ -303,7 +352,10 @@ function make(mp){
     }).catch(()=>{if(links.get(m.from)===l&&l.dc?.readyState!=='open')clearLink(m.from);});
   }
   function begin(lobby){
-    room=lobby;mode=true;diagnostics=null;lastProbeRoute=null;mp.rtt=null;mp.jitter=0;mp.pingSent.clear();report();
+    room=lobby;mode=true;diagnostics=null;lastProbeRoute=null;mp.rtt=null;mp.jitter=0;mp.pingSent.clear();
+    mp.rttSamples=[];
+    for(const link of links.values()){link.baseline=null;link.lastStateKey=null;link.receivedBaseline=null;}
+    report();
     if(isHost()){
       if(!workerReady){raw({type:'host_abort'});return;}
       worker.postMessage({type:'init',room:lobby});
@@ -327,7 +379,19 @@ function make(mp){
     relayOutput:m=>deliver(room?.host,{kind:'output',run:m.run,data:m.data}),
     left:id=>{clearLink(id);worker?.postMessage({type:'left',id});},
     get directReady(){return mode&&(isHost()?!!worker:directAvailable(links.get(room?.host)));},
-    get active(){return mode;},get label(){return mode?(isHost()?'HOST':directAvailable(links.get(room?.host))?'P2P':'P2P 복구 중'):'RENDER';}};
+    get active(){return mode;},
+    get label(){
+      if(!mode)return 'Render';
+      if(!isHost()){
+        const link=links.get(room?.host);
+        if(!directAvailable(link))return 'P2P 복구 중';
+        return diagnostics?.path==='TURN'?'P2P · TURN 중계':'P2P 직접 연결';
+      }
+      const peers=room.players.filter(p=>p.id!==mp.myId&&p.online!==false);
+      const direct=peers.filter(p=>directAvailable(links.get(p.id))).length;
+      return direct===peers.length?'P2P 방장 '+direct+'/'+peers.length:
+        'P2P 방장 · 연결 복구 '+direct+'/'+peers.length;
+    }};
 }
 window.createHostTransport=make;
 })();

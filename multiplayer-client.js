@@ -60,7 +60,7 @@
       this.pendingMoves?.clear();
       this.lastMoveAck=0;
       this.token = null; this.roomCode = null; this.rtt = null;
-      this.pingSent.clear(); this.retries = 0;
+      this.pingSent.clear(); this.rttSamples=[]; this.retries = 0;
       this.removePeers();
       this.status('온라인 서버에 연결하지 않았습니다.');
     },
@@ -174,6 +174,9 @@
             const elapsed = performance.now()-start;
             if (elapsed > 0 && elapsed < 30000) {
               this.lastPingSample={rtt:Math.round(elapsed),worker:Number.isFinite(data.workerRttMs)&&data.workerRttMs>=0?data.workerRttMs:null,at:performance.now()};
+              const samples=this.rttSamples??=[];
+              samples.push(elapsed);
+              if(samples.length>40)samples.shift();
               if (this.rtt == null) this.rtt = elapsed;
               else {
                 this.jitter = this.jitter*0.8 + Math.abs(elapsed-this.rtt)*0.2;
@@ -797,8 +800,10 @@
     tick(dt) {
       const frame=this.peerFrame;
       const span=frame?frame.to-frame.from:0;
-      const progress=span>0?Math.min(1,Math.max(0,(performance.now()-frame.received)/span)):1;
-      if(frame)this.renderedPeerAt=frame.from+span*progress;
+      const elapsed=frame?Math.max(0,performance.now()-frame.received):0;
+      const at=frame?Math.min(frame.to,Math.max(frame.from+elapsed,this.renderedPeerAt??frame.from)):0;
+      const progress=span>0?(at-frame.from)/span:1;
+      if(frame)this.renderedPeerAt=at;
       for (const b of this.peers.values()) {
         if (!b.targetPosition) continue;
         const alpha=Math.min(1,(dt||0.016)*13);
