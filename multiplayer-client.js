@@ -21,7 +21,7 @@
         this.send({type:'ping',seq});
       }, 2500);
       window.addEventListener('online', () => {
-        if (this.reconnecting) this.scheduleReconnect(100);
+        if (this.reconnecting&&!this.firebasePeer) this.scheduleReconnect(100);
       });
     },
     status(message, error = false) {
@@ -43,7 +43,10 @@
       return false;
     },
     disconnect() {
+      this.firebasePeer?.close();
+      this.firebasePeer=null;
       this.hostTransport?.reset();
+      this.hostTransport=this.legacyHostTransport||this.hostTransport;
       this.api?.resetChat?.();
       this.disconnecting = true;
       clearTimeout(this.reconnectTimer); this.reconnectTimer = null;
@@ -65,6 +68,19 @@
       this.status('온라인 서버에 연결하지 않았습니다.');
     },
     connect(type, code, winRounds) {
+      if(window.GAME_FIREBASE_CONFIG && new URLSearchParams(location.search).get('network')!=='render'){
+        this.disconnect();
+        this.disconnecting=false;
+        this.active=true;
+        this.legacyHostTransport=this.hostTransport;
+        const peer=window.createFirebasePeer(this);
+        this.hostTransport=this.firebasePeer=peer;
+        peer.open({type,code,winRounds,name:window.getGameNickname?.()||'',mode:document.getElementById('mode-choice')?.value,map:document.getElementById('map-choice')?.value}).catch(err=>{
+          if(this.firebasePeer!==peer)return;
+          this.disconnect();this.status(err.message,true);
+        });
+        return;
+      }
       const url = String(window.GAME_SERVER_URL || '').replace(/\/$/, '');
       if (!/^https?:\/\//.test(url) && !/^wss?:\/\//.test(url)) {
         this.status('서버 URL을 확인해 주세요.', true); return;
@@ -138,7 +154,7 @@
     scheduleReconnect(delay) {
       clearTimeout(this.reconnectTimer);
       if (!this.reconnecting || this.disconnecting) return;
-      if (performance.now()-this.reconnectStarted > 40000&&!this.hostTransport?.directReady) {
+      if (performance.now()-this.reconnectStarted > 120000&&!this.hostTransport?.directReady) {
         this.reconnecting = false; this.active = false;
         this.status('재접속 실패 · 방 정보를 확인해 주세요.', true);
         if (this.api.matchState.inMatch) this.api.openEntryScreen();

@@ -12,7 +12,7 @@ const PORT = process.env.PORT == null ? 10000 : Number(process.env.PORT);
 const rooms = new Map();
 const clients = new Set();
 const TICK_MS = 100; // 10 Hz server snapshots; render/aim stays local for low latency.
-const REJOIN_GRACE_MS = 45000;
+const REJOIN_GRACE_MS = 120000;
 const MAX_BACKLOG_BYTES = 96 * 1024;
 const MAX_MSG = 8192;
 const LIMIT = ground.limit;

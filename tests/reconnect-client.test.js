@@ -22,7 +22,7 @@ function appStub(){return {
 test('client auto-resumes during temporary outage without resetting live play, measures real RTT',async()=>{
   SocketMock.instances.length=0;
   const a=appStub();
-  const dom={getElementById:()=>null};
+  const dom={querySelector:()=>null,getElementById:id=>id.startsWith('room-')?{}:null};
   const context={window:{GAME_SERVER_URL:'https://example.test',addEventListener(){}},document:dom,WebSocket:SocketMock,
     console,performance,setTimeout,clearTimeout,setInterval:(fn,ms)=>0,clearInterval:()=>{},Map,Math,JSON};
   vm.createContext(context);

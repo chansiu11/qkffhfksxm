@@ -1,3 +1,5 @@
+// Paste the Firebase web app configuration here after publishing database.rules.json.
+if (typeof window !== "undefined") window.GAME_FIREBASE_CONFIG = null;
 // After the Render service is deployed, use its HTTPS origin (without /ws).
 // This URL corresponds to the suggested Render service name in render.yaml.
 if (typeof window !== "undefined") window.GAME_SERVER_URL = 'https://qkffhfksxm-realtime.onrender.com';

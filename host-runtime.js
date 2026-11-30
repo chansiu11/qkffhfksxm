@@ -7,12 +7,13 @@ importScripts('server/hit-registry.js?v=remote-pose-sync');
 const registry=self.module.exports;
 delete self.module;
 const rooms=new Map(),peers=new Map();
+const standalone=new URL(self.location.href).searchParams.has('standalone');
 let core=null,room=null,timer=null;
 const forbidden=new Set(['create','join','resume','leave','start','host_opt','host_signal','host_input','host_output','host_abort','host_finish']);
 function send(peer,data){if(!peer||peer.closed)return false;postMessage({type:'output',to:peer.id,data});return true;}
 function remove(peer){if(!peer||peer.closed)return;peer.closed=true;peers.delete(peer.id);room?.players.delete(peer.id);if(room)core.broadcastLobby(room);}
 fetch('server/weapons.json?v=armory20').then(r=>{if(!r.ok)throw Error('catalog unavailable');return r.json();}).then(catalog=>{
-  core=createRoomCore({rooms,send,close:remove,crypto:self.crypto,catalog,ground:AscentGround,
+  core=createRoomCore({rooms,send,close:standalone?detach:remove,crypto:{randomBytes(size){const bytes=self.crypto.getRandomValues(new Uint8Array(size));return {toString:()=>Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('')};}},catalog,ground:AscentGround,
     ShotgunPellets,ShootingSpread,MeleeRules,...registry,
     sendSnapshot(r,state,defenseState){
       const attack={ids:[],data:state},defense={ids:[],data:defenseState};
@@ -25,6 +26,21 @@ fetch('server/weapons.json?v=armory20').then(r=>{if(!r.ok)throw Error('catalog u
 onmessage=ev=>{
   const m=ev.data;
   if(!core)return;
+  if(standalone){
+    if(m.type==='offline'){detach(peers.get(m.id),false);return;}
+    if(m.type!=='packet'||!m.data||typeof m.data.type!=='string')return;
+    let c=peers.get(m.from);
+    if(!c){c={id:m.from,room:null,closed:false};peers.set(m.from,c);}
+    const data=m.data;
+    if(data.type==='create'&&(!m.local||rooms.size))return;
+    if(data.type==='join'&&rooms.get(data.code)?.players.has(c.id)){send(c,{type:'error',message:'기존 참가자는 재접속 인증이 필요합니다.'});return;}
+    if(data.type==='resume'&&rooms.get(data.code)?.players.get(c.id)?.sessionToken!==data.token){
+      send(c,{type:'resume_failed',message:'재접속 인증이 만료되었습니다.'});return;
+    }
+    core.receive(c,data);
+    if(c.room&&!timer)timer=setInterval(()=>{for(const r of rooms.values())if(r.started)core.step(r,Date.now());},50);
+    return;
+  }
   if(m.type==='init'&&!room){
     const l=m.room;room={code:l.code,map:l.map,mode:l.mode,host:l.host,winRounds:l.winRounds,players:new Map(),
       started:false,hostMode:true,hostRun:l.hostRun,phase:'waiting',round:1,scores:{attack:0,defense:0},until:0,spike:null,halfDefused:false};
@@ -41,3 +57,19 @@ onmessage=ev=>{
     const c=peers.get(m.from);if(c&&!c.closed)core.receive(c,m.data);
   }else if(m.type==='left')remove(peers.get(m.id));
 };
+
+function detach(c,immediate){
+  if(!c||c.closed)return;
+  c.closed=true;
+  peers.delete(c.id);
+  const r=c.room,p=r?.players.get(c.id);
+  if(!p||p.client!==c)return;
+  p.client=null;
+  const expire=()=>{
+    if(p.client||r.players.get(c.id)!==p)return;
+    r.players.delete(c.id);
+    core.broadcastLobby(r);
+  };
+  if(immediate)expire();
+  else {p.rejoinTimer=setTimeout(expire,120000);core.broadcastLobby(r);}
+}
