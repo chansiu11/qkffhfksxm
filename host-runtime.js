@@ -65,6 +65,7 @@ function detach(c,immediate){
   const r=c.room,p=r?.players.get(c.id);
   if(!p||p.client!==c)return;
   p.client=null;
+  p.disconnectedAt=Date.now();
   const expire=()=>{
     if(p.client||r.players.get(c.id)!==p)return;
     r.players.delete(c.id);

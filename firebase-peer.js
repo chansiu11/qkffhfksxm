@@ -6,7 +6,7 @@ window.createFirebasePeer=function(mp){
   const random=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
   const status=(message)=>{if(!closed)mp.status(message,true);};
   const fail=err=>status('P2P 연결 오류 · '+(err.code||err.message));
-  const release=l=>{if(!l)return;links.delete(l.id);clearTimeout(l.timeout);l.unsubscribe?.();l.pc.close();};
+  const release=l=>{if(!l)return;links.delete(l.id);clearTimeout(l.timeout);clearTimeout(l.disconnectTimer);l.unsubscribe?.();l.pc.close();};
   function post(from,data){worker?.postMessage({type:'packet',from,local:from===uid,data});}
   function transmit(l,data){
     if(l?.dc?.readyState!=='open')return false;
@@ -17,9 +17,15 @@ window.createFirebasePeer=function(mp){
     if(closed||host)return;
     deadline ||= Date.now()+120000;
     clearTimeout(retry);
+    mp.reconnecting=!!mp.token;
     status(reason+' · 직접 연결 재시도 중');
-    if(Date.now()>=deadline){mp.disconnect();mp.status(reason+' · 120초 재접속 시간이 끝났습니다.',true);return;}
-    retry=setTimeout(()=>guestOffer().catch(e=>reconnect(e.code||e.message)),2000);
+    if(Date.now()>=deadline){
+      const inMatch=mp.api?.matchState?.inMatch;
+      mp.disconnect();
+      if(inMatch)mp.api.openEntryScreen?.();
+      mp.status(reason+' · 120초 재접속 시간이 끝났습니다.',true);return;
+    }
+    retry=setTimeout(()=>guestOffer().catch(e=>reconnect(e.code||e.message)),Math.min(2000,Math.max(0,deadline-Date.now())));
   }
   function lost(l,reason){
     if(links.get(l.id)!==l)return;
@@ -32,7 +38,10 @@ window.createFirebasePeer=function(mp){
     dc.onopen=()=>{
       if(links.get(l.id)!==l)return;
       clearTimeout(l.timeout);
-      if(!host)transmit(l,mp.token?{type:'resume',code:request.code,token:mp.token}:request);
+      if(!host){
+        l.timeout=setTimeout(()=>lost(l,'방 참가 또는 재접속 응답 시간 초과'),Math.min(12000,Math.max(0,deadline-Date.now())));
+        if(!transmit(l,mp.token?{type:'resume',code:request.code,token:mp.token}:request))lost(l,'방 참가 요청 전송 실패');
+      }
     };
     dc.onmessage=e=>{
       if(links.get(l.id)!==l||typeof e.data!=='string'||e.data.length>(host?8192:262144))return;
@@ -40,8 +49,11 @@ window.createFirebasePeer=function(mp){
       if(!data||typeof data.type!=='string')return;
       if(host){if(!['create','host_signal','host_begin'].includes(data.type))post(l.id,data);}
       else {
-        if(data.type==='joined'||data.type==='resumed')deadline=0;
+        if(data.type==='joined'||data.type==='resumed'){
+          clearTimeout(l.timeout);clearTimeout(retry);deadline=0;mp.reconnecting=false;
+        }
         mp.receive(data);
+        if(data.type==='error'&&!mp.token){mp.disconnect();mp.status(data.message||'방 참가 실패',true);}
       }
     };
     dc.onclose=()=>lost(l,'데이터 채널이 닫혔습니다');
@@ -51,9 +63,15 @@ window.createFirebasePeer=function(mp){
     if(old){release(old);if(host)worker.postMessage({type:'offline',id});}
     const pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});
     const l={id,pc};links.set(id,l);
-    l.timeout=setTimeout(()=>lost(l,'ICE 연결 시간 초과 · NAT 또는 방화벽 설정을 확인하세요'),18000);
+    const limit=host?18000:Math.min(18000,Math.max(0,deadline-Date.now()));
+    l.timeout=setTimeout(()=>lost(l,'ICE 연결 시간 초과 · 네트워크 연결을 확인하세요'),limit);
     pc.onconnectionstatechange=()=>{
-      if(['failed','disconnected'].includes(pc.connectionState))lost(l,'ICE 연결 끊김 · 네트워크 또는 방화벽을 확인하세요');
+      if(links.get(l.id)!==l)return;
+      clearTimeout(l.disconnectTimer);
+      if(pc.connectionState==='failed')lost(l,'ICE 연결 끊김 · 네트워크 연결을 확인하세요');
+      else if(pc.connectionState==='disconnected')l.disconnectTimer=setTimeout(()=>{
+        if(pc.connectionState==='disconnected')lost(l,'ICE 연결 끊김 · 네트워크 연결을 확인하세요');
+      },3000);
     };
     return l;
   }
@@ -69,6 +87,7 @@ window.createFirebasePeer=function(mp){
   }
   async function guestOffer(){
     if(closed)return;
+    if(deadline&&Date.now()>=deadline){reconnect('연결 시간 초과');return;}
     const id=random(),l=link('host'),path=api.child(signals,uid);
     attach(l,l.pc.createDataChannel('match'));
     const sdp=await description(l,await l.pc.createOffer());
@@ -76,7 +95,7 @@ window.createFirebasePeer=function(mp){
     if(links.get(l.id)!==l)return;
     l.unsubscribe=api.onValue(api.child(path,'answer'),snap=>{
       const a=snap.val();
-      if(a?.id===id&&l.pc.signalingState==='have-local-offer')l.pc.setRemoteDescription({type:'answer',sdp:a.sdp}).catch(fail);
+      if(a?.id===id&&l.pc.signalingState==='have-local-offer')l.pc.setRemoteDescription({type:'answer',sdp:a.sdp}).catch(()=>lost(l,'연결 응답 처리 실패'));
     },fail);
   }
   async function answer(snap){
@@ -86,7 +105,7 @@ window.createFirebasePeer=function(mp){
     l.pc.ondatachannel=e=>attach(l,e.channel);
     await l.pc.setRemoteDescription({type:'offer',sdp:offer.sdp});
     const sdp=await description(l,await l.pc.createAnswer());
-    await api.set(api.child(snap.ref,'answer'),{id:offer.id,sdp});
+    if(links.get(id)===l)await api.set(api.child(snap.ref,'answer'),{id:offer.id,sdp});
   }
   async function open(req){
     request=req;host=req.type==='create';
@@ -110,7 +129,7 @@ window.createFirebasePeer=function(mp){
     await renew();
     if(closed)return;
     lease=setInterval(()=>renew().catch(fail),60000);
-    worker=new Worker('host-runtime.js?standalone=1');
+    worker=new Worker('host-runtime.js?standalone=1&v=network2');
     worker.onerror=()=>status('방장 경기 엔진 실행 실패');
     worker.onmessage=e=>{
       const m=e.data;

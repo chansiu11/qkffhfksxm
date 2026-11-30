@@ -1,0 +1,27 @@
+name: Firebase P2P network check
+on:
+  push:
+    branches: [firebase-p2p-rooms]
+    paths:
+      - firebase-peer.js
+      - host-runtime.js
+      - multiplayer-client.js
+      - config.js
+      - tests/firebase-network-check.cjs
+      - .github/workflows/firebase-network-check.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  network:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/reconnect-client.test.js
+      - run: npm install --no-save --no-package-lock playwright
+      - run: npx playwright install chromium
+      - run: node tests/firebase-network-check.cjs
