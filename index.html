@@ -637,8 +637,9 @@
     <label>훈련 <select id="range-mode"><option value="practice">자유 연습</option><option value="easy">30봇 · 쉬움</option><option value="medium">30봇 · 보통</option><option value="hard">30봇 · 어려움</option><option value="50">50봇 처치</option><option value="100">100봇 처치</option><option value="target">거리별 표적 · 피해 측정</option><option value="parkour">파쿠르</option></select></label>
     <label>자유 연습 봇 <select id="range-count"><option>1</option><option selected>5</option><option>10</option></select></label>
     <label>표적 거리 <select id="range-distance"><option>5</option><option>10</option><option selected>20</option><option>30</option><option>50</option></select> m</label>
-    <label><input type="checkbox" id="range-strafe"> 봇 좌우 이동</label>
-    <label><input type="checkbox" id="range-armor"> 봇 방어구</label>
+    <label>봇 이동 <select id="range-strafe"><option value="off" selected>정지</option><option value="wave">규칙적인 좌우 이동</option><option value="random">불규칙한 좌우 이동</option></select></label>
+    <label>봇 방어구 <select id="range-armor"><option value="0" selected>없음 (0)</option><option value="25">경량 (25)</option><option value="50">중량 (50)</option></select></label>
+    <small style="color:#a8b9c4">훈련 시작 / 다시 시작을 누르면 설정이 적용됩니다.</small>
     <label><input type="checkbox" id="range-ammo" checked> 무한 탄약</label>
     </div><button id="range-start">훈련 시작 / 다시 시작</button>
   </dialog>
@@ -4070,6 +4071,24 @@ window.setModeMaps=function(mode,select,wanted){
         if(pool.length)return pool[Math.floor(random()*pool.length)];
         return null;
       }
+      // Abstract arcade movement, independent of rendering frame rate.
+      function rangeMovementOffset(b,now,index,mode,random=Math.random){
+        if(mode==='off')return 0;
+        if(mode==='wave')return Math.sin(now*.0025+index)*1.6;
+        const motion=b.rangeMotion??(b.rangeMotion={from:0,to:0,start:now,end:now});
+        if(now>=motion.end){
+          motion.from=motion.to;
+          motion.to=(random()*2-1)*1.6;
+          motion.start=now;
+          motion.end=now+650+random()*950;
+        }
+        const t=Math.max(0,Math.min(1,(now-motion.start)/(motion.end-motion.start)));
+        return motion.from+(motion.to-motion.from)*t*t*(3-2*t);
+      }
+      function rangeArmorValue(value){
+        const n=Number(value);
+        return [0,25,50].includes(n)?n:0;
+      }
       function placeRangeBot(b,i,count) {
         const occupied=bots.filter(p=>p!==b&&p.inDrill&&p.alive).map(p=>({
           x:p.baseX??p.group.position.x,z:p.group.position.z
@@ -4077,7 +4096,8 @@ window.setModeMaps=function(mode,select,wanted){
         const spawn=pickRangeSpawn(occupied,b.rangeSpawn);
         if(!spawn){b.alive=b.group.visible=false;return false;}
         b.rangeSpawn=spawn;b.baseX=spawn.x;b.footY=0;
-        b.alive=b.group.visible=true;b.hp=100;b.armor=setting('armor').checked?50:0;
+        b.alive=b.group.visible=true;b.hp=100;b.armor=drill.armor;
+        b.rangeMotion=null;
         b.group.position.set(spawn.x,0,spawn.z);
         b.deadline=performance.now()+({easy:2000,medium:1000,hard:500}[drill.mode]||Infinity);
         drill.shown++;
@@ -4086,6 +4106,8 @@ window.setModeMaps=function(mode,select,wanted){
       function startRangeDrill() {
         resetKillNotice();
         drill.mode=setting('mode').value;drill.kills=drill.shown=drill.damage=0;
+        drill.movement=setting('strafe').value;
+        drill.armor=rangeArmorValue(setting('armor').value);
         drill.started=performance.now();drill.finished=false;
         const board=drill.mode==='target';
         clearRangeMarks();
@@ -4134,7 +4156,7 @@ window.setModeMaps=function(mode,select,wanted){
               placeRangeBot(b,i,drill.mode==='practice'?Number(setting('count').value):1);
             }
             if(drill.mode==='target'){b.baseX=2.5;b.group.position.set(2.5,0,drill.board.position.z);}
-            if(setting('strafe').checked)b.group.position.x=b.baseX+Math.sin(now*.0025+i)*1.6;
+            if(b.alive)b.group.position.x=b.baseX+rangeMovementOffset(b,now,i,drill.movement);
           }
           hudText(setting('score'),drill.mode==='target'?'표적 · '+drill.marks.length+'발':(drill.finished?'완료 · ':'')+drill.kills+(scored?' / 30':Number.isFinite(goal)?' / '+goal:' 처치')+' · '+((now-drill.started)/1000).toFixed(1)+'초');
         }
