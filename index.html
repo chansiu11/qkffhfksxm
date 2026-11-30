@@ -52,7 +52,7 @@
   <script src="crosshair-profile.js?v=visibility3"></script>
   <script src="crosshair-ui.js?v=editor2" defer></script>
   <script src="ads-system.js?v=armory20"></script>
-  <script src="weapon-viewmodels.js?v=recoil-arm-streak"></script>
+  <script src="weapon-viewmodels.js?v=ground-display-size2"></script>
 
   <style>
     #hud-spike-timer { color: #d50028; width: 28px; height: 28px; margin: 2px 0; animation: spike-timer-pulse 1s ease-in-out infinite; }
@@ -2235,7 +2235,7 @@ window.setModeMaps=function(mode,select,wanted){
         if(loot.has(item.key))return;
         const group=new THREE.Group();
         group.position.set(item.x,item.y+.04,item.z);
-        const dispose=item.id==='spike'?addDevice(group,'spikeFolded',.42):viewmodel.createGroundDisplay(item.id,group);
+        const dispose=item.id==='spike'?addDevice(group,'spikeFolded',.42*1.4):viewmodel.createGroundDisplay(item.id,group);
         const marker=new THREE.Mesh(lootTriangle,item.id==='spike'?lootColors.spike:lootColors.gun);
         marker.rotation.x=-Math.PI/2;marker.position.set(item.x,item.y+.015,item.z);
         scene.add(group,marker);loot.set(item.key,{item,group,marker,dispose,start:animate?performance.now():-Infinity});
@@ -2886,8 +2886,8 @@ window.setModeMaps=function(mode,select,wanted){
         loadCharacterAsset().then(asset => {
           if (!asset || group.parent !== scene) return;
           const model = THREE.SkeletonUtils.clone(asset.scene);
-          // Match the standing hitbox while keeping the model rooted at the feet.
-          model.scale.set(.86, .80, .86).multiplyScalar(CharacterHitboxes.modelScale);
+          // Enlarge only the visible character model, keeping its root at the feet.
+          model.scale.set(.86, .80, .86).multiplyScalar(CharacterHitboxes.modelScale * 1.3);
           model.rotation.y = onlineFacing ? Math.PI : 0;
           const accents = [];
           const outlineSources=[];
