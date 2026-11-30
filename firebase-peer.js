@@ -40,6 +40,7 @@ window.createFirebasePeer=function(mp){
       clearTimeout(l.timeout);
       if(!host){
         l.timeout=setTimeout(()=>lost(l,'방 참가 또는 재접속 응답 시간 초과'),Math.min(12000,Math.max(0,deadline-Date.now())));
+        mp.status('직접 연결 완료 · 방 입장 응답 대기 중');
         if(!transmit(l,mp.token?{type:'resume',code:request.code,token:mp.token}:request))lost(l,'방 참가 요청 전송 실패');
       }
     };
@@ -90,13 +91,29 @@ window.createFirebasePeer=function(mp){
     if(deadline&&Date.now()>=deadline){reconnect('연결 시간 초과');return;}
     const id=random(),l=link('host'),path=api.child(signals,uid);
     attach(l,l.pc.createDataChannel('match'));
+    mp.status('P2P 참가 요청 준비 중');
     const sdp=await description(l,await l.pc.createOffer());
-    await api.set(api.child(path,'offer'),{id,sdp});
-    if(links.get(l.id)!==l)return;
+    if(links.get(l.id)!==l||closed)return;
+    // Subscribe before publishing so even a very fast reply is observed.
     l.unsubscribe=api.onValue(api.child(path,'answer'),snap=>{
       const a=snap.val();
-      if(a?.id===id&&l.pc.signalingState==='have-local-offer')l.pc.setRemoteDescription({type:'answer',sdp:a.sdp}).catch(()=>lost(l,'연결 응답 처리 실패'));
-    },fail);
+      if(a?.id!==id||l.pc.signalingState!=='have-local-offer'||l.applyingAnswer)return;
+      l.applyingAnswer=true;
+      mp.status('방장 응답 수신 · 직접 연결 확인 중');
+      l.pc.setRemoteDescription({type:'answer',sdp:a.sdp}).catch(()=>lost(l,'연결 응답 처리 실패'));
+    },error=>{
+      if(links.get(l.id)===l)lost(l,'방장 응답 읽기 실패 · '+(error.code||error.message));
+    });
+    try{
+      await api.set(api.child(path,'offer'),{id,sdp});
+      if(links.get(l.id)===l&&!l.applyingAnswer)mp.status('참가 요청 전송 완료 · 방장 응답 대기 중');
+    }catch(error){
+      if(links.get(l.id)!==l)return;
+      release(l);
+      const detail=String(error.code||error.message);
+      if(/permission.denied/i.test(detail))throw Error('참가 권한 거부 · 방장이 현재 복사한 전체 코드를 확인하고 다시 참가하세요.');
+      throw Error('참가 요청 전송 실패 · '+detail);
+    }
   }
   async function answer(snap){
     const offer=snap.val()?.offer,id=snap.key;

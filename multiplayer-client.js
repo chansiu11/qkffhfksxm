@@ -455,6 +455,8 @@
       if (me) a.roomState.playerSide = me.team;
       const codeEl = document.getElementById('lobby-code-display');
       if (codeEl) codeEl.textContent = room.code;
+      const full=document.getElementById('lobby-full-code');
+      if(full){full.hidden=!this.firebasePeer;full.value=this.firebasePeer?.joinCode||room.code;}
       const board = document.getElementById('online-roster');
       if (board) {
         board.replaceChildren();
