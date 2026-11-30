@@ -35,8 +35,8 @@
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&family=Rajdhani:wght@600;700&family=Teko:wght@600;700&display=swap" rel="stylesheet">
   <script src="match-plans.js?v=map-barrier-layout5"></script>
   <script src="config.js?v=spike-blast"></script>
-  <script src="firebase-peer.js?v=network2"></script>
-  <script src="host-transport.js?v=compact-p2p"></script>
+  <script src="firebase-peer.js?v=round-loot1"></script>
+  <script src="host-transport.js?v=round-loot1"></script>
   <script src="movement-physics.js?v=move25"></script>
   <script src="multiplayer-client.js?v=firebase1"></script>
   <link rel="stylesheet" href="menu.css" />
@@ -2279,13 +2279,13 @@ window.setModeMaps=function(mode,select,wanted){
         else{player[w.slot]=null;window.switchWeaponSlot(player.secondary?'secondary':player.primary?'primary':'knife');}
       }
       function pickupLoot(spikeOnly=false){
-        if(!player.alive || defusing() || !['buy','combat','planted'].includes(matchState.phase))return false;
+        if(!player.alive || defusing() || !['buy','combat','planted','round_end'].includes(matchState.phase))return false;
         if(spikeOnly&&(roomState.playerSide!=='attack'||ownsSpike()||matchState.spikePlanted||planting()))return false;
         let item=null,nearest=spikeOnly?AUTO_SPIKE_PICKUP_RADIUS:2.2;
         for(const entry of loot.values()){
           const d=entry.item;
           if(spikeOnly&&d.id!=='spike')continue;
-          if(d.id==='spike' && roomState.playerSide!=='attack')continue;
+          if(d.id==='spike' && (roomState.playerSide!=='attack'||matchState.phase==='round_end'))continue;
           const distance=Math.hypot(d.x-player.pos.x,d.y-player.footY,d.z-player.pos.z);
           if(distance<=nearest){nearest=distance;item=d;}
         }
@@ -5432,6 +5432,10 @@ window.setModeMaps=function(mode,select,wanted){
           spikeMesh.visible=false;
           blast.position.copy(p);
           blastAt=performance.now();
+          // Show the existing game effect boundary from its first frame.
+          blast.scale.setScalar(AscentGround.spikeBlastRadius);
+          blast.material.opacity=.97;
+          blast.visible=matchState.inMatch;
           playSpikeClip('boom', 'result', p.x, p.y, p.z, false);
         }
       }
@@ -6434,14 +6438,15 @@ window.setModeMaps=function(mode,select,wanted){
             heldDevice.rotation.y+=(-.42+.39*center-heldDevice.rotation.y)*blend;
             heldDevice.rotation.z+=(-.15+.13*open-heldDevice.rotation.z)*blend;
           }
-          const age=(now-blastAt)/1000;
-          const expand=1.15, hold=.42, collapse=.65;
-          blast.visible=matchState.inMatch && age>=0 && age<expand+hold+collapse;
+          const age=Math.max(0,(now-blastAt)/1000);
+          const hold=1.57, fade=.65;
+          blast.visible=matchState.inMatch && age<hold+fade;
           if(blast.visible){
-            const t=Math.max(0,Math.min(1,(age-expand-hold)/collapse));
-            const radius=AscentGround.spikeBlastRadius*Math.min(1,age/expand)*(1-t*t*(3-2*t));
-            blast.scale.setScalar(Math.max(.001,radius));
-            blast.material.opacity=.97;
+            const t=Math.max(0,Math.min(1,(age-hold)/fade));
+            // Keep the displayed boundary at the existing game-defined radius.
+            // Fade opacity, not radius: the visible area must not misrepresent it.
+            blast.scale.setScalar(AscentGround.spikeBlastRadius);
+            blast.material.opacity=.97*(1-t*t*(3-2*t));
           }
           defuseRing.visible=matchState.phase==='planted';
           for(const {item,group,start} of loot.values()){

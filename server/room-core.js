@@ -480,9 +480,9 @@ function receive(c,m) {
       p.mag=p.ammo[p.weapon]?.mag??1;p.reserve=p.ammo[p.weapon]?.reserve??0;
       send(c,{type:'drop_loadout',inventory:p.inventory,weapon:p.weapon,mag:p.mag,reserve:p.reserve});
     }
-  } else if(m.type==='pickup_item' && p.alive && ['combat','buy','planted'].includes(r.phase) && !defusing(r,p) && !planting(r,p)){
+  } else if(m.type==='pickup_item' && p.alive && ['combat','buy','planted','round_end'].includes(r.phase) && !defusing(r,p) && !planting(r,p)){
     const item=r.drops?.find(d=>d.key===m.key);
-    if(!item||Math.hypot(item.x-p.x,item.y-p.footY,item.z-p.z)>2.2)return;
+    if(!item||(r.phase==='round_end'&&item.id==='spike')||Math.hypot(item.x-p.x,item.y-p.footY,item.z-p.z)>2.2)return;
     if(item.id==='spike'){if(p.team!=='attack'||r.carrier||r.spike)return;r.carrier=p.id;}
     else{
       const slot=catalog[item.id].slot, old=p.inventory[slot];

@@ -129,7 +129,7 @@ window.createFirebasePeer=function(mp){
     await renew();
     if(closed)return;
     lease=setInterval(()=>renew().catch(fail),60000);
-    worker=new Worker('host-runtime.js?standalone=1&v=network2');
+    worker=new Worker('host-runtime.js?standalone=1&v=round-loot1');
     worker.onerror=()=>status('방장 경기 엔진 실행 실패');
     worker.onmessage=e=>{
       const m=e.data;
