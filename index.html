@@ -52,7 +52,7 @@
   <script src="crosshair-profile.js?v=visibility3"></script>
   <script src="crosshair-ui.js?v=nickname1" defer></script>
   <script src="ads-system.js?v=armory20"></script>
-  <script src="weapon-viewmodels.js?v=ads-preview-editor1"></script>
+  <script src="weapon-viewmodels.js?v=ads-preview-editor2"></script>
 
   <style>
     #hud-spike-timer { color: #d50028; width: 28px; height: 28px; margin: 2px 0; animation: spike-timer-pulse 1s ease-in-out infinite; }
@@ -178,6 +178,11 @@
       transform-origin: 50% 0; pointer-events: none; opacity: 0;
       display: none; will-change: transform, opacity;
       filter: drop-shadow(0 9px 6px rgba(0,0,0,.55));
+    }
+    #ads-hologram-decoration {
+      position:fixed; left:50%; top:50%; width:clamp(86px,12vw,160px); height:auto;
+      transform:translate(-50%,-50%); z-index:16; pointer-events:none; display:none;
+      filter:drop-shadow(0 0 3px rgba(255,217,83,.45));
     }
     #ads-iron-overlay .ads-receiver {
       position:absolute; left:50%; top:36px; width:136px; height:276px;
@@ -460,6 +465,11 @@
     <div class="ads-sight-right"></div>
   </div>
 
+  <!-- Decorative sci-fi HUD outline only; no target tracking or aim calculations. -->
+  <svg id="ads-hologram-decoration" viewBox="0 0 150 114" aria-hidden="true" fill="none">
+    <path d="M 3 35 V 25 L 43 3 H 65 M 85 3 H 107 L 147 25 V 35 M 147 79 V 89 L 107 111 H 85 M 65 111 H 43 L 3 89 V 79" stroke="#ffe46c" stroke-width="2.1" stroke-linejoin="round"/>
+    <path d="M 3 35 V 79 M 147 35 V 79" stroke="#ffe46c" stroke-width="1" opacity=".52"/>
+  </svg>
   <!-- Center Crosshair & Hitmarker -->
   <div id="crosshair-wrap" class="hidden fixed inset-0 pointer-events-none z-20 flex items-center justify-center">
     <div id="crosshair" class="relative" aria-hidden="true"></div>
@@ -4769,7 +4779,13 @@ window.setModeMaps=function(mode,select,wanted){
         hideAimedWeapon=hidden;
         document.documentElement.classList.toggle('hide-aimed-weapon',hidden);
       }
+      function updateAdsDecoration(amount){
+        const overlay=document.getElementById('ads-hologram-decoration');
+        overlay.style.display=amount>.001?'block':'none';
+        overlay.style.opacity=String(Math.min(1,Math.max(0,amount))*.85);
+      }
       function resetADS(){
+        updateAdsDecoration(0);
         setAimedWeaponHidden(false);
         player.bulldogCount=0;player.operatorZoom=1;
         GameADS.reset(player);
@@ -4784,6 +4800,7 @@ window.setModeMaps=function(mode,select,wanted){
       function updateADSFrame(now){
         const gun=getActiveWeapon();
         if(!matchState.inMatch||!player.alive||!GameADS.isEligible(gun)){
+          updateAdsDecoration(0);
           setAimedWeaponHidden(false);
           if(player.adsRequested||player.adsProgress||player.isScoped)resetADS();
           return;
@@ -4803,6 +4820,7 @@ window.setModeMaps=function(mode,select,wanted){
         document.getElementById('scope-overlay').dataset.weapon=gun.id;
         document.getElementById('scope-overlay').classList.toggle('hidden',!sniper||!ready);
         const iron=document.getElementById('ads-iron-overlay');
+        updateAdsDecoration(!sniper?amount:0);
         const open=!sniper&&amount>.001&&!viewmodel.hasRenderedModel?.(gun.id);
         iron.style.display=open?'block':'none';
         if(open){
@@ -6466,7 +6484,7 @@ window.setModeMaps=function(mode,select,wanted){
             <label for="grip-weapon">무기</label>
             <select id="grip-weapon"></select>
             <label for="grip-pose">미리보기 포즈</label>
-            <select id="grip-pose"><option value="normal">기본 포즈</option><option value="ads" disabled>조준 포즈 (XYZ만)</option></select>
+            <select id="grip-pose"><option value="normal">기본 포즈</option><option value="ads" disabled>조준 포즈 (위치·회전)</option></select>
             <label for="grip-part">조정할 부위</label>
             <select id="grip-part"></select>
             <div data-controls></div>
@@ -6489,6 +6507,9 @@ window.setModeMaps=function(mode,select,wanted){
         centerDot.id='model-editor-aim-dot';
         centerDot.setAttribute('aria-hidden','true');
         document.body.append(centerDot,panel);
+        const decoration=document.getElementById('ads-hologram-decoration');
+        decoration.style.removeProperty('display');
+        updateAdsDecoration(0);
         const status=panel.querySelector('[role="status"]');
         const fields=panel.querySelector('[data-controls]');
         const partSelect=panel.querySelector('#grip-part');
@@ -6512,11 +6533,12 @@ window.setModeMaps=function(mode,select,wanted){
           if(group.childElementCount)weaponSelect.append(group);
         }
         const drafts=new Map(editableWeapons.map(({id})=>[id,{
-          index:{...knifeGripDefaults},parts:structuredClone(weaponPartDefaults[id]??{}),adsPosition:[0,0,0]
+          index:{...knifeGripDefaults},parts:structuredClone(weaponPartDefaults[id]??{}),adsPosition:[0,0,0],adsRotation:[0,0,0]
         }]));
         let weapon='knife', {index:settings,parts:edits}=drafts.get(weapon);
         const defaultParts=()=>weaponPartDefaults[weapon]??{};
         const adsValues=()=>drafts.get(weapon).adsPosition;
+        const adsAngles=()=>drafts.get(weapon).adsRotation;
         function syncPoseMode(){
           poseSelect.options[1].disabled=!supportsAds();
           if(!supportsAds())poseSelect.value='normal';
@@ -6576,11 +6598,13 @@ window.setModeMaps=function(mode,select,wanted){
           fields.replaceChildren();
           partFields.length=0;
           if(adsEditing()){
-            for(const [i,axis] of ['X','Y','Z'].entries()){
-              const label=document.createElement('label'),title=document.createElement('span'),output=document.createElement('output'),input=document.createElement('input');
-              title.textContent='조준 위치 '+axis;input.type='range';input.min=-.30;input.max=.30;input.step=.001;input.setAttribute('aria-label',title.textContent);
-              const sync=()=>{input.value=adsValues()[i];output.textContent=adsValues()[i].toFixed(3);};
-              sync();partFields.push(sync);input.oninput=()=>{adsValues()[i]=Number(input.value);sync();};label.append(title,output,input);fields.append(label);
+            for(const [values,prefix,min,max,step] of [[adsValues(),'조준 위치',-.30,.30,.001],[adsAngles(),'조준 회전',-45,45,1]]){
+              for(const [i,axis] of ['X','Y','Z'].entries()){
+                const label=document.createElement('label'),title=document.createElement('span'),output=document.createElement('output'),input=document.createElement('input');
+                title.textContent=prefix+' '+axis;input.type='range';input.min=min;input.max=max;input.step=step;input.setAttribute('aria-label',title.textContent);
+                const sync=()=>{input.value=values[i];output.textContent=step===1?values[i]+'°':values[i].toFixed(3);};
+                sync();partFields.push(sync);input.oninput=()=>{values[i]=Number(input.value);sync();};label.append(title,output,input);fields.append(label);
+              }
             }
             return;
           }
@@ -6636,7 +6660,7 @@ window.setModeMaps=function(mode,select,wanted){
         partSelect.onchange=rebuildControls;
         rebuildParts();
         panel.querySelector('[data-reset-part]').onclick=()=>{
-          if(adsEditing()){adsValues().fill(0);partFields.forEach(sync=>sync());return;}
+          if(adsEditing()){adsValues().fill(0);adsAngles().fill(0);partFields.forEach(sync=>sync());return;}
           const selected=partSelect.value;
           if(selected==='quick'){
             Object.assign(settings,knifeGripDefaults);
@@ -6650,7 +6674,7 @@ window.setModeMaps=function(mode,select,wanted){
           status.textContent='선택한 부위를 초기화했어요.';
         };
         panel.querySelector('[data-reset]').onclick=()=>{
-          if(adsEditing()){adsValues().fill(0);partFields.forEach(sync=>sync());return;}
+          if(adsEditing()){adsValues().fill(0);adsAngles().fill(0);partFields.forEach(sync=>sync());return;}
           Object.assign(settings,knifeGripDefaults);
           for(const key of Object.keys(edits))delete edits[key];
           Object.assign(edits,structuredClone(defaultParts()));
@@ -6662,7 +6686,7 @@ window.setModeMaps=function(mode,select,wanted){
         panel.querySelector('[data-inspect]').onclick=()=>viewmodel.inspect();
         reloadButton.onclick=()=>viewmodel.beginReload();
         panel.querySelector('[data-copy]').onclick=async()=>{
-          const data=JSON.stringify(adsEditing()?{weapon,adsPosition:adsValues()}:{weapon,...(weapon==='knife'?{index:settings}:{}),parts:edits},null,2);
+          const data=JSON.stringify(adsEditing()?{weapon,adsPosition:adsValues(),adsRotation:adsAngles()}:{weapon,...(weapon==='knife'?{index:settings}:{}),parts:edits},null,2);
           try{
             await navigator.clipboard.writeText(data);
             status.textContent='조정 값을 복사했어요.';
@@ -6722,7 +6746,9 @@ window.setModeMaps=function(mode,select,wanted){
             if(adsEditing()){
               const data=JSON.parse(pasteInput.value),values=data?.adsPosition;
               if(!Array.isArray(values)||values.length!==3||!values.every(v=>Number.isFinite(v)&&Math.abs(v)<=.30))throw new Error('adsPosition에 -0.30 ~ 0.30 범위의 XYZ 숫자 3개를 입력하세요.');
-              adsValues().splice(0,3,...values);partFields.forEach(sync=>sync());pasteInput.value='';setPasteOpen(false);status.textContent='조준 포즈 XYZ 적용 완료';return;
+              const angles=data.adsRotation??[0,0,0];
+              if(!Array.isArray(angles)||angles.length!==3||!angles.every(v=>Number.isFinite(v)&&Math.abs(v)<=45))throw new Error('adsRotation은 -45 ~ 45도 범위의 숫자 3개여야 합니다.');
+              adsValues().splice(0,3,...values);adsAngles().splice(0,3,...angles);partFields.forEach(sync=>sync());pasteInput.value='';setPasteOpen(false);status.textContent='조준 포즈 위치·회전 적용 완료';return;
             }
             const allowedParts=new Set(Array.from(partSelect.options,option=>option.value));
             allowedParts.delete('quick');
@@ -6790,6 +6816,8 @@ window.setModeMaps=function(mode,select,wanted){
             previewPlayer.adsProgress=aiming?1:0;
             previewPlayer.adsRequested=aiming;
             viewmodel.setPreviewAdsPosition(aiming?adsValues():null);
+            viewmodel.setPreviewAdsRotation(aiming?adsAngles():null);
+            updateAdsDecoration(aiming?1:0);
             viewmodel.setPreviewEdits(edits,support);
             viewmodel.update(.016,previewPlayer,previewMatch);
             renderer.clear();

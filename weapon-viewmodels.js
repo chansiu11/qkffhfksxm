@@ -685,8 +685,10 @@
     const heldPoses=new Map();
     let modelParts, defaultHands, previewEdits, showSupport;
     api.setPreviewEdits=(edits,support=false)=>{previewEdits=edits;showSupport=support;};
-    let previewAdsPosition=null;
-    api.setPreviewAdsPosition=values=>{previewAdsPosition=Array.isArray(values)&&values.length===3&&values.every(Number.isFinite)?values:null;};
+    let previewAdsPosition=null,previewAdsRotation=null;
+    const validPreviewVector=values=>Array.isArray(values)&&values.length===3&&values.every(Number.isFinite);
+    api.setPreviewAdsPosition=values=>{previewAdsPosition=validPreviewVector(values)?values:null;};
+    api.setPreviewAdsRotation=values=>{previewAdsRotation=validPreviewVector(values)?values:null;};
     const activeEdits=()=>previewEdits??heldPoses.get(selected)?.edits;
     api.setHeldPose=(id,edits,hands)=>{
       heldPoses.set(id,{edits,hands});
@@ -1268,6 +1270,12 @@
         pivot.position.x+=previewAdsPosition[0]*weight;
         pivot.position.y+=previewAdsPosition[1]*weight;
         pivot.position.z+=previewAdsPosition[2]*weight;
+      }
+      if(previewAdsRotation&&aim>0&&catalog[selected]?.canScope){
+        const weight=smooth(aim)*Math.PI/180;
+        pivot.rotation.x+=previewAdsRotation[0]*weight;
+        pivot.rotation.y+=previewAdsRotation[1]*weight;
+        pivot.rotation.z+=previewAdsRotation[2]*weight;
       }
       syncHands({reloadT,draw,aim,age,shot,stride});
       if(!knife){
