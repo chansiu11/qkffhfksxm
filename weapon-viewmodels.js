@@ -686,7 +686,7 @@
     let modelParts, defaultHands, previewEdits, showSupport;
     api.setPreviewEdits=(edits,support=false)=>{previewEdits=edits;showSupport=support;};
     let previewAdsPosition=null,previewAdsRotation=null,displayAim=0;
-    const displayAdsPoses={stinger:{position:[0.122,-0.099,-0.026],rotation:[7,21,-4]}};
+    const displayAdsPoses={stinger:{position:[0.122,-0.099,-0.026],rotation:[7,21,-4]},spectre:{position:[0.129,-0.11,-0.026],rotation:[6,19,-4]}};
     api.getDefaultAdsPose=id=>({position:[...(displayAdsPoses[id]?.position??[0,0,0])],rotation:[...(displayAdsPoses[id]?.rotation??[0,0,0])]});
     const originalDisplayPosition=new T.Vector3(),originalDisplayRotation=new T.Quaternion();
     const validPreviewVector=values=>Array.isArray(values)&&values.length===3&&values.every(Number.isFinite);
