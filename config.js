@@ -7,7 +7,7 @@ if (typeof window !== "undefined") window.GAME_FIREBASE_CONFIG = {
   messagingSenderId: "739583287864",
   appId: "1:739583287864:web:2dc47067d5802c14833ccd",
   measurementId: "G-188VZJK6F0",
-  databaseURL: ""
+  databaseURL: "https://qkffhfksxm-online-default-rtdb.asia-southeast1.firebasedatabase.app"
 };
 // After the Render service is deployed, use its HTTPS origin (without /ws).
 // This URL corresponds to the suggested Render service name in render.yaml.
