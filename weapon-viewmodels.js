@@ -688,7 +688,6 @@
     let previewAdsPosition=null,previewAdsRotation=null,displayAim=0;
     const displayAdsPoses={"stinger":{"position":[0.122,-0.099,-0.026],"rotation":[7,21,-4]},"spectre":{"position":[0.129,-0.11,-0.026],"rotation":[6,19,-4]},"bulldog":{"position":[0.081,-0.104,0.02],"rotation":[1,21,-2]},"guardian":{"position":[0.126,-0.109,-0.026],"rotation":[5,23,-6]},"phantom":{"position":[0.114,-0.109,-0.026],"rotation":[3,19,-1]},"vandal":{"position":[0.114,-0.109,-0.026],"rotation":[3,19,-1]},"ares":{"position":[0.082,-0.122,-0.026],"rotation":[3,19,-4]},"odin":{"position":[0.02,-0.092,0.129],"rotation":[3,18,-4]}};
     api.getDefaultAdsPose=id=>({position:[...(displayAdsPoses[id]?.position??[0,0,0])],rotation:[...(displayAdsPoses[id]?.rotation??[0,0,0])]});
-    const originalDisplayPosition=new T.Vector3(),originalDisplayRotation=new T.Quaternion();
     const validPreviewVector=values=>Array.isArray(values)&&values.length===3&&values.every(Number.isFinite);
     api.setPreviewAdsPosition=values=>{previewAdsPosition=validPreviewVector(values)?values:null;};
     api.setPreviewAdsRotation=values=>{previewAdsRotation=validPreviewVector(values)?values:null;};
@@ -1299,7 +1298,26 @@
     };
     const spriteScreen=api.getMuzzleScreenPosition, spriteWorld=api.getMuzzleWorldPosition;
     const tip=new T.Vector3();
-    function projectTip(){
+    // Shared cosmetic pose for overlay rendering and visual-effect anchors only.
+    function withDisplayPose(callback,fitArms=false){
+      const cosmetic=previewEdits==null&&displayAim>0?displayAdsPoses[selected]:null;
+      if(!cosmetic)return callback();
+      const originalPosition=pivot.position.clone(),originalRotation=pivot.quaternion.clone();
+      const fitVisibleArms=()=>{if(rightHand?.parent===pivot&&rightHand.visible)aimForearm(rightHand,1);if(leftHand?.parent===pivot&&leftHand.visible)aimForearm(leftHand,-1);};
+      try{
+        const [x,y,z]=cosmetic.position,[rx,ry,rz]=cosmetic.rotation,w=displayAim*Math.PI/180;
+        pivot.position.x+=x*displayAim;pivot.position.y+=y*displayAim;pivot.position.z+=z*displayAim;
+        pivot.rotation.x+=rx*w;pivot.rotation.y+=ry*w;pivot.rotation.z+=rz*w;
+        pivot.updateWorldMatrix(true,true);
+        if(fitArms)fitVisibleArms();
+        return callback();
+      }finally{
+        pivot.position.copy(originalPosition);pivot.quaternion.copy(originalRotation);pivot.updateWorldMatrix(true,true);
+        if(fitArms)fitVisibleArms();
+      }
+    }
+    function projectTip(){return withDisplayPose(projectUnadjustedTip);}
+    function projectUnadjustedTip(){
       const front=modelParts?.front;
       const muzzle=model.userData.tracerMuzzle??model.userData.muzzle;
       if(front?.userData.rest){
@@ -1331,21 +1349,10 @@
         const viewWidth=width/preview.zoom,viewHeight=height/preview.zoom;
         camera.setViewOffset(width,height,preview.x*width-viewWidth/2,preview.y*height-viewHeight/2,viewWidth,viewHeight);
       }
-      // Cosmetic render pass only: restore all transforms before other game code runs.
-      const cosmetic=previewEdits==null&&displayAim>0?displayAdsPoses[selected]:null;
-      const fitVisibleArms=()=>{if(rightHand?.parent===pivot&&rightHand.visible)aimForearm(rightHand,1);if(leftHand?.parent===pivot&&leftHand.visible)aimForearm(leftHand,-1);};
-      if(cosmetic){originalDisplayPosition.copy(pivot.position);originalDisplayRotation.copy(pivot.quaternion);}
       try {
-        if(cosmetic){
-          const [x,y,z]=cosmetic.position,[rx,ry,rz]=cosmetic.rotation,w=displayAim*Math.PI/180;
-          pivot.position.x+=x*displayAim;pivot.position.y+=y*displayAim;pivot.position.z+=z*displayAim;
-          pivot.rotation.x+=rx*w;pivot.rotation.y+=ry*w;pivot.rotation.z+=rz*w;
-          fitVisibleArms();
-        }
-        renderer.clearDepth();renderer.render(scene,camera);
+        withDisplayPose(()=>{renderer.clearDepth();renderer.render(scene,camera);},true);
       }
       finally {
-        if(cosmetic){pivot.position.copy(originalDisplayPosition);pivot.quaternion.copy(originalDisplayRotation);pivot.updateWorldMatrix(true,true);fitVisibleArms();}
         if(preview)camera.clearViewOffset();
         renderer.autoClear=clear;
       }
