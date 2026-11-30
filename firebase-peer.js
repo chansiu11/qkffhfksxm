@@ -3,15 +3,46 @@ window.createFirebasePeer=function(mp){
   const links=new Map(), cleanups=[];
   let db,api,uid,request,host,invite,worker,closed=false,roomRef,signals,lease,retry,deadline=0,owned=false,disconnectOp,registration=null,admissions,ownAdmission,admissionTimer,admissionId,approved=false;
   const base='https://www.gstatic.com/firebasejs/10.14.1/';
+  let diagnostics=null,diagnosticsAt=0,readingDiagnostics=false,connectionEpoch=0;
+  const STATE_QUEUE_LIMIT=8192;
   const random=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
   const status=(message)=>{if(!closed)mp.status(message,true);};
   const fail=err=>status('P2P 연결 오류 · '+(err.code||err.message));
-  const release=l=>{if(!l)return;links.delete(l.id);clearTimeout(l.timeout);clearTimeout(l.disconnectTimer);l.unsubscribe?.();l.pc.close();};
+  const release=l=>{if(!l)return;connectionEpoch++;diagnostics=null;links.delete(l.id);clearTimeout(l.timeout);clearTimeout(l.disconnectTimer);l.unsubscribe?.();l.pc.close();};
   function post(from,data){worker?.postMessage({type:'packet',from,local:from===uid,data});}
   function transmit(l,data){
     if(l?.dc?.readyState!=='open')return false;
-    if(['move','state'].includes(data.type)&&l.dc.bufferedAmount>24576)return false;
+    // Discard superseded periodic status snapshots under backpressure. Keep reliable control messages unchanged.
+    if(data.type==='state'&&l.dc.bufferedAmount>=STATE_QUEUE_LIMIT)return false;
+    if(data.type==='move'&&l.dc.bufferedAmount>24576)return false;
     try{l.dc.send(JSON.stringify(data));return true;}catch{return false;}
+  }
+  async function sampleDiagnostics(){
+    if(closed||readingDiagnostics||performance.now()-diagnosticsAt<1200)return;
+    diagnosticsAt=performance.now();
+    const candidates=(host?[...links.values()]:[links.get('host')]).filter(l=>l?.dc?.readyState==='open');
+    if(!candidates.length){diagnostics=null;return;}
+    const epoch=connectionEpoch;
+    readingDiagnostics=true;
+    try{
+      const results=await Promise.all(candidates.map(async l=>{
+        try{
+          const stats=await l.pc.getStats();
+          let pair;
+          for(const r of stats.values()){
+            if(r.type==='transport'&&r.selectedCandidatePairId){const selected=stats.get(r.selectedCandidatePairId);if(selected?.state==='succeeded'){pair=selected;break;}}
+          }
+          if(!pair)for(const r of stats.values())if(r.type==='candidate-pair'&&r.state==='succeeded'&&(r.selected||r.nominated)){pair=r;break;}
+          const local=pair&&stats.get(pair.localCandidateId),remote=pair&&stats.get(pair.remoteCandidateId);
+          return {queued:l.dc.bufferedAmount,rtt:Number.isFinite(pair?.currentRoundTripTime)?Math.round(pair.currentRoundTripTime*1000):null,
+            path:pair?(local?.candidateType==='relay'||remote?.candidateType==='relay'?'TURN':'ICE'):null};
+        }catch{return null;}
+      }));
+      if(closed||epoch!==connectionEpoch)return;
+      const valid=results.filter(Boolean);
+      const measured=valid.filter(v=>v.rtt!=null).sort((a,b)=>b.rtt-a.rtt);
+      diagnostics=valid.length?{rtt:measured[0]?.rtt??null,path:measured[0]?.path??null,queued:Math.max(...valid.map(v=>v.queued)),at:performance.now(),peers:valid.length}:null;
+    }finally{readingDiagnostics=false;}
   }
   function reconnect(reason){
     if(closed||host)return;
@@ -257,7 +288,7 @@ window.createFirebasePeer=function(mp){
     if(host&&owned&&!registration)void removeOwnedRoom();
     if(!host&&ownAdmission)void api.remove(ownAdmission).catch(()=>{});
   }
-  return {open,close,reset(){},update(){
+  return {open,close,reset(){},sampleDiagnostics,get diagnostics(){return diagnostics&&performance.now()-diagnostics.at<6000?{...diagnostics}:null;},update(){
     const cb=document.getElementById('host-transport-opt');if(cb){cb.checked=true;cb.disabled=true;}
     const el=document.getElementById('host-transport-status');
     if(el)el.textContent=host?'방장 P2P · 두 자리 방 번호':'방장과 직접 연결됨';

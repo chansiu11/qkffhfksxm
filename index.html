@@ -35,10 +35,10 @@
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&family=Rajdhani:wght@600;700&family=Teko:wght@600;700&display=swap" rel="stylesheet">
   <script src="match-plans.js?v=map-barrier-layout5"></script>
   <script src="config.js?v=spike-blast"></script>
-  <script src="firebase-peer.js?v=two-digit-admission1"></script>
+  <script src="firebase-peer.js?v=network-queue1"></script>
   <script src="host-transport.js?v=round-loot1"></script>
   <script src="movement-physics.js?v=move25"></script>
-  <script src="multiplayer-client.js?v=two-digit-admission1"></script>
+  <script src="multiplayer-client.js?v=network-queue1"></script>
   <link rel="stylesheet" href="menu.css" />
   <!-- Three.js r128 -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -6154,12 +6154,12 @@ window.setModeMaps=function(mode,select,wanted){
         const fps = Math.round(renderQuality.frames * 1000 / elapsed);
         renderQuality.warmup++;
         if (perfStats) {
-          const ping = window.MP?.active ? (window.MP.rtt == null ? '--' : Math.round(window.MP.rtt) + 'ms') : '오프라인';
+          const ping = window.MP?.active ? (window.MP.reconnecting?'복구 중':window.MP.rtt == null ? '--' : Math.round(window.MP.rtt) + 'ms') : '오프라인';
           const net=window.MP;
           net?.hostTransport?.sampleDiagnostics?.();
           const direct=net?.hostTransport?.diagnostics;
           const route=net?.hostTransport?.probeRoute;
-          const ice=direct?.rtt!=null?' · RTC '+direct.rtt+'ms':'';
+          const ice=direct?.rtt!=null?' · RTC '+direct.rtt+'ms'+(direct.peers>1?' MAX':''):'';
           const sample=net?.active&&net.rtt!=null&&net.lastPingSample&&now-net.lastPingSample.at<6000?net.lastPingSample:null;
           const worker=sample?.worker!=null?' · WORKER '+sample.worker+'ms':'';
           const rawPing=sample?' · RAW '+sample.rtt+'ms':'';

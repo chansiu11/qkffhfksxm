@@ -18,7 +18,9 @@
         const seq = ++this.pingSeq;
         this.pingSent.set(seq, performance.now());
         if (this.pingSent.size > 8) this.pingSent.delete(this.pingSent.keys().next().value);
-        this.send({type:'ping',seq});
+        if(!this.send({type:'ping',seq}))this.pingSent.delete(seq);
+        // Expire stale readings rather than keep displaying a previous connection's RTT.
+        if(this.lastPingSample&&performance.now()-this.lastPingSample.at>10000){this.rtt=null;this.jitter=0;this.lastPingSample=null;this.rttSamples=[];}
       }, 2500);
       window.addEventListener('online', () => {
         if (this.reconnecting&&!this.firebasePeer) this.scheduleReconnect(100);
@@ -63,7 +65,7 @@
       this.pendingMoves?.clear();
       this.lastMoveAck=0;
       this.token = null; this.roomCode = null; this.rtt = null;
-      this.pingSent.clear(); this.rttSamples=[]; this.retries = 0;
+      this.pingSent.clear(); this.rttSamples=[]; this.lastPingSample=null; this.jitter=0; this.retries = 0;
       this.removePeers();
       this.status('온라인 서버에 연결하지 않았습니다.');
     },
