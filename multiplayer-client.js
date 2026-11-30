@@ -68,31 +68,17 @@
       this.status('온라인 서버에 연결하지 않았습니다.');
     },
     connect(type, code, winRounds, consent=false) {
-      if(window.GAME_FIREBASE_CONFIG?.databaseURL && new URLSearchParams(location.search).get('network')==='private-p2p'){
-        this.disconnect();
-        this.disconnecting=false;
-        this.active=true;
-        this.legacyHostTransport=this.hostTransport;
-        const peer=window.createFirebasePeer(this);
-        this.hostTransport=this.firebasePeer=peer;
-        peer.open({type,code,winRounds,consent,name:window.getGameNickname?.()||'',mode:document.getElementById('mode-choice')?.value,map:document.getElementById('map-choice')?.value}).catch(err=>{
-          if(this.firebasePeer!==peer)return;
-          this.disconnect();this.status(err.message,true);
-        });
-        return;
-      }
-      const url = String(window.GAME_SERVER_URL || '').replace(/\/$/, '');
-      if (!/^https?:\/\//.test(url) && !/^wss?:\/\//.test(url)) {
-        this.status('서버 URL을 확인해 주세요.', true); return;
-      }
+      if(!window.GAME_FIREBASE_CONFIG?.databaseURL){this.status('Firebase 연결 설정을 확인하세요.',true);return;}
       this.disconnect();
-      this.disconnecting = false;
-      this.active = true;
-      this.initialDeadline=performance.now()+120000;
-      this.connectRequest = {type,code,winRounds,name:window.getGameNickname?.()||'',mode:document.getElementById('mode-choice')?.value,map:document.getElementById('map-choice')?.value};
-      this.roomCode = code;
-      this.status('서버 연결 중... (최초 접속은 시간이 걸릴 수 있습니다)');
-      this.openSocket(this.connectRequest, false);
+      this.disconnecting=false;
+      this.active=true;
+      this.legacyHostTransport=this.hostTransport;
+      const peer=window.createFirebasePeer(this);
+      this.hostTransport=this.firebasePeer=peer;
+      peer.open({type,code,winRounds,consent,name:window.getGameNickname?.()||'',mode:document.getElementById('mode-choice')?.value,map:document.getElementById('map-choice')?.value}).catch(err=>{
+        if(this.firebasePeer!==peer)return;
+        this.disconnect();this.status(err.message,true);
+      });
     },
     openSocket(request, recovering) {
       const url = String(window.GAME_SERVER_URL || '').replace(/\/$/, '');
@@ -456,7 +442,7 @@
       const codeEl = document.getElementById('lobby-code-display');
       if (codeEl) codeEl.textContent = room.code;
       const full=document.getElementById('lobby-full-code');
-      if(full){full.hidden=!this.firebasePeer;full.value=this.firebasePeer?.joinCode||room.code;}
+      if(full){full.hidden=true;full.value=room.code;}
       const board = document.getElementById('online-roster');
       if (board) {
         board.replaceChildren();

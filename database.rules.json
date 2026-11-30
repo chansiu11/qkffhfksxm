@@ -27,7 +27,7 @@
           ".write": "auth != null && root.child('rooms').child($code).child('owner').val() === auth.uid && root.child('rooms').child($code).child('invite').val() === $invite && !newData.exists()",
           "$uid": {
             "offer": {
-              ".write": "auth != null && auth.uid === $uid && root.child('rooms').child($code).child('invite').val() === $invite && root.child('rooms').child($code).child('updated').val() > now - 300000",
+              ".write": "auth != null && auth.uid === $uid && root.child('rooms').child($code).child('invite').val() === $invite && root.child('rooms').child($code).child('updated').val() > now - 300000 && root.child('admissions').child($code).child($uid).child('grant').child('invite').val() === $invite && root.child('admissions').child($code).child($uid).child('grant').child('id').val() === root.child('admissions').child($code).child($uid).child('request').child('id').val()",
               ".validate": "newData.hasChildren(['id','sdp'])",
               "id": {
                 ".validate": "newData.isString() && newData.val().matches(/^[0-9a-f]{32}$/)"
@@ -40,8 +40,8 @@
               }
             },
             "answer": {
-              ".write": "auth != null && root.child('rooms').child($code).child('owner').val() === auth.uid && root.child('rooms').child($code).child('invite').val() === $invite",
-              ".read": "auth != null && auth.uid === $uid && root.child('rooms').child($code).child('invite').val() === $invite && root.child('rooms').child($code).child('updated').val() > now - 300000",
+              ".write": "auth != null && root.child('rooms').child($code).child('owner').val() === auth.uid && root.child('rooms').child($code).child('invite').val() === $invite && root.child('admissions').child($code).child($uid).child('grant').child('invite').val() === $invite && root.child('admissions').child($code).child($uid).child('grant').child('id').val() === root.child('admissions').child($code).child($uid).child('request').child('id').val()",
+              ".read": "auth != null && auth.uid === $uid && root.child('rooms').child($code).child('invite').val() === $invite && root.child('rooms').child($code).child('updated').val() > now - 300000 && root.child('admissions').child($code).child($uid).child('grant').child('invite').val() === $invite && root.child('admissions').child($code).child($uid).child('grant').child('id').val() === root.child('admissions').child($code).child($uid).child('request').child('id').val()",
               ".validate": "newData.hasChildren(['id','sdp'])",
               "id": {
                 ".validate": "newData.isString() && newData.val().matches(/^[0-9a-f]{32}$/)"
@@ -53,6 +53,48 @@
                 ".validate": false
               }
             }
+          }
+        }
+      }
+    },
+    "admissions": {
+      "$code": {
+        ".read": "auth != null && root.child('rooms').child($code).child('owner').val() === auth.uid",
+        ".write": "auth != null && root.child('rooms').child($code).child('owner').val() === auth.uid && !newData.exists()",
+        "$uid": {
+          ".read": "auth != null && auth.uid === $uid",
+          ".write": "auth != null && (auth.uid === $uid || root.child('rooms').child($code).child('owner').val() === auth.uid) && !newData.exists()",
+          "request": {
+            ".write": "auth != null && auth.uid === $uid && $code.matches(/^[0-9]{2}$/) && root.child('rooms').child($code).child('updated').val() > now - 300000",
+            ".validate": "newData.hasChildren(['id','name','updated'])",
+            "id": {
+              ".validate": "newData.isString() && newData.val().matches(/^[0-9a-f]{32}$/)"
+            },
+            "name": {
+              ".validate": "newData.isString() && newData.val().length <= 64"
+            },
+            "updated": {
+              ".validate": "newData.val() === now"
+            },
+            "$other": {
+              ".validate": false
+            }
+          },
+          "grant": {
+            ".write": "auth != null && root.child('rooms').child($code).child('owner').val() === auth.uid",
+            ".validate": "newData.hasChildren(['id','invite']) && newData.child('id').val() === root.child('admissions').child($code).child($uid).child('request').child('id').val() && (newData.child('invite').val() === root.child('rooms').child($code).child('invite').val() || newData.child('invite').val() === 'denied')",
+            "id": {
+              ".validate": "newData.isString() && newData.val().matches(/^[0-9a-f]{32}$/)"
+            },
+            "invite": {
+              ".validate": "newData.isString()"
+            },
+            "$other": {
+              ".validate": false
+            }
+          },
+          "$other": {
+            ".validate": false
           }
         }
       }

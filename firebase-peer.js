@@ -1,7 +1,7 @@
 /* Firebase carries descriptions only. All lobby and match packets use the worker or RTC. */
 window.createFirebasePeer=function(mp){
   const links=new Map(), cleanups=[];
-  let db,api,uid,request,host,invite,worker,closed=false,roomRef,signals,lease,retry,deadline=0,owned=false,disconnectOp,registration=null;
+  let db,api,uid,request,host,invite,worker,closed=false,roomRef,signals,lease,retry,deadline=0,owned=false,disconnectOp,registration=null,admissions,ownAdmission,admissionTimer,admissionId,approved=false;
   const base='https://www.gstatic.com/firebasejs/10.14.1/';
   const random=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
   const status=(message)=>{if(!closed)mp.status(message,true);};
@@ -111,7 +111,7 @@ window.createFirebasePeer=function(mp){
       if(links.get(l.id)!==l)return;
       release(l);
       const detail=String(error.code||error.message);
-      if(/permission.denied/i.test(detail))throw Error('참가 권한 거부 · 방장이 현재 복사한 전체 코드를 확인하고 다시 참가하세요.');
+      if(/permission.denied/i.test(detail))throw Error('참가 권한 거부 · 방장 승인 상태 또는 Firebase 규칙을 확인하세요.');
       throw Error('참가 요청 전송 실패 · '+detail);
     }
   }
@@ -124,18 +124,59 @@ window.createFirebasePeer=function(mp){
     const sdp=await description(l,await l.pc.createAnswer());
     if(links.get(id)===l)await api.set(api.child(snap.ref,'answer'),{id:offer.id,sdp});
   }
-  function parseRoomCode(type,code){
-    const raw=String(code||'').trim().toLowerCase();
-    if(type==='create'){
-      if(!/^\d{2}$/.test(raw))throw Error('방 번호는 숫자 두 자리입니다.');
-      return {number:raw,secret:random()};
-    }
-    const match=/^(\d{2})-([0-9a-f]{32})$/.exec(raw);
-    if(!match)throw Error('방장이 복사한 전체 방 코드를 붙여넣어 주세요.');
-    return {number:match[1],secret:match[2]};
+  function parseRoomCode(code){
+    const raw=String(code||'').trim();
+    if(!/^\d{2}$/.test(raw))throw Error('방 번호는 숫자 두 자리입니다.');
+    return raw;
   }
-  const fullCode=()=>request&&invite?request.code+'-'+invite:'';
-  const removal=()=>({['rooms/'+request.code]:null,['signals/'+request.code+'/'+invite]:null});
+  const fullCode=()=>request?.code||'';
+  const removal=()=>({['rooms/'+request.code]:null,['signals/'+request.code+'/'+invite]:null,['admissions/'+request.code]:null});
+  function renderRequests(snap){
+    const panel=document.getElementById('firebase-admission-panel'),list=document.getElementById('firebase-admission-list');
+    if(!panel||!list||closed||!host)return;
+    panel.hidden=false;list.replaceChildren();
+    snap.forEach(child=>{
+      const value=child.val(),r=value?.request;
+      if(!r||value.grant?.id===r.id)return;
+      const row=document.createElement('div'),name=document.createElement('span');
+      name.textContent=(r.name||'이름 없음')+' ';
+      row.append(name);
+      for(const yes of [true,false]){
+        const button=document.createElement('button');button.type='button';button.textContent=yes?'승인':'거절';
+        button.style.cssText='margin:4px;padding:7px;border:1px solid #71818c';
+        button.onclick=async()=>{
+          if(yes&&!window.confirm('이 참가자가 실제로 아는 친구인지 확인했나요? 승인하면 상대방과 네트워크 주소가 공유될 수 있습니다.'))return;
+          button.disabled=true;
+          try{await api.set(api.child(child.ref,'grant'),{id:r.id,invite:yes?invite:'denied'});}
+          catch(e){button.disabled=false;fail(e);}
+        };row.append(button);
+      }
+      list.append(row);
+    });
+    if(!list.childElementCount)list.textContent='참가 요청 없음';
+  }
+  async function requestAdmission(){
+    ownAdmission=api.child(admissions,uid);
+    admissionId=random();
+    const name=Array.from(String(request.name||'').replace(/[^\p{L}\p{N}_ -]/gu,'').trim()).slice(0,16).join('')||'PLAYER';
+    const id=admissionId;
+    const grant=api.child(ownAdmission,'grant');
+    cleanups.push(api.onValue(grant,snap=>{
+      const g=snap.val();
+      if(closed||approved||g?.id!==id)return;
+      if(g.invite==='denied'){mp.disconnect();mp.status('방장이 참가 요청을 거절했습니다.',true);return;}
+      if(!/^[0-9a-f]{32}$/.test(g.invite||''))return;
+      approved=true;clearTimeout(admissionTimer);invite=g.invite;
+      signals=api.ref(db,'signals/'+request.code+'/'+invite);
+      deadline=Date.now()+120000;
+      guestOffer().catch(e=>{if(!closed){mp.disconnect();mp.status(e.message,true);}});
+    },error=>{if(!closed){mp.disconnect();mp.status('참가 승인 읽기 실패 · '+(error.code||error.message),true);}}));
+    await api.set(api.child(ownAdmission,'request'),{id,name,updated:api.serverTimestamp()});
+    if(!approved&&!closed){
+      mp.status('방장 승인 대기 중 · 친구에게 승인 버튼을 눌러 달라고 하세요.');
+      admissionTimer=setTimeout(()=>{if(!approved&&!closed){mp.disconnect();mp.status('방장 승인 시간이 초과되었습니다.',true);}},120000);
+    }
+  }
   async function removeOwnedRoom(){
     if(!owned)return;
     try{
@@ -163,10 +204,10 @@ window.createFirebasePeer=function(mp){
   }
   async function open(req){
     host=req.type==='create';
-    const parsed=parseRoomCode(req.type,req.code);
+    const number=parseRoomCode(req.code);
     const {consent,...payload}=req;
-    request={...payload,code:parsed.number};
-    invite=parsed.secret;
+    request={...payload,code:number};
+    invite=host?random():null;
     if(!window.RTCPeerConnection||!window.Worker)throw Error('이 브라우저는 P2P 연결을 지원하지 않습니다.');
     if(!consent&&!confirm('신뢰하는 사람과만 직접 연결하세요. 상대방에게 네트워크 주소가 노출될 수 있습니다. 동의합니까?'))throw Error('직접 연결 동의를 취소했습니다.');
     mp.status('Firebase 인증 및 방 연결 중…');
@@ -178,8 +219,10 @@ window.createFirebasePeer=function(mp){
     const credential=await auth.signInAnonymously(session);
     if(closed)return;
     uid=credential.user.uid;api=database;db=api.getDatabase(instance);
-    roomRef=api.ref(db,'rooms/'+request.code);signals=api.ref(db,'signals/'+request.code+'/'+invite);
-    if(!host){deadline=Date.now()+120000;await guestOffer();return;}
+    roomRef=api.ref(db,'rooms/'+request.code);
+    admissions=api.ref(db,'admissions/'+request.code);
+    if(!host){await requestAdmission();return;}
+    signals=api.ref(db,'signals/'+request.code+'/'+invite);
     await registerRoom();
     if(closed)return;
     // onDisconnect is one-shot. Restore the lease and cleanup registration
@@ -197,7 +240,7 @@ window.createFirebasePeer=function(mp){
       const m=e.data;
       if(m.type==='ready'){
         post(uid,request);
-        cleanups.push(api.onChildAdded(signals,s=>answer(s).catch(fail),fail),api.onChildChanged(signals,s=>answer(s).catch(fail),fail));
+        cleanups.push(api.onChildAdded(signals,s=>answer(s).catch(fail),fail),api.onChildChanged(signals,s=>answer(s).catch(fail),fail),api.onValue(admissions,renderRequests,fail));
       }else if(m.type==='failed')status('방장 경기 데이터 로딩 실패');
       else if(m.type==='output')output(m.to,m.data);
       else if(m.type==='snapshots')for(const group of m.groups)for(const id of group.ids)output(id,group.data);
@@ -205,17 +248,19 @@ window.createFirebasePeer=function(mp){
   }
   function output(id,data){if(id===uid)mp.receive(data);else transmit(links.get(id),data);}
   function close(){
-    closed=true;clearTimeout(retry);clearInterval(lease);
+    closed=true;clearTimeout(retry);clearTimeout(admissionTimer);clearInterval(lease);
+    const panel=document.getElementById('firebase-admission-panel');if(panel){panel.hidden=true;document.getElementById('firebase-admission-list')?.replaceChildren();}
     if(!host)transmit(links.get('host'),{type:'leave'});
     for(const off of cleanups)off();
     for(const l of links.values())release(l);
     worker?.terminate();
     if(host&&owned&&!registration)void removeOwnedRoom();
+    if(!host&&ownAdmission)void api.remove(ownAdmission).catch(()=>{});
   }
   return {open,close,reset(){},update(){
     const cb=document.getElementById('host-transport-opt');if(cb){cb.checked=true;cb.disabled=true;}
     const el=document.getElementById('host-transport-status');
-    if(el)el.textContent=host?'방장 P2P · 방 코드 복사 버튼으로 공유':'방장과 직접 연결됨';
+    if(el)el.textContent=host?'방장 P2P · 두 자리 방 번호':'방장과 직접 연결됨';
   },send(data){if(host){post(uid,data);return true;}return transmit(links.get('host'),data);},
   get directReady(){return host?!!worker:links.get('host')?.dc?.readyState==='open';},
   get joinCode(){return fullCode();},get active(){return true;},get label(){return host?'P2P 방장':'P2P 직접 연결';}};

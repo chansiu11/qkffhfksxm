@@ -35,10 +35,10 @@
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&family=Rajdhani:wght@600;700&family=Teko:wght@600;700&display=swap" rel="stylesheet">
   <script src="match-plans.js?v=map-barrier-layout5"></script>
   <script src="config.js?v=spike-blast"></script>
-  <script src="firebase-peer.js?v=single-room-code2"></script>
+  <script src="firebase-peer.js?v=two-digit-admission1"></script>
   <script src="host-transport.js?v=round-loot1"></script>
   <script src="movement-physics.js?v=move25"></script>
-  <script src="multiplayer-client.js?v=room-number3"></script>
+  <script src="multiplayer-client.js?v=two-digit-admission1"></script>
   <link rel="stylesheet" href="menu.css" />
   <!-- Three.js r128 -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -922,7 +922,7 @@
               <div class="menu-code-group"><input id="create-code-input" class="menu-code-input" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="2" value="07" aria-label="생성할 두 자리 방 코드"><button type="button" class="menu-shuffle" onclick="window.randomizeCreateCode()" title="무작위 방 코드">↻ <span>랜덤</span></button></div>
               <div id="normal-win-target" class="menu-setting"><div><strong>승리 라운드</strong><small>승리 조건</small></div><div class="menu-segment"><button type="button" id="win-target-13" onclick="window.setCreateWinTarget(13)" class="menu-segment-active">13 R</button><button type="button" id="win-target-5" onclick="window.setCreateWinTarget(5)">5 R</button></div></div>
               <div class="menu-setting menu-setting-last"><div><strong>연습 치트</strong><small>온라인 방에서는 사용 안 함</small></div><button type="button" id="create-cheat-toggle-btn" onclick="window.setCreateCheatPerm(!window.roomState.allowCheats)" class="menu-cheat-toggle">치트: 켜짐</button></div>
-              <button type="button" class="menu-action-btn menu-action-primary" onclick="window.createCustomRoom(event)"><span>방 생성하고 대기실 입장</span><span>↗</span></button>
+              <button type="button" class="menu-action-btn menu-action-primary" onclick="window.createCustomRoom(event)"><span>동의하고 방 생성하기</span><span>↗</span></button>
                <button type="button" class="menu-action-btn menu-action-secondary" style="margin-top:8px" onclick="window.createLocalGame(event)"><span>서버 없이 게임 생성 (AI)</span><span>→</span></button>
                <p style="font-size:12px;margin-top:8px;color:#a8b9c4">로컬 일반전 · 어센트 / 헤이븐 · 다른 기기 참가 불가</p>
             </section>
@@ -931,11 +931,11 @@
               <div class="menu-card-title"><span class="menu-card-graphic">↗</span><div><h3>코드로 참가하기</h3><p>친구에게 받은 두 자리 방 번호 입력</p></div></div>
               <label class="menu-field-label" for="join-code-input">방 코드 입력<span>숫자 2자리</span></label>
               <input id="join-code-input" class="menu-code-input" type="text" inputmode="numeric" maxlength="2" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="예: 07" style="width:100%;font-size:16px;letter-spacing:0;text-align:left;padding:12px" aria-label="친구에게 받은 방 번호" onkeydown="if(event.key==='Enter')window.joinCustomRoom(event)">
-              <p style="font-size:12px;margin:12px 0;color:#a8b9c4">두 자리 방 번호를 입력하고 참가하세요. 기본 연결은 서버 중계 방식입니다.</p>
-              <button type="button" class="menu-action-btn menu-action-secondary" onclick="window.joinCustomRoom(event)"><span>온라인 방 참가하기</span><span>↗</span></button>
+              <p style="font-size:12px;margin:12px 0;color:#a8b9c4">두 자리 방 번호를 입력하고 방장의 승인을 받으세요.</p>
+              <button type="button" class="menu-action-btn menu-action-secondary" onclick="window.joinCustomRoom(event)"><span>동의하고 참가 요청하기</span><span>↗</span></button>
             </section>
           </div>
-          <p class="menu-hub-note"><span class="menu-note-indicator">●</span> 온라인 방은 기본 Render 서버 연결입니다. 직접 연결은 대기실에서 참가자별 동의 후 선택할 수 있습니다. 로컬 AI 게임은 네트워크 연결이 필요 없습니다.</p>
+          <p class="menu-hub-note"><span class="menu-note-indicator">●</span> Firebase와 P2P로 연결됩니다. 신뢰하는 친구만 승인하세요. 직접 연결 시 상대방에게 네트워크 주소가 노출될 수 있습니다.</p>
         </section>
       </main>
       <footer class="menu-footer"><span>© WEB FPS PROJECT</span><span>DESIGNED FOR PC &amp; MOBILE</span><span>ASCENT / HAVEN</span></footer>
@@ -951,8 +951,8 @@
         <div class="room-meta-bar"><div class="room-meta-left"><span class="room-pulse"></span><span id="online-lobby-status" role="status">서버 연결 상태 확인 중...</span></div><div class="room-meta-right"><span>맵<b id="room-map-name">ASCENT</b></span><span>모드<b id="room-mode-label">일반전</b></span><span>플랫폼<b>WEB</b></span></div></div>
         <div class="room-grid"><section class="room-teams" aria-label="참가자와 팀 선택"><div class="room-section-top"><div><h2 id="room-team-title">팀 선택</h2></div><span id="room-team-hint" class="room-team-hint">버튼을 눌러 팀 변경</span></div>
             <div id="room-team-controls" class="room-team-controls"><div class="room-team-control attack"><div><span class="room-team-num">01 / 공격</span><strong>공격팀</strong></div><button type="button" onclick="window.switchTeam('attack')" id="btn-team-attack">공격팀 선택 ↗</button></div><div class="room-team-control defense"><div><span class="room-team-num">02 / 수비</span><strong>수비팀</strong></div><button type="button" onclick="window.switchTeam('defense')" id="btn-team-defense">수비팀 선택 ↗</button></div></div>
-            <div id="online-roster" class="room-roster-grid" aria-live="polite"><div class="room-roster-list"><div class="room-roster-top">공격팀<span>0/5</span></div><div class="room-slot empty">플레이어를 기다리는 중</div></div><div class="room-roster-list"><div class="room-roster-top">수비팀<span>0/5</span></div><div class="room-slot empty">플레이어를 기다리는 중</div></div></div>
-          </section><aside class="room-info" aria-label="방 정보 및 게임 시작"><div class="room-map-card"><div class="room-map-card-head"><span>선택한 맵</span><span>01 / 01</span></div><div class="room-map-graphic" aria-hidden="true"><span class="room-map-a">A</span><span class="room-map-b">B</span><div class="room-map-lines"></div></div><h3>ASCENT</h3><p>전략적인 진입 · 스파이크 설치 · 폭파 저지</p></div><div class="room-match-rules"><div><small>대전 유형</small><b id="room-match-mode">일반전</b></div><div><small>팀 인원</small><b id="room-team-format">5 VS 5</b></div><div><small>승리 조건</small><b id="room-win-target">13라운드</b></div><div><small>서버</small><b id="host-transport-status">Render 서버 연결</b></div></div><label id="lobby-mode-control" hidden>게임 모드 <select id="lobby-mode" style="color:white;background:#182530;padding:6px" onchange="MP.send({type:'set_mode',mode:this.value})"><option value="normal">일반전</option><option value="swift">신속플레이</option><option value="deathmatch">데스매치</option><option value="duel">난투</option></select></label><label id="lobby-map-control" hidden>경기 맵 <select id="lobby-map-select" style="padding:6px;color:white;background:#182530" onchange="window.MP.send({type:'set_map',map:this.value})"><option value="ascent">어센트</option><option value="haven">헤이븐</option></select></label><button type="button" id="lobby-cheat-perm-btn" onclick="window.toggleHostCheatPermission(event)" class="room-cheat-btn">방장 치트: 꺼짐</button><label style="display:block;margin:8px 0;font-size:12px"><input type="checkbox" id="host-transport-opt" onchange="window.MP.hostTransport?.setEnabled(this.checked)"> <span id="host-transport-label">신뢰하는 방에서 직접 연결(P2P) 허용</span></label><section id="host-consent-invite" hidden aria-labelledby="host-consent-title" style="padding:12px;border:1px solid #74848e;margin:8px 0;font-size:12px"><strong id="host-consent-title">방장이 직접 연결을 요청했습니다.</strong><p style="margin:8px 0">직접 연결을 허용하면 신뢰하는 방장과 네트워크 주소가 공유될 수 있습니다. 연결이 끊기면 경기가 재시작될 수 있습니다. 동의하지 않아도 됩니다. 방장이 직접 연결 요청을 끄면 Render 방식으로 시작할 수 있습니다.</p><button type="button" style="padding:8px;min-height:44px" onclick="window.MP.hostTransport?.respondToInvitation(true)">동의</button> <button type="button" style="padding:8px;min-height:44px" onclick="window.MP.hostTransport?.respondToInvitation(false)">동의하지 않음</button></section><p id="host-consent-detail" aria-live="polite" style="font-size:12px;margin:4px 0"></p><button type="button" id="online-start-btn" onclick="window.startMatchFromLobby(event)" class="menu-action-btn room-start-btn">경기 시작하기 <span>→</span></button><div class="room-start-help">방장만 경기를 시작할 수 있습니다.</div></aside></div>
+            <section id="firebase-admission-panel" hidden style="border:1px solid #657684;padding:12px;margin:12px 0"><strong>참가 요청</strong><p style="font-size:12px">실제로 아는 친구인지 확인한 후 승인하세요.</p><div id="firebase-admission-list">참가 요청 없음</div></section><div id="online-roster" class="room-roster-grid" aria-live="polite"><div class="room-roster-list"><div class="room-roster-top">공격팀<span>0/5</span></div><div class="room-slot empty">플레이어를 기다리는 중</div></div><div class="room-roster-list"><div class="room-roster-top">수비팀<span>0/5</span></div><div class="room-slot empty">플레이어를 기다리는 중</div></div></div>
+          </section><aside class="room-info" aria-label="방 정보 및 게임 시작"><div class="room-map-card"><div class="room-map-card-head"><span>선택한 맵</span><span>01 / 01</span></div><div class="room-map-graphic" aria-hidden="true"><span class="room-map-a">A</span><span class="room-map-b">B</span><div class="room-map-lines"></div></div><h3>ASCENT</h3><p>전략적인 진입 · 스파이크 설치 · 폭파 저지</p></div><div class="room-match-rules"><div><small>대전 유형</small><b id="room-match-mode">일반전</b></div><div><small>팀 인원</small><b id="room-team-format">5 VS 5</b></div><div><small>승리 조건</small><b id="room-win-target">13라운드</b></div><div><small>서버</small><b id="host-transport-status">Firebase P2P 연결</b></div></div><label id="lobby-mode-control" hidden>게임 모드 <select id="lobby-mode" style="color:white;background:#182530;padding:6px" onchange="MP.send({type:'set_mode',mode:this.value})"><option value="normal">일반전</option><option value="swift">신속플레이</option><option value="deathmatch">데스매치</option><option value="duel">난투</option></select></label><label id="lobby-map-control" hidden>경기 맵 <select id="lobby-map-select" style="padding:6px;color:white;background:#182530" onchange="window.MP.send({type:'set_map',map:this.value})"><option value="ascent">어센트</option><option value="haven">헤이븐</option></select></label><button type="button" id="lobby-cheat-perm-btn" onclick="window.toggleHostCheatPermission(event)" class="room-cheat-btn">방장 치트: 꺼짐</button><label style="display:block;margin:8px 0;font-size:12px"><input type="checkbox" id="host-transport-opt" onchange="window.MP.hostTransport?.setEnabled(this.checked)"> <span id="host-transport-label">신뢰하는 방에서 직접 연결(P2P) 허용</span></label><section id="host-consent-invite" hidden aria-labelledby="host-consent-title" style="padding:12px;border:1px solid #74848e;margin:8px 0;font-size:12px"><strong id="host-consent-title">방장이 직접 연결을 요청했습니다.</strong><p style="margin:8px 0">직접 연결을 허용하면 신뢰하는 방장과 네트워크 주소가 공유될 수 있습니다. 연결이 끊기면 경기가 재시작될 수 있습니다. 동의하지 않아도 됩니다. 방장이 직접 연결 요청을 끄면 Render 방식으로 시작할 수 있습니다.</p><button type="button" style="padding:8px;min-height:44px" onclick="window.MP.hostTransport?.respondToInvitation(true)">동의</button> <button type="button" style="padding:8px;min-height:44px" onclick="window.MP.hostTransport?.respondToInvitation(false)">동의하지 않음</button></section><p id="host-consent-detail" aria-live="polite" style="font-size:12px;margin:4px 0"></p><button type="button" id="online-start-btn" onclick="window.startMatchFromLobby(event)" class="menu-action-btn room-start-btn">경기 시작하기 <span>→</span></button><div class="room-start-help">방장만 경기를 시작할 수 있습니다.</div></aside></div>
       </main><footer class="menu-footer"><span>TACTICAL FPS // CUSTOM MATCH</span><span>PLAY TOGETHER. STAY SHARP.</span></footer>
     </div>
   </div>
@@ -3924,7 +3924,7 @@ window.setModeMaps=function(mode,select,wanted){
       window.createCustomRoom = function (e) {
         if (e) e.stopPropagation();
         const entryCode = (document.getElementById('create-code-input').value || '07').replace(/\D/g,'').padStart(2,'0').slice(0,2);
-        window.MP.connect('create',entryCode,roomState.winRounds);
+        window.MP.connect('create',entryCode,roomState.winRounds,true);
         return;
         sfx.init();
         const inp = document.getElementById('create-code-input');
@@ -3938,12 +3938,11 @@ window.setModeMaps=function(mode,select,wanted){
       window.joinCustomRoom = function (e) {
         e?.stopPropagation();
         const entryCode=(document.getElementById('join-code-input')?.value||'').trim().replace(/^#\s*/,'').replace(/\s+/g,'');
-        const direct=window.GAME_FIREBASE_CONFIG?.databaseURL && new URLSearchParams(location.search).get('network')==='private-p2p';
-        if(!(direct?/^\d{2}-[0-9a-f]{32}$/i:/^\d{2}$/).test(entryCode)){
-          window.MP.status(direct?'방장이 복사한 전체 방 코드를 붙여넣어 주세요.':'두 자리 방 번호를 입력해 주세요.',true);
+        if(!/^\d{2}$/.test(entryCode)){
+          window.MP.status('두 자리 방 번호를 입력해 주세요.',true);
           return;
         }
-        window.MP.connect('join',entryCode,roomState.winRounds);
+        window.MP.connect('join',entryCode,roomState.winRounds,true);
       };
 
       function launchAscentMatchImmediate() {
