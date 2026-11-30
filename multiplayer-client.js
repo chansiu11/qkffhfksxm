@@ -73,7 +73,7 @@
       this.disconnecting = false;
       this.active = true;
       this.initialDeadline=performance.now()+120000;
-      this.connectRequest = {type,code,winRounds,mode:document.getElementById('mode-choice')?.value,map:document.getElementById('map-choice')?.value};
+      this.connectRequest = {type,code,winRounds,name:window.getGameNickname?.()||'',mode:document.getElementById('mode-choice')?.value,map:document.getElementById('map-choice')?.value};
       this.roomCode = code;
       this.status('서버 연결 중... (최초 접속은 시간이 걸릴 수 있습니다)');
       this.openSocket(this.connectRequest, false);

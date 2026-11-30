@@ -2,6 +2,15 @@
 (function () {
   'use strict';
   const KEY='ascent-crosshair-code-v1';
+  const NICKNAME_KEY='ascent-player-nickname-v1';
+  const normalizeNickname=value=>Array.from(String(value||'').replace(/[^\p{L}\p{N}_ -]/gu,'').trim().replace(/ +/g,' ')).slice(0,16).join('');
+  let nickname='';
+  try{nickname=normalizeNickname(localStorage.getItem(NICKNAME_KEY));}catch(_){}
+  window.getGameNickname=()=>nickname;
+  function saveNickname(input){
+    nickname=normalizeNickname(input.value);
+    try{localStorage.setItem(NICKNAME_KEY,nickname);}catch(_){}
+  }
   let profile=null, firingUntil=0, lastErrorFrame=0;
   let editorSection='P';
   const editorFields=[];
@@ -150,6 +159,8 @@
     CrosshairProfiles.errorOffset(get('crosshair'),Math.min(10,Math.max(0,movement)),now<firingUntil?4:0);
   };
   document.addEventListener('DOMContentLoaded',()=>{
+    const nicknameInput=get('player-nickname');
+    if(nicknameInput){nicknameInput.value=nickname;nicknameInput.addEventListener('input',()=>saveNickname(nicknameInput));nicknameInput.addEventListener('change',()=>{saveNickname(nicknameInput);nicknameInput.value=nickname;});}
     buildEditor();
     get('crosshair-form').addEventListener('submit',e=>{
       e.preventDefault();

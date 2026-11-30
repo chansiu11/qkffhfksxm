@@ -119,7 +119,9 @@ function createRoom(c, msg) {
     rooms.set(code, r);
   }
   const team = roomUsers(r).filter(p => p.team === 'attack').length <= roomUsers(r).filter(p => p.team === 'defense').length ? 'attack' : 'defense';
-  const p = { id: c.id, client: c, name: `PLAYER ${r.players.size + 1}`, team, credits: 800,
+  const normalizeNickname=value=>Array.from(String(value||'').replace(/[^\p{L}\p{N}_ -]/gu,'').trim().replace(/ +/g,' ')).slice(0,16).join('');
+  const nickname=typeof msg.name==='string'?normalizeNickname(msg.name.slice(0,128)):'';
+  const p = { id: c.id, client: c, name: nickname || `PLAYER ${r.players.size + 1}`, team, credits: 800,
     sessionToken: crypto.randomBytes(24).toString('hex'), disconnectedAt: 0, rejoinTimer: null };
   spawn(p, r.players.size,r.map);
   r.players.set(c.id, p);
