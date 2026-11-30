@@ -52,7 +52,7 @@
   <script src="crosshair-profile.js?v=visibility3"></script>
   <script src="crosshair-ui.js?v=nickname1" defer></script>
   <script src="ads-system.js?v=armory20"></script>
-  <script src="weapon-viewmodels.js?v=ads-preview-editor2"></script>
+  <script src="weapon-viewmodels.js?v=ads-stinger-pose1"></script>
 
   <style>
     #hud-spike-timer { color: #d50028; width: 28px; height: 28px; margin: 2px 0; animation: spike-timer-pulse 1s ease-in-out infinite; }
@@ -6533,7 +6533,7 @@ window.setModeMaps=function(mode,select,wanted){
           if(group.childElementCount)weaponSelect.append(group);
         }
         const drafts=new Map(editableWeapons.map(({id})=>[id,{
-          index:{...knifeGripDefaults},parts:structuredClone(weaponPartDefaults[id]??{}),adsPosition:[0,0,0],adsRotation:[0,0,0]
+          index:{...knifeGripDefaults},parts:structuredClone(weaponPartDefaults[id]??{}),adsPosition:viewmodel.getDefaultAdsPose(id).position,adsRotation:viewmodel.getDefaultAdsPose(id).rotation
         }]));
         let weapon='knife', {index:settings,parts:edits}=drafts.get(weapon);
         const defaultParts=()=>weaponPartDefaults[weapon]??{};
@@ -6660,7 +6660,7 @@ window.setModeMaps=function(mode,select,wanted){
         partSelect.onchange=rebuildControls;
         rebuildParts();
         panel.querySelector('[data-reset-part]').onclick=()=>{
-          if(adsEditing()){adsValues().fill(0);adsAngles().fill(0);partFields.forEach(sync=>sync());return;}
+          if(adsEditing()){const defaults=viewmodel.getDefaultAdsPose(weapon);adsValues().splice(0,3,...defaults.position);adsAngles().splice(0,3,...defaults.rotation);partFields.forEach(sync=>sync());return;}
           const selected=partSelect.value;
           if(selected==='quick'){
             Object.assign(settings,knifeGripDefaults);
@@ -6674,7 +6674,7 @@ window.setModeMaps=function(mode,select,wanted){
           status.textContent='선택한 부위를 초기화했어요.';
         };
         panel.querySelector('[data-reset]').onclick=()=>{
-          if(adsEditing()){adsValues().fill(0);adsAngles().fill(0);partFields.forEach(sync=>sync());return;}
+          if(adsEditing()){const defaults=viewmodel.getDefaultAdsPose(weapon);adsValues().splice(0,3,...defaults.position);adsAngles().splice(0,3,...defaults.rotation);partFields.forEach(sync=>sync());return;}
           Object.assign(settings,knifeGripDefaults);
           for(const key of Object.keys(edits))delete edits[key];
           Object.assign(edits,structuredClone(defaultParts()));

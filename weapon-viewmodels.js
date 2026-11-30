@@ -685,7 +685,10 @@
     const heldPoses=new Map();
     let modelParts, defaultHands, previewEdits, showSupport;
     api.setPreviewEdits=(edits,support=false)=>{previewEdits=edits;showSupport=support;};
-    let previewAdsPosition=null,previewAdsRotation=null;
+    let previewAdsPosition=null,previewAdsRotation=null,displayAim=0;
+    const displayAdsPoses={stinger:{position:[0.122,-0.099,-0.026],rotation:[7,21,-4]}};
+    api.getDefaultAdsPose=id=>({position:[...(displayAdsPoses[id]?.position??[0,0,0])],rotation:[...(displayAdsPoses[id]?.rotation??[0,0,0])]});
+    const originalDisplayPosition=new T.Vector3(),originalDisplayRotation=new T.Quaternion();
     const validPreviewVector=values=>Array.isArray(values)&&values.length===3&&values.every(Number.isFinite);
     api.setPreviewAdsPosition=values=>{previewAdsPosition=validPreviewVector(values)?values:null;};
     api.setPreviewAdsRotation=values=>{previewAdsRotation=validPreviewVector(values)?values:null;};
@@ -1186,6 +1189,7 @@
       if(startModelDraw){equipped=now;startModelDraw=false;}
       const smooth=x=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);};
       const aim=Math.max(0,Math.min(1,player.adsProgress||0));
+      displayAim=smooth(aim);
       if(aim>0 || player.adsRequested) interruptInspect();
       const equip=Math.min(1,(now-equipped)/duration);
       const knife=selected==='knife', pistol=catalog[selected]?.slot==='secondary'&&selected!=='shorty';
@@ -1327,8 +1331,21 @@
         const viewWidth=width/preview.zoom,viewHeight=height/preview.zoom;
         camera.setViewOffset(width,height,preview.x*width-viewWidth/2,preview.y*height-viewHeight/2,viewWidth,viewHeight);
       }
-      try {renderer.clearDepth();renderer.render(scene,camera);}
+      // Cosmetic render pass only: restore all transforms before other game code runs.
+      const cosmetic=previewEdits==null&&displayAim>0?displayAdsPoses[selected]:null;
+      const fitVisibleArms=()=>{if(rightHand?.parent===pivot&&rightHand.visible)aimForearm(rightHand,1);if(leftHand?.parent===pivot&&leftHand.visible)aimForearm(leftHand,-1);};
+      if(cosmetic){originalDisplayPosition.copy(pivot.position);originalDisplayRotation.copy(pivot.quaternion);}
+      try {
+        if(cosmetic){
+          const [x,y,z]=cosmetic.position,[rx,ry,rz]=cosmetic.rotation,w=displayAim*Math.PI/180;
+          pivot.position.x+=x*displayAim;pivot.position.y+=y*displayAim;pivot.position.z+=z*displayAim;
+          pivot.rotation.x+=rx*w;pivot.rotation.y+=ry*w;pivot.rotation.z+=rz*w;
+          fitVisibleArms();
+        }
+        renderer.clearDepth();renderer.render(scene,camera);
+      }
       finally {
+        if(cosmetic){pivot.position.copy(originalDisplayPosition);pivot.quaternion.copy(originalDisplayRotation);pivot.updateWorldMatrix(true,true);fitVisibleArms();}
         if(preview)camera.clearViewOffset();
         renderer.autoClear=clear;
       }
