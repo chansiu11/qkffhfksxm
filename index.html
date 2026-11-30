@@ -645,7 +645,7 @@
   <div id="ingame-hud" class="hidden fixed inset-0 pointer-events-none z-30 flex flex-col justify-between p-2 sm:p-3.5">
     <div id="range-controls" hidden style="position:absolute;left:12px;top:32%;background:#101923dc;color:white;padding:8px;pointer-events:auto">
       <button id="range-settings">훈련 설정 (F3)</button> · <button onclick="window.toggleShop(event)">무기 (B)</button> · <button onclick="window.openEntryScreen(event)">나가기</button>
-      <div id="range-score"></div><div id="range-result"></div>
+      <div id="range-score"></div><div id="range-result"></div><button type="button" id="range-input-toggle" onclick="window.toggleMobileMode(event)" style="margin-top:8px;padding:7px;border:1px solid #78909c">조작 방식 변경</button><div id="range-mouse-hint" role="status" style="font-size:11px;margin-top:5px;color:#cbd5e1"></div>
     </div>
     <section id="room-chat" aria-label="방 채팅">
       <div id="chat-log" role="log" aria-live="polite"></div>
@@ -1254,8 +1254,24 @@
       };
 
       const inputSystem = {
-        touchModeEnabled: true // Enabled by default so Valorant Mobile controls are immediately usable
+        touchModeEnabled: true, // Preserve existing default outside the practice scene.
+        beforeRange: null
       };
+      function practicePrefersMouse(){
+        return typeof window.matchMedia==='function' && (window.matchMedia('(pointer: fine)').matches||window.matchMedia('(any-pointer: fine)').matches);
+      }
+      function enterPracticeInput(){
+        if(inputSystem.beforeRange===null)inputSystem.beforeRange=inputSystem.touchModeEnabled;
+        inputSystem.touchModeEnabled=!practicePrefersMouse();
+      }
+      function leavePracticeInput(){
+        if(inputSystem.beforeRange!==null){inputSystem.touchModeEnabled=inputSystem.beforeRange;inputSystem.beforeRange=null;}
+      }
+      function updatePracticeInputUI(){
+        const button=document.getElementById('range-input-toggle'),hint=document.getElementById('range-mouse-hint');
+        if(button)button.textContent=inputSystem.touchModeEnabled?'마우스 모드로 변경':'터치 모드로 변경';
+        if(hint)hint.textContent=inputSystem.touchModeEnabled?'터치 조작 중':document.pointerLockElement===canvas?'마우스 연결됨 · ESC로 해제':'마우스 조작 · 화면을 클릭해 연결';
+      }
 
       function refreshInputUI() {
         const mobLayer = document.getElementById('mobile-controls');
@@ -1266,6 +1282,7 @@
             ? 'val-cut-sm px-2.5 py-1 bg-[#38e2c7]/25 border border-[#38e2c7] text-[#38e2c7] font-num font-black text-[11px] cursor-pointer'
             : 'val-cut-sm px-2.5 py-1 bg-[#0f1923]/95 border border-white/25 text-white/60 font-num font-black text-[11px] cursor-pointer';
         }
+        updatePracticeInputUI();
         if (mobLayer) {
           if (inputSystem.touchModeEnabled && matchState.inMatch) {
             mobLayer.classList.remove('hidden');
@@ -3690,6 +3707,7 @@ window.setModeMaps=function(mode,select,wanted){
       }
       function mouseGameplayAllowed() { return !inputSystem.touchModeEnabled && gameplayInputAllowed(); }
       function updateMouseLockUI() {
+        updatePracticeInputUI();
         const btn=document.getElementById('hud-touch-toggle-btn');
         if(!btn||inputSystem.touchModeEnabled)return;
         btn.textContent=document.pointerLockElement===canvas?'터치 조작: 꺼짐':'터치 조작: 꺼짐 · 화면 클릭';
@@ -3852,7 +3870,7 @@ window.setModeMaps=function(mode,select,wanted){
         clearTimeout(roundTransitionTimer);roundTransitionTimer=0;roundTransitionDeadline=0;
         clearGroundDisplays();
         if(activeMap==='range'){
-          document.body.classList.remove('in-range');setting('controls').hidden=true;
+          document.body.classList.remove('in-range');setting('controls').hidden=true;leavePracticeInput();
           clearRangeMarks();
           for(const b of bots.splice(0)){
             scene.remove(b.group);
@@ -4135,7 +4153,7 @@ window.setModeMaps=function(mode,select,wanted){
       window.quickStartMatch = function(e) {
         e?.stopPropagation();
         if(window.MP.active)window.MP.disconnect();
-        selectMap('range');launchAscentMatchImmediate();
+        selectMap('range');enterPracticeInput();launchAscentMatchImmediate();
       };
 
       window.startMatchFromLobby = function (e) {
