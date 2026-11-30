@@ -396,6 +396,9 @@
           this.spikePlanter=data.spike.planter??this.state?.carrier??this.spikePlanter;
           a.showRoundBanner('SITE ' + data.spike.site, '스파이크 설치 완료');
           break;
+        case 'blast_start':
+          a.syncBlastVisual?.(data.blast,data.serverAt);
+          break;
         case 'round_end':
           a.spikeRoundResult(data.reason,data.blast);
           a.announceRoundResult(data.team,data.reason,data.blastVictims);
@@ -562,6 +565,7 @@
         a.spikeMesh.position.copy(a.matchState.spikePos);
         a.spikeMesh.visible = true;
       } else a.spikeMesh.visible = false;
+      if(state.blast)a.syncBlastVisual?.(state.blast,state.serverAt);
       a.syncMapObjects?.(state.objects);
       a.barrierGroup.visible = state.phase === 'buy';
       const skip = document.getElementById('hud-skip-buy-btn');

@@ -265,7 +265,7 @@ window.createFirebasePeer=function(mp){
       wasConnected=connected;
     },fail));
     lease=setInterval(()=>{if(wasConnected&&!closed)registerRoom().catch(fail);},60000);
-    worker=new Worker('host-runtime.js?standalone=1&v=round-loot1');
+    worker=new Worker('host-runtime.js?standalone=1&v=effect-sync2');
     worker.onerror=()=>status('방장 경기 엔진 실행 실패');
     worker.onmessage=e=>{
       const m=e.data;

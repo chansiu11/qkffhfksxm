@@ -612,10 +612,15 @@ if (typeof window !== "undefined") window.GAME_SERVER_URL = 'https://qkffhfksxm-
     }
   }
   const spikeBlastRadius=35;
-  function inSpikeBlast(spike,x,footY,z){
-    return Math.hypot(x-spike.x,footY-spike.y,z-spike.z)<=spikeBlastRadius;
+  // Shared progress for the fictional sphere animation and game overlap.
+  const spikeBlastGrowMs=800;
+  function spikeBlastRadiusAt(elapsedMs){
+    return spikeBlastRadius*Math.max(0,Math.min(1,elapsedMs/spikeBlastGrowMs));
   }
-  const ground={stairHeight,resolve,maps,gates,interactives,stopAtGate,height,hitDistance,siteAt,limit,spikeBlastRadius,inSpikeBlast};
+  function inSpikeBlast(spike,x,footY,z,elapsedMs=spikeBlastGrowMs){
+    return Math.hypot(x-spike.x,footY-spike.y,z-spike.z)<=spikeBlastRadiusAt(elapsedMs);
+  }
+  const ground={stairHeight,resolve,maps,gates,interactives,stopAtGate,height,hitDistance,siteAt,limit,spikeBlastRadius,spikeBlastGrowMs,spikeBlastRadiusAt,inSpikeBlast};
   if(typeof module==='object')module.exports=ground;
   else window.AscentGround=ground;
 })();

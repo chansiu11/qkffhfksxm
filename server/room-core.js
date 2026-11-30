@@ -155,6 +155,7 @@ function resetRound(r) {
   r.phase = 'buy';
   r.until = Date.now() + 16000;
   r.spike = null;
+  r.blast=null;r.blastVictims=[];
   r.drops=[]; r.dropSeq=0; r.defenderSpikeKey=null;
   r.carrier=null;
   const [x,spawnZ]=ground.maps[r.map].labels['Attacker Side Spawn'];
@@ -512,7 +513,7 @@ function receive(c,m) {
     send(c, {type:'inventory',weapon:item,mag:p.mag,reserve:p.reserve});
   }
   // Keep non-combat inter-round position updates synchronized, using the existing bounds checks.
-  else if(m.type==='move' && r.started && p.alive && ['combat','buy','planted','round_end'].includes(r.phase)) {
+  else if(m.type==='move' && r.started && p.alive && ['combat','buy','planted','blast','round_end'].includes(r.phase)) {
     if(planting(r,p)||defusing(r,p)){p.y=p.footY+1.2;return;}
     if(Number.isSafeInteger(m.moveSeq)&&m.moveSeq>0){
       if(m.moveSeq<=(p.moveAck??0))return;
@@ -686,7 +687,7 @@ function snapshot(r) {
   // Quantize positions to centimetres, enough for FPS interpolation and smaller packets.
   const q=n=>Math.round(n*100)/100;
   return {type:'state',mode:r.mode,objects:r.objects,serverAt:now,code:r.code,round:r.round,phase:r.phase,timer:q(Math.max(0,(r.until-now)/1000)),
-    scores:r.scores,host:r.host,winRounds:r.winRounds,spike:r.spike,carrier:r.carrier,drops:r.drops,
+    scores:r.scores,host:r.host,winRounds:r.winRounds,spike:r.spike,blast:r.blast||null,carrier:r.carrier,drops:r.drops,
     players:roomUsers(r).map(p=>({id:p.id,kills:r.mode==='deathmatch'?p.kills:undefined,deaths:r.mode==='deathmatch'?p.deaths:undefined,life:p.life,respawnIn:p.respawnAt&&!p.alive?q(Math.max(0,(p.respawnAt-now)/1000)):undefined,name:p.name,team:p.team,moveAck:p.moveAck,x:q(p.x),y:q(p.y),z:q(p.z),footY:q(p.footY),yaw:q(p.yaw),pitch:q(p.pitch),spikeSelected:!!p.spikeSelected,aiming:!!p.aiming,hp:p.hp,armor:p.armor,alive:p.alive,credits:p.credits,inventory:p.inventory,weapon:p.weapon,mag:p.mag,reserve:p.reserve,reloading:p.reloading,reloadWeapon:p.reloadWeapon,spikeAction:spikeAction(r,p,now)}))};
 }
 function trackDefenderSpikeSight(r){
@@ -746,22 +747,13 @@ function step(r,now){
     if (r.phase==='buy'){r.phase='combat';r.until=now+100000;}
     else if(r.phase==='combat')endRound(r,'defense','TIME EXPIRED');
     else if(r.phase==='planted'){
-      const blast=r.spike;
-      const victims=[];
-      if(blast){
-        for(const p of roomUsers(r)){
-          if(!p.alive||!ground.inSpikeBlast(blast,p.x,p.footY,p.z))continue;
-          p.hp=p.armor=0;
-          p.alive=false;
-          p.reloading=p.heldSpike=false;
-          p.reloadWeapon=null;
-          p.actionFrom=0;
-          dropDefeatedWeapon(r,p);
-          victims.push(p.id);
-        }
-      }
+      r.blast=r.spike?{...r.spike,startedAt:now}:null;
+      r.blastVictims=[];
       r.spike=null;
-      endRound(r,'attack','SPIKE DETONATED',blast,victims);
+      if(r.blast){
+        r.phase='blast';r.until=now+ground.spikeBlastGrowMs;
+        emitRoom(r,{type:'blast_start',blast:r.blast,serverAt:now});
+      }else endRound(r,'attack','SPIKE DETONATED');
     }
     else if(r.phase==='round_end') {
       if(Math.max(r.scores.attack,r.scores.defense)>=r.winRounds) {
@@ -775,6 +767,20 @@ function step(r,now){
       }
       resetRound(r);
     }
+  }
+  if(r.phase==='blast'){
+    const elapsed=Math.max(0,now-r.blast.startedAt);
+        for(const p of roomUsers(r)){
+          if(!p.alive||!ground.inSpikeBlast(r.blast,p.x,p.footY,p.z,elapsed))continue;
+          p.hp=p.armor=0;
+          p.alive=false;
+          p.reloading=p.heldSpike=false;
+          p.reloadWeapon=null;
+          p.actionFrom=0;
+          dropDefeatedWeapon(r,p);
+          r.blastVictims.push(p.id);
+        }
+    if(elapsed>=ground.spikeBlastGrowMs)endRound(r,'attack','SPIKE DETONATED',r.blast,r.blastVictims);
   }
   if(r.phase==='combat' || r.phase==='planted') {
     const attackers=roomUsers(r).filter(p=>p.team==='attack');

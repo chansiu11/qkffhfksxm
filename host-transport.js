@@ -140,7 +140,7 @@ function make(mp){
   }
   function getWorker(){
     if(worker)return;
-    try{worker=new Worker('host-runtime.js?v=round-loot1');}catch(_){return;}
+    try{worker=new Worker('host-runtime.js?v=effect-sync2');}catch(_){return;}
     const activeWorker=worker;
     worker.onmessage=e=>{
       if(worker!==activeWorker)return;

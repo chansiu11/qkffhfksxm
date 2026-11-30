@@ -34,11 +34,11 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&family=Rajdhani:wght@600;700&family=Teko:wght@600;700&display=swap" rel="stylesheet">
   <script src="match-plans.js?v=map-barrier-layout5"></script>
-  <script src="config.js?v=spike-blast"></script>
-  <script src="firebase-peer.js?v=network-queue1"></script>
-  <script src="host-transport.js?v=round-loot1"></script>
+  <script src="config.js?v=effect-sync2"></script>
+  <script src="firebase-peer.js?v=effect-sync2"></script>
+  <script src="host-transport.js?v=effect-sync2"></script>
   <script src="movement-physics.js?v=move25"></script>
-  <script src="multiplayer-client.js?v=network-queue1"></script>
+  <script src="multiplayer-client.js?v=effect-sync2"></script>
   <link rel="stylesheet" href="menu.css" />
   <!-- Three.js r128 -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -2223,7 +2223,7 @@ window.setModeMaps=function(mode,select,wanted){
       const blast=new THREE.Mesh(new THREE.SphereGeometry(1,64,32),
         new THREE.MeshBasicMaterial({color:0x08060c,transparent:true,side:THREE.DoubleSide,depthWrite:false}));
       scene.add(blast);blast.visible=false;
-      let blastAt=-Infinity,plantBegan=null;
+      let blastAt=-Infinity,blastStartId=null,plantBegan=null;
       spikeMesh.visible = false;
       scene.add(spikeMesh);
 
@@ -3642,7 +3642,7 @@ window.setModeMaps=function(mode,select,wanted){
         roundEliminations=personalEliminations=0;
         announcerCasualties.clear();
         offlineSpottedSpike=lastSpottedSpikeNotice=null;
-        blastAt=-Infinity;plantBegan=null;syncLoot([]);offlineCarrier=false;deathView=null;setSpikeHeld(false);
+        blastAt=-Infinity;blastStartId=null;blast.visible=false;plantBegan=null;syncLoot([]);offlineCarrier=false;deathView=null;setSpikeHeld(false);
         resetRoundStartAudio();
         clearTimeout(roundTransitionTimer);roundTransitionTimer=0;roundTransitionDeadline=0;
         delete localShopReceipts.primary;delete localShopReceipts.secondary;
@@ -5464,19 +5464,28 @@ window.setModeMaps=function(mode,select,wanted){
         playSpikeClip('planted', 'countdown', p.x, p.y, p.z, false, Math.max(0, 45 - matchState.timer));
       }
 
+      function syncBlastVisual(p,serverAt){
+        if(!p||!Number.isFinite(p.startedAt)||!Number.isFinite(serverAt))return;
+        const elapsed=Math.max(0,serverAt-p.startedAt),now=performance.now();
+        if(blastStartId!==p.startedAt){
+          blastStartId=p.startedAt;blastAt=now-elapsed;
+          blast.position.set(p.x,p.y,p.z);
+          stopSpikeClip('countdown');spikeMesh.visible=false;
+          if(elapsed<AscentGround.spikeBlastGrowMs+1570)playSpikeClip('boom','result',p.x,p.y,p.z,false);
+        }else blastAt=Math.min(blastAt,now-elapsed);
+        blast.scale.setScalar(AscentGround.spikeBlastRadiusAt(now-blastAt));
+        blast.visible=matchState.inMatch;
+      }
       function spikeRoundResult(reason, blastPosition) {
         stopSpikeClip('countdown');
-        const p = blastPosition||matchState.spikePos;
-        if (/defused|해체/i.test(reason)) playSpikeClip('defused', 'result', p.x, p.y, p.z, false);
+        const p=blastPosition||matchState.spikePos;
+        if (/defused|해체/i.test(reason))playSpikeClip('defused','result',p.x,p.y,p.z,false);
         else if (/detonat|explod|explosion|폭발/i.test(reason)) {
-          spikeMesh.visible=false;
-          blast.position.copy(p);
-          blastAt=performance.now();
-          // Show the existing game effect boundary from its first frame.
-          blast.scale.setScalar(AscentGround.spikeBlastRadius);
-          blast.material.opacity=.97;
-          blast.visible=matchState.inMatch;
-          playSpikeClip('boom', 'result', p.x, p.y, p.z, false);
+          if(Number.isFinite(p.startedAt))syncBlastVisual(p,p.startedAt+AscentGround.spikeBlastGrowMs);
+          else if(!Number.isFinite(blastAt)){
+            const startedAt=performance.now();
+            syncBlastVisual({x:p.x,y:p.y,z:p.z,startedAt},startedAt+AscentGround.spikeBlastGrowMs);
+          }
         }
       }
       function gameSound(kind,x,z,own=false,y=AscentGround.height(activeMap,x,z)+.8,weapon){
@@ -6031,9 +6040,19 @@ window.setModeMaps=function(mode,select,wanted){
               const defWin = roomState.playerSide === 'defense' ? 'ally' : 'enemy';
               endRound(defWin, 'TIME EXPIRED');
             } else if (matchState.phase === 'planted') {
-              const atkWin = roomState.playerSide === 'attack' ? 'ally' : 'enemy';
-              const spike=matchState.spikePos;
-              if(player.alive&&AscentGround.inSpikeBlast(spike,player.pos.x,player.footY,player.pos.z)){
+              const startedAt=performance.now(),p=matchState.spikePos;
+              syncBlastVisual({x:p.x,y:p.y,z:p.z,startedAt},startedAt);
+              matchState.spikePlanted=false;matchState.phase='blast';
+              matchState.timer=AscentGround.spikeBlastGrowMs/1000;
+            }
+          }
+        }
+
+        if(matchState.phase==='blast'){
+          const elapsed=Math.max(0,performance.now()-blastAt);
+          const spike=matchState.spikePos;
+          matchState.timer=Math.max(0,(AscentGround.spikeBlastGrowMs-elapsed)/1000);
+              if(player.alive&&AscentGround.inSpikeBlast(spike,player.pos.x,player.footY,player.pos.z,elapsed)){
                 player.hp=player.armor=0;
                 player.alive=false;
                 resetADS();
@@ -6042,18 +6061,15 @@ window.setModeMaps=function(mode,select,wanted){
               }
               for(const bot of bots){
                 const {x,z}=bot.group.position;
-                if(bot.alive&&AscentGround.inSpikeBlast(spike,x,bot.footY,z)){
+                if(bot.alive&&AscentGround.inSpikeBlast(spike,x,bot.footY,z,elapsed)){
                   bot.hp=bot.armor=0;
                   bot.alive=false;
                   bot.group.visible=false;
                 }
               }
-              matchState.spikePlanted=false;
-              endRound(atkWin, 'SPIKE DETONATED');
-            }
-          }
-        }
 
+          if(elapsed>=AscentGround.spikeBlastGrowMs)endRound(roomState.playerSide==='attack'?'ally':'enemy','SPIKE DETONATED');
+        }
         updateMatchTimer();
 
         const inSite = gameSpikeSiteAt(player.pos.x, player.pos.z, player.footY);
@@ -6478,14 +6494,12 @@ window.setModeMaps=function(mode,select,wanted){
             heldDevice.rotation.y+=(-.42+.39*center-heldDevice.rotation.y)*blend;
             heldDevice.rotation.z+=(-.15+.13*open-heldDevice.rotation.z)*blend;
           }
-          const age=Math.max(0,(now-blastAt)/1000);
-          const hold=1.57, fade=.65;
+          const age=Math.max(0,(performance.now()-blastAt)/1000);
+          const hold=AscentGround.spikeBlastGrowMs/1000+1.57, fade=.65;
           blast.visible=matchState.inMatch && age<hold+fade;
           if(blast.visible){
             const t=Math.max(0,Math.min(1,(age-hold)/fade));
-            // Keep the displayed boundary at the existing game-defined radius.
-            // Fade opacity, not radius: the visible area must not misrepresent it.
-            blast.scale.setScalar(AscentGround.spikeBlastRadius);
+            blast.scale.setScalar(AscentGround.spikeBlastRadiusAt(age*1000));
             blast.material.opacity=.97*(1-t*t*(3-2*t));
           }
           defuseRing.visible=matchState.phase==='planted';
@@ -6501,7 +6515,7 @@ window.setModeMaps=function(mode,select,wanted){
         previousRenderWasMatch=matchState.inMatch;
       }
 
-      window.MP.install({syncLoot,spikeRoundResult,stopSpikeClip,gameSound,afterScopedShot,syncMapObjects,selectMap,resetChat,appendChat,roomState,matchState,player,bots,scene,spikeMesh,barrierGroup,gunGroup,muzzleFlashMesh,viewmodel,gameSpikeSiteAt,sfx,
+      window.MP.install({syncLoot,syncBlastVisual,spikeRoundResult,stopSpikeClip,gameSound,afterScopedShot,syncMapObjects,selectMap,resetChat,appendChat,roomState,matchState,player,bots,scene,spikeMesh,barrierGroup,gunGroup,muzzleFlashMesh,viewmodel,gameSpikeSiteAt,sfx,
         createTacticalBotMesh,setEnemyOutline,spawnBulletTracer,spawnHitBurst,drawLocalShot,currentMuzzlePosition,recordCameraVisual,
         cloneWeaponInstance,WEAPON_CATALOG,getActiveWeapon,startNewRound,
         updateHUD,flashDamage,showHitmarker,showRoundBanner,announceRoundResult,announceMatchResult,announceSpikeElimination,addKillFeed,syncCheatPermissionUI,
