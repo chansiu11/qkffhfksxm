@@ -1025,7 +1025,7 @@
         tex.encoding=T.sRGBEncoding;
       },undefined,()=>{});
       const material=new T.MeshBasicMaterial({map:texture,transparent:true,depthWrite:false,side:T.DoubleSide});
-      const length=droppedLength[id]??.85;
+      const length=(droppedLength[id]??.85)*1.4; // Cosmetic ground item size +40%.
       const geometry=new T.PlaneGeometry(length,length*h/w);
       sprite=new T.Mesh(geometry,material);sprite.rotation.x=-Math.PI/2;
       group.add(sprite);
