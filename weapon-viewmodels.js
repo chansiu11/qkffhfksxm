@@ -685,6 +685,8 @@
     const heldPoses=new Map();
     let modelParts, defaultHands, previewEdits, showSupport;
     api.setPreviewEdits=(edits,support=false)=>{previewEdits=edits;showSupport=support;};
+    let previewAdsPosition=null;
+    api.setPreviewAdsPosition=values=>{previewAdsPosition=Array.isArray(values)&&values.length===3&&values.every(Number.isFinite)?values:null;};
     const activeEdits=()=>previewEdits??heldPoses.get(selected)?.edits;
     api.setHeldPose=(id,edits,hands)=>{
       heldPoses.set(id,{edits,hands});
@@ -1259,6 +1261,13 @@
         model.localToWorld(gripAfter.copy(model.userData.handAnchors?.hold||model.userData.inspectGrip));
         const limit=Math.min(-.035,gripAfter.z*Math.tan(camera.fov*Math.PI/360)*.67);
         pivot.position.y+=Math.max(0,limit-gripAfter.y)*weight;
+      }
+      // Editor-only translation: the complete model/hand group moves together.
+      if(previewAdsPosition&&aim>0&&catalog[selected]?.canScope){
+        const weight=smooth(aim);
+        pivot.position.x+=previewAdsPosition[0]*weight;
+        pivot.position.y+=previewAdsPosition[1]*weight;
+        pivot.position.z+=previewAdsPosition[2]*weight;
       }
       syncHands({reloadT,draw,aim,age,shot,stride});
       if(!knife){

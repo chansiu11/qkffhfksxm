@@ -52,7 +52,7 @@
   <script src="crosshair-profile.js?v=visibility3"></script>
   <script src="crosshair-ui.js?v=nickname1" defer></script>
   <script src="ads-system.js?v=armory20"></script>
-  <script src="weapon-viewmodels.js?v=ground-display-size2"></script>
+  <script src="weapon-viewmodels.js?v=ads-preview-editor1"></script>
 
   <style>
     #hud-spike-timer { color: #d50028; width: 28px; height: 28px; margin: 2px 0; animation: spike-timer-pulse 1s ease-in-out infinite; }
@@ -6461,10 +6461,12 @@ window.setModeMaps=function(mode,select,wanted){
         panel.addEventListener('keydown',event=>event.stopPropagation());
         panel.addEventListener('keyup',event=>event.stopPropagation());
         panel.innerHTML=`
-          <summary>무기 그립 조정</summary>
+          <summary>1인칭 무기 · 조준 포즈 편집</summary>
           <fieldset disabled style="margin:0;padding:0;border:0">
             <label for="grip-weapon">무기</label>
             <select id="grip-weapon"></select>
+            <label for="grip-pose">미리보기 포즈</label>
+            <select id="grip-pose"><option value="normal">기본 포즈</option><option value="ads" disabled>조준 포즈 (XYZ만)</option></select>
             <label for="grip-part">조정할 부위</label>
             <select id="grip-part"></select>
             <div data-controls></div>
@@ -6491,6 +6493,9 @@ window.setModeMaps=function(mode,select,wanted){
         const fields=panel.querySelector('[data-controls]');
         const partSelect=panel.querySelector('#grip-part');
         const weaponSelect=panel.querySelector('#grip-weapon');
+        const poseSelect=panel.querySelector('#grip-pose');
+        const adsEditing=()=>poseSelect.value==='ads';
+        const supportsAds=()=>WEAPON_CATALOG[weapon]?.canScope&&!GameADS.isSniper(WEAPON_CATALOG[weapon]);
         const reloadButton=panel.querySelector('[data-reload]');
         const pasteButton=panel.querySelector('[data-paste]');
         const pastePanel=panel.querySelector('#grip-paste');
@@ -6507,10 +6512,20 @@ window.setModeMaps=function(mode,select,wanted){
           if(group.childElementCount)weaponSelect.append(group);
         }
         const drafts=new Map(editableWeapons.map(({id})=>[id,{
-          index:{...knifeGripDefaults},parts:structuredClone(weaponPartDefaults[id]??{})
+          index:{...knifeGripDefaults},parts:structuredClone(weaponPartDefaults[id]??{}),adsPosition:[0,0,0]
         }]));
         let weapon='knife', {index:settings,parts:edits}=drafts.get(weapon);
         const defaultParts=()=>weaponPartDefaults[weapon]??{};
+        const adsValues=()=>drafts.get(weapon).adsPosition;
+        function syncPoseMode(){
+          poseSelect.options[1].disabled=!supportsAds();
+          if(!supportsAds())poseSelect.value='normal';
+          partSelect.disabled=adsEditing();
+          panel.querySelector('[data-inspect]').disabled=adsEditing();
+          reloadButton.disabled=adsEditing();
+          rebuildControls();
+        }
+        poseSelect.onchange=syncPoseMode;
         const neutral=[0,0,0,0,0,0,1];
         const partFields=[];
         function addParts(label,entries){
@@ -6560,6 +6575,15 @@ window.setModeMaps=function(mode,select,wanted){
         function rebuildControls(){
           fields.replaceChildren();
           partFields.length=0;
+          if(adsEditing()){
+            for(const [i,axis] of ['X','Y','Z'].entries()){
+              const label=document.createElement('label'),title=document.createElement('span'),output=document.createElement('output'),input=document.createElement('input');
+              title.textContent='조준 위치 '+axis;input.type='range';input.min=-.30;input.max=.30;input.step=.001;input.setAttribute('aria-label',title.textContent);
+              const sync=()=>{input.value=adsValues()[i];output.textContent=adsValues()[i].toFixed(3);};
+              sync();partFields.push(sync);input.oninput=()=>{adsValues()[i]=Number(input.value);sync();};label.append(title,output,input);fields.append(label);
+            }
+            return;
+          }
           const selected=partSelect.value;
           const quick=selected==='quick';
           if(/^forearm[LR]$/.test(selected)){
@@ -6612,6 +6636,7 @@ window.setModeMaps=function(mode,select,wanted){
         partSelect.onchange=rebuildControls;
         rebuildParts();
         panel.querySelector('[data-reset-part]').onclick=()=>{
+          if(adsEditing()){adsValues().fill(0);partFields.forEach(sync=>sync());return;}
           const selected=partSelect.value;
           if(selected==='quick'){
             Object.assign(settings,knifeGripDefaults);
@@ -6625,6 +6650,7 @@ window.setModeMaps=function(mode,select,wanted){
           status.textContent='선택한 부위를 초기화했어요.';
         };
         panel.querySelector('[data-reset]').onclick=()=>{
+          if(adsEditing()){adsValues().fill(0);partFields.forEach(sync=>sync());return;}
           Object.assign(settings,knifeGripDefaults);
           for(const key of Object.keys(edits))delete edits[key];
           Object.assign(edits,structuredClone(defaultParts()));
@@ -6636,7 +6662,7 @@ window.setModeMaps=function(mode,select,wanted){
         panel.querySelector('[data-inspect]').onclick=()=>viewmodel.inspect();
         reloadButton.onclick=()=>viewmodel.beginReload();
         panel.querySelector('[data-copy]').onclick=async()=>{
-          const data=JSON.stringify({weapon,...(weapon==='knife'?{index:settings}:{}),parts:edits},null,2);
+          const data=JSON.stringify(adsEditing()?{weapon,adsPosition:adsValues()}:{weapon,...(weapon==='knife'?{index:settings}:{}),parts:edits},null,2);
           try{
             await navigator.clipboard.writeText(data);
             status.textContent='조정 값을 복사했어요.';
@@ -6693,6 +6719,11 @@ window.setModeMaps=function(mode,select,wanted){
             return;
           }
           try{
+            if(adsEditing()){
+              const data=JSON.parse(pasteInput.value),values=data?.adsPosition;
+              if(!Array.isArray(values)||values.length!==3||!values.every(v=>Number.isFinite(v)&&Math.abs(v)<=.30))throw new Error('adsPosition에 -0.30 ~ 0.30 범위의 XYZ 숫자 3개를 입력하세요.');
+              adsValues().splice(0,3,...values);partFields.forEach(sync=>sync());pasteInput.value='';setPasteOpen(false);status.textContent='조준 포즈 XYZ 적용 완료';return;
+            }
             const allowedParts=new Set(Array.from(partSelect.options,option=>option.value));
             allowedParts.delete('quick');
             const {parts,index,skipped}=readPastedPose(pasteInput.value,allowedParts,weapon==='knife');
@@ -6733,6 +6764,7 @@ window.setModeMaps=function(mode,select,wanted){
               rebuildHands();
               rebuildParts();
               reloadButton.hidden=weapon==='knife';
+              syncPoseMode();
               viewmodel.setPreviewEdits(edits);
               viewmodel.setWeapon(weapon);
               status.textContent='방향키로 슬라이더를 한 칸씩 조정할 수 있어요.';
@@ -6753,12 +6785,16 @@ window.setModeMaps=function(mode,select,wanted){
               rebuildHands();
               lastUpdate=now;
             }
-            const support=partSelect.value.endsWith('R');
+            const aiming=adsEditing()&&supportsAds();
+            const support=!aiming&&partSelect.value.endsWith('R');
+            previewPlayer.adsProgress=aiming?1:0;
+            previewPlayer.adsRequested=aiming;
+            viewmodel.setPreviewAdsPosition(aiming?adsValues():null);
             viewmodel.setPreviewEdits(edits,support);
             viewmodel.update(.016,previewPlayer,previewMatch);
             renderer.clear();
             const focusX=support&&weapon==='knife'?.30:.69;
-            viewmodel.renderModel(renderer,zoom===1?undefined:{zoom,x:focusX,y:.82});
+            viewmodel.renderModel(renderer,aiming||zoom===1?undefined:{zoom,x:focusX,y:.82});
             requestAnimationFrame(preview);
           }
           requestAnimationFrame(preview);
