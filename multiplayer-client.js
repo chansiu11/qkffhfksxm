@@ -68,7 +68,7 @@
       this.status('온라인 서버에 연결하지 않았습니다.');
     },
     connect(type, code, winRounds) {
-      if(window.GAME_FIREBASE_CONFIG && new URLSearchParams(location.search).get('network')!=='render'){
+      if(window.GAME_FIREBASE_CONFIG?.databaseURL && new URLSearchParams(location.search).get('network')!=='render'){
         this.disconnect();
         this.disconnecting=false;
         this.active=true;

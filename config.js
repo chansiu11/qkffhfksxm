@@ -1,5 +1,14 @@
 // Paste the Firebase web app configuration here after publishing database.rules.json.
-if (typeof window !== "undefined") window.GAME_FIREBASE_CONFIG = null;
+if (typeof window !== "undefined") window.GAME_FIREBASE_CONFIG = {
+  apiKey: "AIzaSyBbUOqyhW5lHLIl3IR9O9viHXNR50LZVNc",
+  authDomain: "qkffhfksxm-online.firebaseapp.com",
+  projectId: "qkffhfksxm-online",
+  storageBucket: "qkffhfksxm-online.firebasestorage.app",
+  messagingSenderId: "739583287864",
+  appId: "1:739583287864:web:2dc47067d5802c14833ccd",
+  measurementId: "G-188VZJK6F0",
+  databaseURL: ""
+};
 // After the Render service is deployed, use its HTTPS origin (without /ws).
 // This URL corresponds to the suggested Render service name in render.yaml.
 if (typeof window !== "undefined") window.GAME_SERVER_URL = 'https://qkffhfksxm-realtime.onrender.com';
