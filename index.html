@@ -2199,6 +2199,8 @@ window.setModeMaps=function(mode,select,wanted){
 
       let spikeInHand=false,offlineCarrier=false,deathView=null,dropSerial=0;
       const loot=new Map();
+      let autoSpikePickupAfter=0;
+      const AUTO_SPIKE_PICKUP_RADIUS=1.1;
       const heldDevice=new THREE.Group();
       heldDevice.position.set(.22,-.19,-.54); camera.add(heldDevice);
       heldDevice.visible=false;
@@ -2252,17 +2254,20 @@ window.setModeMaps=function(mode,select,wanted){
         if(!player.alive||!['buy','combat','planted'].includes(matchState.phase))return;
         const w=getActiveWeapon(),id=spikeInHand?'spike':w.id;
         if(id==='knife')return;
+        if(id==='spike')autoSpikePickupAfter=performance.now()+700;
         if(window.MP.active){window.MP.send({type:'drop_item',item:id});return;}
         const x=player.pos.x-Math.sin(player.yaw)*1.3,z=player.pos.z-Math.cos(player.yaw)*1.3;
         putLoot({key:'local-'+(++dropSerial),id,x,z,y:AscentGround.height(activeMap,x,z),saved:w,yaw:player.yaw});
         if(spikeInHand){offlineCarrier=false;setSpikeHeld(false);}
         else{player[w.slot]=null;window.switchWeaponSlot(player.secondary?'secondary':player.primary?'primary':'knife');}
       }
-      function pickupLoot(){
+      function pickupLoot(spikeOnly=false){
         if(!player.alive || defusing() || !['buy','combat','planted'].includes(matchState.phase))return false;
-        let item=null,nearest=2.2;
+        if(spikeOnly&&(roomState.playerSide!=='attack'||ownsSpike()||matchState.spikePlanted||planting()))return false;
+        let item=null,nearest=spikeOnly?AUTO_SPIKE_PICKUP_RADIUS:2.2;
         for(const entry of loot.values()){
           const d=entry.item;
+          if(spikeOnly&&d.id!=='spike')continue;
           if(d.id==='spike' && roomState.playerSide!=='attack')continue;
           const distance=Math.hypot(d.x-player.pos.x,d.y-player.footY,d.z-player.pos.z);
           if(distance<=nearest){nearest=distance;item=d;}
@@ -2282,6 +2287,10 @@ window.setModeMaps=function(mode,select,wanted){
           clearLoot(item.key);updateHUD();
         }
         return true;
+      }
+      function autoPickupSpike(now){
+        if(now<autoSpikePickupAfter)return;
+        if(pickupLoot(true))autoSpikePickupAfter=now+250;
       }
       const matchState = {
         inMatch: false,
@@ -6316,6 +6325,7 @@ window.setModeMaps=function(mode,select,wanted){
           updateADSFrame(now);
           if (!player.alive) resetCameraEffects();
           updatePlayerAndSpectatorCamera(dt, heldWeapon);
+          autoPickupSpike(now);
           window.updateCrosshairErrors?.(ShootingSpread.crosshairError(getActiveWeapon(), player, now), now);
           if(matchState.phase!=='post_match'){
             if(activeMap==='range')updateRange(now);
