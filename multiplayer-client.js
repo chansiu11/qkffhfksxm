@@ -67,7 +67,7 @@
       this.removePeers();
       this.status('온라인 서버에 연결하지 않았습니다.');
     },
-    connect(type, code, winRounds) {
+    connect(type, code, winRounds, consent=false) {
       if(window.GAME_FIREBASE_CONFIG?.databaseURL && new URLSearchParams(location.search).get('network')!=='render'){
         this.disconnect();
         this.disconnecting=false;
@@ -75,7 +75,7 @@
         this.legacyHostTransport=this.hostTransport;
         const peer=window.createFirebasePeer(this);
         this.hostTransport=this.firebasePeer=peer;
-        peer.open({type,code,winRounds,name:window.getGameNickname?.()||'',mode:document.getElementById('mode-choice')?.value,map:document.getElementById('map-choice')?.value}).catch(err=>{
+        peer.open({type,code,winRounds,consent,name:window.getGameNickname?.()||'',mode:document.getElementById('mode-choice')?.value,map:document.getElementById('map-choice')?.value}).catch(err=>{
           if(this.firebasePeer!==peer)return;
           this.disconnect();this.status(err.message,true);
         });

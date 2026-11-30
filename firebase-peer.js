@@ -1,7 +1,7 @@
 /* Firebase carries descriptions only. All lobby and match packets use the worker or RTC. */
 window.createFirebasePeer=function(mp){
   const links=new Map(), cleanups=[];
-  let db,api,uid,request,host,invite,worker,closed=false,roomRef,signals,lease,retry,deadline=0;
+  let db,api,uid,request,host,invite,worker,closed=false,roomRef,signals,lease,retry,deadline=0,owned=false,disconnectOp,registration=null;
   const base='https://www.gstatic.com/firebasejs/10.14.1/';
   const random=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
   const status=(message)=>{if(!closed)mp.status(message,true);};
@@ -107,13 +107,51 @@ window.createFirebasePeer=function(mp){
     const sdp=await description(l,await l.pc.createAnswer());
     if(links.get(id)===l)await api.set(api.child(snap.ref,'answer'),{id:offer.id,sdp});
   }
+  function parseRoomCode(type,code){
+    const raw=String(code||'').trim().toLowerCase();
+    if(type==='create'){
+      if(!/^\d{2}$/.test(raw))throw Error('방 번호는 숫자 두 자리입니다.');
+      return {number:raw,secret:random()};
+    }
+    const match=/^(\d{2})-([0-9a-f]{32})$/.exec(raw);
+    if(!match)throw Error('방장이 복사한 전체 방 코드를 붙여넣어 주세요.');
+    return {number:match[1],secret:match[2]};
+  }
+  const fullCode=()=>request&&invite?request.code+'-'+invite:'';
+  const removal=()=>({['rooms/'+request.code]:null,['signals/'+request.code+'/'+invite]:null});
+  async function removeOwnedRoom(){
+    if(!owned)return;
+    try{
+      await api.update(api.ref(db),removal());
+      owned=false;
+      await disconnectOp?.cancel();
+    }catch(error){
+      // Do not cancel the server-side cleanup when a network write fails.
+      if(!closed)fail(error);
+    }
+  }
+  function registerRoom(){
+    if(closed)return Promise.resolve();
+    if(registration)return registration;
+    registration=(async()=>{
+      await api.set(roomRef,{owner:uid,invite,updated:api.serverTimestamp()});
+      owned=true;
+      if(closed){await removeOwnedRoom();return;}
+      // Atomic cleanup: both paths are protected by the existing owner rules.
+      disconnectOp=api.onDisconnect(api.ref(db));
+      await disconnectOp.update(removal());
+      if(closed)await removeOwnedRoom();
+    })().finally(()=>{registration=null;});
+    return registration;
+  }
   async function open(req){
-    request=req;host=req.type==='create';
-    if(!/^\d{2}$/.test(req.code))throw Error('방 코드는 숫자 두 자리입니다.');
+    host=req.type==='create';
+    const parsed=parseRoomCode(req.type,req.code);
+    const {consent,...payload}=req;
+    request={...payload,code:parsed.number};
+    invite=parsed.secret;
     if(!window.RTCPeerConnection||!window.Worker)throw Error('이 브라우저는 P2P 연결을 지원하지 않습니다.');
-    if(!confirm('신뢰하는 사람과만 직접 연결하세요. 방장이 경기를 관리하며 상대방에게 네트워크 주소가 노출될 수 있습니다. 직접 연결에 동의합니까?'))throw Error('직접 연결 동의를 취소했습니다.');
-    invite=host?random():(prompt('방장에게 받은 참가 인증코드를 입력하세요.')||'').trim();
-    if(!/^[0-9a-f]{32}$/.test(invite))throw Error('참가 인증코드를 확인하세요.');
+    if(!consent&&!confirm('신뢰하는 사람과만 직접 연결하세요. 상대방에게 네트워크 주소가 노출될 수 있습니다. 동의합니까?'))throw Error('직접 연결 동의를 취소했습니다.');
     mp.status('Firebase 인증 및 방 연결 중…');
     const [app,auth,database]=await Promise.all(['firebase-app.js','firebase-auth.js','firebase-database.js'].map(file=>import(base+file)));
     if(closed)return;
@@ -123,12 +161,19 @@ window.createFirebasePeer=function(mp){
     const credential=await auth.signInAnonymously(session);
     if(closed)return;
     uid=credential.user.uid;api=database;db=api.getDatabase(instance);
-    roomRef=api.ref(db,'rooms/'+req.code);signals=api.ref(db,'signals/'+req.code+'/'+invite);
+    roomRef=api.ref(db,'rooms/'+request.code);signals=api.ref(db,'signals/'+request.code+'/'+invite);
     if(!host){deadline=Date.now()+120000;await guestOffer();return;}
-    const renew=()=>api.set(roomRef,{owner:uid,invite,updated:api.serverTimestamp()});
-    await renew();
+    await registerRoom();
     if(closed)return;
-    lease=setInterval(()=>renew().catch(fail),60000);
+    // onDisconnect is one-shot. Restore the lease and cleanup registration
+    // whenever Firebase reconnects; keep existing direct peers alive.
+    let wasConnected=true;
+    cleanups.push(api.onValue(api.ref(db,'.info/connected'),snap=>{
+      const connected=snap.val()===true;
+      if(connected&&!wasConnected&&!closed)registerRoom().catch(fail);
+      wasConnected=connected;
+    },fail));
+    lease=setInterval(()=>{if(wasConnected&&!closed)registerRoom().catch(fail);},60000);
     worker=new Worker('host-runtime.js?standalone=1&v=round-loot1');
     worker.onerror=()=>status('방장 경기 엔진 실행 실패');
     worker.onmessage=e=>{
@@ -148,13 +193,13 @@ window.createFirebasePeer=function(mp){
     for(const off of cleanups)off();
     for(const l of links.values())release(l);
     worker?.terminate();
-    if(host&&lease)api.remove(signals).then(()=>api.remove(roomRef)).catch(()=>{});
+    if(host&&owned&&!registration)void removeOwnedRoom();
   }
   return {open,close,reset(){},update(){
     const cb=document.getElementById('host-transport-opt');if(cb){cb.checked=true;cb.disabled=true;}
     const el=document.getElementById('host-transport-status');
-    if(el)el.textContent=host?'방장 P2P · 참가 인증코드 '+invite:'방장과 직접 연결됨';
+    if(el)el.textContent=host?'방장 P2P · 방 코드 복사 버튼으로 공유':'방장과 직접 연결됨';
   },send(data){if(host){post(uid,data);return true;}return transmit(links.get('host'),data);},
   get directReady(){return host?!!worker:links.get('host')?.dc?.readyState==='open';},
-  get active(){return true;},get label(){return host?'P2P 방장':'P2P 직접 연결';}};
+  get joinCode(){return fullCode();},get active(){return true;},get label(){return host?'P2P 방장':'P2P 직접 연결';}};
 };

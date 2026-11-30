@@ -35,10 +35,10 @@
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&family=Rajdhani:wght@600;700&family=Teko:wght@600;700&display=swap" rel="stylesheet">
   <script src="match-plans.js?v=map-barrier-layout5"></script>
   <script src="config.js?v=spike-blast"></script>
-  <script src="firebase-peer.js?v=round-loot1"></script>
+  <script src="firebase-peer.js?v=single-room-code1"></script>
   <script src="host-transport.js?v=round-loot1"></script>
   <script src="movement-physics.js?v=move25"></script>
-  <script src="multiplayer-client.js?v=firebase1"></script>
+  <script src="multiplayer-client.js?v=single-room-code1"></script>
   <link rel="stylesheet" href="menu.css" />
   <!-- Three.js r128 -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -922,25 +922,20 @@
               <div class="menu-code-group"><input id="create-code-input" class="menu-code-input" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="2" value="07" aria-label="생성할 두 자리 방 코드"><button type="button" class="menu-shuffle" onclick="window.randomizeCreateCode()" title="무작위 방 코드">↻ <span>랜덤</span></button></div>
               <div id="normal-win-target" class="menu-setting"><div><strong>승리 라운드</strong><small>승리 조건</small></div><div class="menu-segment"><button type="button" id="win-target-13" onclick="window.setCreateWinTarget(13)" class="menu-segment-active">13 R</button><button type="button" id="win-target-5" onclick="window.setCreateWinTarget(5)">5 R</button></div></div>
               <div class="menu-setting menu-setting-last"><div><strong>연습 치트</strong><small>온라인 방에서는 사용 안 함</small></div><button type="button" id="create-cheat-toggle-btn" onclick="window.setCreateCheatPerm(!window.roomState.allowCheats)" class="menu-cheat-toggle">치트: 켜짐</button></div>
-              <button type="button" class="menu-action-btn menu-action-primary" onclick="window.createCustomRoom(event)"><span>방 생성하고 대기실 입장</span><span>↗</span></button>
+              <button type="button" class="menu-action-btn menu-action-primary" onclick="window.createCustomRoom(event)"><span>동의하고 방 생성하기</span><span>↗</span></button>
                <button type="button" class="menu-action-btn menu-action-secondary" style="margin-top:8px" onclick="window.createLocalGame(event)"><span>서버 없이 게임 생성 (AI)</span><span>→</span></button>
                <p style="font-size:12px;margin-top:8px;color:#a8b9c4">로컬 일반전 · 어센트 / 헤이븐 · 다른 기기 참가 불가</p>
             </section>
             <section class="menu-room-card menu-join-card" aria-label="코드로 입장하기">
               <div class="menu-card-index"><span>02</span><span>방 참가</span></div>
-              <div class="menu-card-title"><span class="menu-card-graphic">↗</span><div><h3>코드로 참가하기</h3><p>친구에게 받은 두 자리 코드 입력</p></div></div>
-              <div class="menu-field-label">참가 코드 입력<span>숫자 2자리</span></div>
-              <div class="menu-digit-wrapper"><div id="join-digit-0" class="menu-join-digit">0</div><div id="join-digit-1" class="menu-join-digit">7</div><div class="menu-digit-suffix">#</div></div>
-              <div class="menu-keypad" aria-label="방 코드 숫자 키패드">
-                <button type="button" onclick="window.pressKeypad('1')">1</button><button type="button" onclick="window.pressKeypad('2')">2</button><button type="button" onclick="window.pressKeypad('3')">3</button>
-                <button type="button" onclick="window.pressKeypad('4')">4</button><button type="button" onclick="window.pressKeypad('5')">5</button><button type="button" onclick="window.pressKeypad('6')">6</button>
-                <button type="button" onclick="window.pressKeypad('7')">7</button><button type="button" onclick="window.pressKeypad('8')">8</button><button type="button" onclick="window.pressKeypad('9')">9</button>
-                <button type="button" class="menu-keypad-clear" onclick="window.pressKeypad('CLR')">지우기</button><button type="button" onclick="window.pressKeypad('0')">0</button><button type="button" class="menu-keypad-back" onclick="window.menuBackspaceCode()">⌫</button>
-              </div>
-              <button type="button" class="menu-action-btn menu-action-secondary" onclick="window.joinCustomRoom(event)"><span>온라인 방 참가하기</span><span>↗</span></button>
+              <div class="menu-card-title"><span class="menu-card-graphic">↗</span><div><h3>코드로 참가하기</h3><p>친구에게 받은 방 코드 하나만 입력</p></div></div>
+              <label class="menu-field-label" for="join-code-input">방 코드 입력<span>복사한 전체 코드</span></label>
+              <input id="join-code-input" class="menu-code-input" type="text" maxlength="35" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="방 코드 붙여넣기" style="width:100%;font-size:16px;letter-spacing:0;text-align:left;padding:12px" aria-label="친구에게 받은 전체 방 코드" onkeydown="if(event.key==='Enter')window.joinCustomRoom(event)">
+              <p style="font-size:12px;margin:12px 0;color:#a8b9c4">신뢰하는 친구와만 코드를 공유하세요. 직접 연결 시 상대방에게 네트워크 주소가 노출될 수 있습니다.</p>
+              <button type="button" class="menu-action-btn menu-action-secondary" onclick="window.joinCustomRoom(event)"><span>동의하고 온라인 방 참가하기</span><span>↗</span></button>
             </section>
           </div>
-          <p class="menu-hub-note"><span class="menu-note-indicator">●</span> 온라인 방은 Render 서버에 연결됩니다. 로컬 AI 게임은 Render 없이 실행됩니다.</p>
+          <p class="menu-hub-note"><span class="menu-note-indicator">●</span> 온라인 방은 기본 P2P 직접 연결입니다. 신뢰하는 친구와만 코드를 공유하세요. 직접 연결 시 상대방에게 네트워크 주소가 노출될 수 있습니다. 로컬 AI 게임은 네트워크 연결이 필요 없습니다.</p>
         </section>
       </main>
       <footer class="menu-footer"><span>© WEB FPS PROJECT</span><span>DESIGNED FOR PC &amp; MOBILE</span><span>ASCENT / HAVEN</span></footer>
@@ -3798,7 +3793,7 @@ window.setModeMaps=function(mode,select,wanted){
 
       };
       window.copyRoomCode = async function () {
-        const code = roomState.code;
+        const code = window.MP.firebasePeer?.joinCode || roomState.code;
         try { await navigator.clipboard.writeText(code); }
         catch (_) {
           const el = document.createElement('textarea'); el.value = code;
@@ -3921,7 +3916,7 @@ window.setModeMaps=function(mode,select,wanted){
       window.createCustomRoom = function (e) {
         if (e) e.stopPropagation();
         const entryCode = (document.getElementById('create-code-input').value || '07').replace(/\D/g,'').padStart(2,'0').slice(0,2);
-        window.MP.connect('create',entryCode,roomState.winRounds);
+        window.MP.connect('create',entryCode,roomState.winRounds,true);
         return;
         sfx.init();
         const inp = document.getElementById('create-code-input');
@@ -3933,16 +3928,14 @@ window.setModeMaps=function(mode,select,wanted){
       };
 
       window.joinCustomRoom = function (e) {
-        if (e) e.stopPropagation();
-        const entryCode = (roomState.joinBuffer || '07').replace(/\D/g,'').padStart(2,'0').slice(0,2);
-        window.MP.connect('join',entryCode,roomState.winRounds);
-        return;
-        sfx.init();
-        let code = (roomState.joinBuffer || '07').replace(/\D/g, '');
-        if (!code) code = '07';
-        roomState.code = code.padStart(2, '0').slice(0, 2);
-        roomState.isHost = true;
-        window.openWaitingLobby();
+        e?.stopPropagation();
+        const entryCode=(document.getElementById('join-code-input')?.value||'').trim();
+        const direct=window.GAME_FIREBASE_CONFIG?.databaseURL && new URLSearchParams(location.search).get('network')!=='render';
+        if(!(direct?/^\d{2}-[0-9a-f]{32}$/i:/^\d{2}$/).test(entryCode)){
+          window.MP.status(direct?'방장이 복사한 전체 방 코드를 붙여넣어 주세요.':'두 자리 방 번호를 입력해 주세요.',true);
+          return;
+        }
+        window.MP.connect('join',entryCode,roomState.winRounds,true);
       };
 
       function launchAscentMatchImmediate() {
