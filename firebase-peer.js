@@ -8,6 +8,13 @@ window.createFirebasePeer=function(mp){
   const random=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
   const status=(message)=>{if(!closed)mp.status(message,true);};
   const fail=err=>status('P2P 연결 오류 · '+(err.code||err.message));
+  const denied=err=>/permission[_ .-]?denied/i.test(String(err?.code||err?.message||err));
+  const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+  const leaseKey=()=>`firebase-room-lease:${uid}:${request.code}`;
+  function savedInvite(){try{const value=sessionStorage.getItem(leaseKey());return /^[0-9a-f]{32}$/.test(value||'')?value:null;}catch{return null;}}
+  function saveInvite(){try{sessionStorage.setItem(leaseKey(),invite);}catch{}}
+  function clearInvite(){try{if(savedInvite()===invite)sessionStorage.removeItem(leaseKey());}catch{}}
+  function bounded(promise,ms,message){let timer;return Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error(message)),ms);})]).finally(()=>clearTimeout(timer));}
   const release=l=>{if(!l)return;connectionEpoch++;diagnostics=null;links.delete(l.id);clearTimeout(l.timeout);clearTimeout(l.disconnectTimer);l.unsubscribe?.();l.pc.close();};
   function post(from,data){worker?.postMessage({type:'packet',from,local:from===uid,data});}
   function transmit(l,data){
@@ -202,7 +209,13 @@ window.createFirebasePeer=function(mp){
       deadline=Date.now()+120000;
       guestOffer().catch(e=>reconnect(e.code||e.message));
     },error=>{if(!closed){mp.disconnect();mp.status('참가 승인 읽기 실패 · '+(error.code||error.message),true);}}));
-    await api.set(api.child(ownAdmission,'request'),{id,name,updated:api.serverTimestamp()});
+    // The host may be refreshing its lease after returning from the background.
+    // Retry the same request ID, never bypass host approval or database rules.
+    const until=Date.now()+30000;
+    while(!closed&&!approved){
+      try{await bounded(api.set(api.child(ownAdmission,'request'),{id,name,updated:api.serverTimestamp()}),12000,'Firebase 응답 시간 초과');break;}
+      catch(error){if(closed||approved)return;if(Date.now()>=until){if(denied(error))throw Error('방이 없거나 방장이 연결을 복구 중입니다. 방장 화면에서 방을 다시 열고 참가하세요.');throw error;}mp.status('방 연결 확인 중 · 잠시 후 다시 시도');await pause(2000);}
+    }
     if(!approved&&!closed){
       mp.status('방장 승인 대기 중 · 친구에게 승인 버튼을 눌러 달라고 하세요.');
       admissionTimer=setTimeout(()=>{if(!approved&&!closed){mp.disconnect();mp.status('방장 승인 시간이 초과되었습니다.',true);}},120000);
@@ -213,6 +226,7 @@ window.createFirebasePeer=function(mp){
     try{
       await api.update(api.ref(db),removal());
       owned=false;
+      clearInvite();
       await disconnectOp?.cancel();
     }catch(error){
       // Do not cancel the server-side cleanup when a network write fails.
@@ -224,11 +238,9 @@ window.createFirebasePeer=function(mp){
     if(registration)return registration;
     registration=(async()=>{
       await api.set(roomRef,{owner:uid,invite,updated:api.serverTimestamp()});
-      owned=true;
-      if(closed){await removeOwnedRoom();return;}
-      // Atomic cleanup: both paths are protected by the existing owner rules.
-      // Temporary transport loss must not erase the room or approved guests.
-      // The existing five-minute server lease handles abandoned rooms; explicit close removes them.
+      owned=true;saveInvite();
+      // Temporary transport loss must not erase approved guests. The room lease
+      // expires after five minutes; explicit close removes the room and approvals.
       if(closed)await removeOwnedRoom();
     })().finally(()=>{registration=null;});
     return registration;
@@ -246,10 +258,14 @@ window.createFirebasePeer=function(mp){
     if(closed)return;
     const instance=app.getApps().length?app.getApp():app.initializeApp(window.GAME_FIREBASE_CONFIG);
     const session=auth.getAuth(instance);
-    await auth.setPersistence(session,auth.inMemoryPersistence);
-    const credential=await auth.signInAnonymously(session);
+    // Preserve the anonymous identity within this browser tab across refreshes.
+    // Do not share it across tabs or persist it after the tab is closed.
+    await auth.setPersistence(session,auth.browserSessionPersistence).catch(()=>auth.setPersistence(session,auth.inMemoryPersistence));
+    await bounded(session.authStateReady(),12000,'Firebase 인증 초기화 시간 초과');
+    const user=session.currentUser?.isAnonymous?session.currentUser:(await bounded(auth.signInAnonymously(session),15000,'Firebase 익명 인증 시간 초과')).user;
     if(closed)return;
-    uid=credential.user.uid;api=database;db=api.getDatabase(instance);
+    uid=user.uid;api=database;db=api.getDatabase(instance);
+    if(host)invite=savedInvite()||invite;
     roomRef=api.ref(db,'rooms/'+request.code);
     admissions=api.ref(db,'admissions/'+request.code);
     if(!host){
@@ -262,7 +278,8 @@ window.createFirebasePeer=function(mp){
       await requestAdmission();return;
     }
     signals=api.ref(db,'signals/'+request.code+'/'+invite);
-    await registerRoom();
+    try{await bounded(registerRoom(),15000,'Firebase 방 생성 응답 시간 초과');}
+    catch(error){if(denied(error))throw Error('이미 사용 중이거나 이전 연결이 남은 방 번호입니다. 다른 두 자리 방 번호로 시도하세요.');throw error;}
     if(closed)return;
     // Refresh the room lease on reconnect and when returning from the background.
     let wasConnected=true;
