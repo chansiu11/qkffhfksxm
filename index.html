@@ -35,7 +35,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&family=Rajdhani:wght@600;700&family=Teko:wght@600;700&display=swap" rel="stylesheet">
   <script src="match-plans.js?v=map-barrier-layout5"></script>
   <script src="config.js?v=effect-sync2"></script>
-  <script src="firebase-peer.js?v=effect-sync2"></script>
+  <script src="firebase-peer.js?v=lease-recovery-20261201"></script>
   <script src="host-transport.js?v=effect-sync2"></script>
   <script src="movement-physics.js?v=move25"></script>
   <script src="multiplayer-client.js?v=effect-sync2"></script>
@@ -389,6 +389,10 @@
     }
     .modal-scroll * {
       touch-action: manipulation !important;
+    }
+    .modal-scroll input[type="range"], #look-sensitivity {
+      touch-action: none !important;
+      pointer-events: auto;
     }
 
     ::-webkit-scrollbar { width: 6px; height: 6px; }
@@ -1222,10 +1226,40 @@
     const mouseScopeMultiplier=bindMouseSetting('mouse-scope-multiplier','ascent-mouse-scope-multiplier',.5);
     const mouseAdsMultiplier=bindMouseSetting('mouse-ads-multiplier','ascent-mouse-ads-multiplier',.5);
     showSensitivity();
-    sensitivityControl.addEventListener('input', () => {
+    function saveTouchSensitivity() {
       showSensitivity();
       try { localStorage.setItem(sensitivityKey, sensitivityControl.value); } catch (_) {}
+    }
+    sensitivityControl.addEventListener('input', saveTouchSensitivity);
+    sensitivityControl.addEventListener('change', saveTouchSensitivity);
+    // Keep horizontal slider drags independent from the scrollable settings panel.
+    let sensitivityPointer = null;
+    function updateSensitivityPointer(event) {
+      const rect = sensitivityControl.getBoundingClientRect();
+      if (!rect.width) return;
+      const min = Number(sensitivityControl.min), max = Number(sensitivityControl.max);
+      const fraction = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+      sensitivityControl.value = (min + fraction * (max - min)).toFixed(2);
+      saveTouchSensitivity();
+    }
+    sensitivityControl.addEventListener('pointerdown', event => {
+      if (event.pointerType !== 'touch' && event.pointerType !== 'pen') return;
+      event.preventDefault();
+      sensitivityPointer = event.pointerId;
+      sensitivityControl.setPointerCapture(event.pointerId);
+      updateSensitivityPointer(event);
     });
+    sensitivityControl.addEventListener('pointermove', event => {
+      if (event.pointerId !== sensitivityPointer) return;
+      event.preventDefault(); updateSensitivityPointer(event);
+    });
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+      sensitivityControl.addEventListener(type, event => {
+        if (event.pointerId !== sensitivityPointer) return;
+        if (type === 'pointerup') updateSensitivityPointer(event);
+        sensitivityPointer = null;
+      });
+    }
   </script>
   <script>
     (function () {
