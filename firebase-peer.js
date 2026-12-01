@@ -200,7 +200,7 @@ window.createFirebasePeer=function(mp){
       approved=true;clearTimeout(admissionTimer);invite=g.invite;
       signals=api.ref(db,'signals/'+request.code+'/'+invite);
       deadline=Date.now()+120000;
-      guestOffer().catch(e=>{if(!closed){mp.disconnect();mp.status(e.message,true);}});
+      guestOffer().catch(e=>reconnect(e.code||e.message));
     },error=>{if(!closed){mp.disconnect();mp.status('참가 승인 읽기 실패 · '+(error.code||error.message),true);}}));
     await api.set(api.child(ownAdmission,'request'),{id,name,updated:api.serverTimestamp()});
     if(!approved&&!closed){
@@ -227,8 +227,8 @@ window.createFirebasePeer=function(mp){
       owned=true;
       if(closed){await removeOwnedRoom();return;}
       // Atomic cleanup: both paths are protected by the existing owner rules.
-      disconnectOp=api.onDisconnect(api.ref(db));
-      await disconnectOp.update(removal());
+      // Temporary transport loss must not erase the room or approved guests.
+      // The existing five-minute server lease handles abandoned rooms; explicit close removes them.
       if(closed)await removeOwnedRoom();
     })().finally(()=>{registration=null;});
     return registration;
@@ -252,19 +252,32 @@ window.createFirebasePeer=function(mp){
     uid=credential.user.uid;api=database;db=api.getDatabase(instance);
     roomRef=api.ref(db,'rooms/'+request.code);
     admissions=api.ref(db,'admissions/'+request.code);
-    if(!host){await requestAdmission();return;}
+    if(!host){
+      const wake=()=>{if(!closed&&approved&&links.get('host')?.dc?.readyState!=='open'&&!links.has('host'))reconnect('네트워크 복구');};
+      window.addEventListener('online',wake);
+      window.addEventListener('pageshow',wake);
+      const visible=()=>{if(!document.hidden)wake();};
+      document.addEventListener('visibilitychange',visible);
+      cleanups.push(()=>{window.removeEventListener('online',wake);window.removeEventListener('pageshow',wake);document.removeEventListener('visibilitychange',visible);});
+      await requestAdmission();return;
+    }
     signals=api.ref(db,'signals/'+request.code+'/'+invite);
     await registerRoom();
     if(closed)return;
-    // onDisconnect is one-shot. Restore the lease and cleanup registration
-    // whenever Firebase reconnects; keep existing direct peers alive.
+    // Refresh the room lease on reconnect and when returning from the background.
     let wasConnected=true;
     cleanups.push(api.onValue(api.ref(db,'.info/connected'),snap=>{
       const connected=snap.val()===true;
       if(connected&&!wasConnected&&!closed)registerRoom().catch(fail);
       wasConnected=connected;
     },fail));
-    lease=setInterval(()=>{if(wasConnected&&!closed)registerRoom().catch(fail);},60000);
+    const refresh=()=>{if(!closed&&wasConnected)registerRoom().catch(fail);};
+    const visible=()=>{if(!document.hidden)refresh();};
+    window.addEventListener('online',refresh);
+    window.addEventListener('pageshow',refresh);
+    document.addEventListener('visibilitychange',visible);
+    cleanups.push(()=>{window.removeEventListener('online',refresh);window.removeEventListener('pageshow',refresh);document.removeEventListener('visibilitychange',visible);});
+    lease=setInterval(refresh,30000);
     worker=new Worker('host-runtime.js?standalone=1&v=effect-sync2');
     worker.onerror=()=>status('방장 경기 엔진 실행 실패');
     worker.onmessage=e=>{
