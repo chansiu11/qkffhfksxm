@@ -4479,8 +4479,7 @@ window.setModeMaps=function(mode,select,wanted){
         setTimeout(() => { hm.style.opacity = '0'; }, 120);
       }
 
-      // The hit is instant. Draw a continuous trail from the muzzle as the streak advances.
-      const TRACER_SPEED = 650;
+      // The game resolves the hit immediately; display the entire cosmetic trail at once.
       const TRACER_FADE = .075;
       const TRACER_COLOR = 0xffe331;
       const TRACER_WIDTH_PIXEL_OFFSETS = [-.95, 0, .95];
@@ -4505,26 +4504,19 @@ window.setModeMaps=function(mode,select,wanted){
         line.frustumCulled = false;
         line.visible = false;
         scene.add(line);
-        const duration = distance / TRACER_SPEED;
-        activeTracers.push({line, position, start, end, right, startWidth, endWidth, distance, duration, age:-delay, started:false});
-        return duration;
+        const tracer = {line, position, start, end, right, startWidth, endWidth, age:0, started:false};
+        updateTracer(tracer, 0);
+        activeTracers.push(tracer);
+        return 0;
       }
 
       function updateTracer(tracer, dt) {
-        const {line, position, start, end, right, startWidth, endWidth, distance, duration} = tracer;
-        const previousAge = tracer.age;
+        const {line, position, start, end, right, startWidth, endWidth} = tracer;
         tracer.age += dt;
-        if (tracer.age < 0) return true;
-        const firstFrame = !tracer.started;
+        const fade = tracer.age / TRACER_FADE;
+        if (tracer.started && fade >= 1) return false;
         tracer.started = true;
-        // Render the complete trail at least once before fading it.
-        if (firstFrame || previousAge < duration) tracer.age = Math.min(tracer.age, duration);
-        const fade = Math.max(0, tracer.age - duration) / TRACER_FADE;
-        if (!firstFrame && fade >= 1) return false;
-        // Start visibly at the muzzle even when the first update arrives late.
-        const firstAge = firstFrame ? Math.min(tracer.age, .008) : tracer.age;
-        const headDistance = Math.min(distance, Math.max(1.4, firstAge * TRACER_SPEED));
-        const head = headDistance / distance;
+        const head = 1;
         const writePoint = (index, t, offset) => {
           const width = (startWidth + (endWidth - startWidth) * t) * offset;
           position.setXYZ(index,
@@ -6435,6 +6427,16 @@ window.setModeMaps=function(mode,select,wanted){
         return {pitch,yaw:viewYaw};
       }
 
+      let nextAutoReloadAt = 0;
+      function autoReloadEmpty(now, held) {
+        if (!held || held.slot === 'knife' || held.mag > 0 || held.reserve <= 0 || player.reloading || now < nextAutoReloadAt) return;
+        if (!['buy','combat','planted'].includes(matchState.phase) || spikeInHand || planting() || defusing()) return;
+        if (!window.MP.active && ((activeMap === 'range' && setting('ammo').checked) || (roomState.allowCheats && cheats.infiniteAmmo))) return;
+        if (window.MP.active && (!window.MP.started || window.MP.reconnecting)) return;
+        nextAutoReloadAt = now + 500;
+        window.triggerReload();
+      }
+
       function animate(now) {
         requestAnimationFrame(animate);
         fitGameFrame(matchState.inMatch);
@@ -6446,6 +6448,7 @@ window.setModeMaps=function(mode,select,wanted){
         }else updateRenderQuality(now,frameMs);
 
         const heldWeapon = matchState.inMatch && player.alive ? getActiveWeapon() : null;
+        autoReloadEmpty(now, heldWeapon);
         const audibleReload = player.reloading && (!window.MP.active || player.reloadServerConfirmed);
         MatchSamples.updateHandling(sfx.ctx, sfx.effectsBus, heldWeapon?.id, audibleReload,
           audibleReload ? (heldWeapon?.reloadTime || 1.1) : heldWeapon?.equipTime);
