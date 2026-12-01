@@ -212,11 +212,18 @@
     let shown='',photo=null,flashNode=null,fireAt=-100000,reloadAt=-100000,
       switchAt=-100000,reloading=false,fireMode='light',lastVisible=false,
       lastTransform='',lastViewport='',muzzleScreen=null;
-    let equipMs=750,combo=0,inspectAt=-Infinity,visualKickStart=0;
+    let equipMs=750,combo=0,inspectAt=-Infinity,visualKickStart=0,visualReturnMs=0;
     // Rendering-only envelope, shared by the sprite and model overlays.
     function getVisualKick(now=performance.now()){
       const age=Math.max(0,now-fireAt);
       const smooth=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);};
+      // A purely cosmetic, longer pose cycle for the two selected game models.
+      if(visualReturnMs>0){
+        const rise=Math.min(95,visualReturnMs*.22);
+        if(age>=visualReturnMs)return 0;
+        if(age<rise)return visualKickStart+(1.8-visualKickStart)*smooth(age/rise);
+        return 1.8*(1-smooth((age-rise)/(visualReturnMs-rise)));
+      }
       if(age<12)return visualKickStart+(1-visualKickStart)*smooth(age/12);
       if(age<69)return 1.08*(1-smooth((age-12)/57))-.08;
       return -.08*(1-smooth((age-69)/36));
@@ -228,7 +235,7 @@
     function setWeapon(id,equipTime){
       id=Object.hasOwn(styles,id)?id:'classic';
       if(id===shown)return;
-      equipMs=Math.max(1,(equipTime??catalog[id]?.equipTime??(id==='knife'?.6:1))*1000);fireAt=-100000;visualKickStart=0;combo=0;
+      equipMs=Math.max(1,(equipTime??catalog[id]?.equipTime??(id==='knife'?.6:1))*1000);fireAt=-100000;visualKickStart=0;visualReturnMs=0;combo=0;
       inspectAt=-Infinity;shown=id;switchAt=performance.now();reloading=false;
       const [w,h]=sourceSize[id];
       layer.innerHTML=`<img class="fps-paper-weapon" src="assets/weapons/${referenceImages[id]}.webp" width="${w}" height="${h}" alt="" draggable="false" aria-hidden="true">`+
@@ -238,11 +245,12 @@
       muzzleScreen=null;lastTransform='';lastViewport='';
       layer.classList.toggle('weapon-knife',shown==='knife');
     }
-    function fire(mode='light'){
+    function fire(mode='light',visualDuration=0){
       const now=performance.now();
       inspectAt=-Infinity;
       combo=mode==='heavy'||now-fireAt>850?0:(combo+1)%3;
       visualKickStart=getVisualKick(now);
+      visualReturnMs=['marshal','operator'].includes(shown)?Math.max(0,Number(visualDuration)||0):0;
       fireMode=mode==='heavy'?'heavy':'light';fireAt=now;
     }
     function beginReload(){if(shown!=='knife'){reloadAt=performance.now();reloading=true;}}
@@ -1100,7 +1108,7 @@
       inspected=-Infinity;
     }
     api.inspect=()=>{inspect();if(model&&!api.isReloading && performance.now()-equipped>=duration)inspected=performance.now();};
-    api.fire=(mode)=>{startModelDraw=false;interruptInspect();fired=performance.now();fire(mode);};
+    api.fire=(mode,visualDuration)=>{startModelDraw=false;interruptInspect();fired=performance.now();fire(mode,visualDuration);};
     api.beginReload=()=>{startModelDraw=false;interruptInspect();reloadStarted=performance.now();reload();};
     // Seconds, tip x/y and a second point along the blade or barrel, sampled
     // in the 186 x 104 gameplay rectangle of the 200 px reference frames.
