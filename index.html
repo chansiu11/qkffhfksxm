@@ -4482,7 +4482,7 @@ window.setModeMaps=function(mode,select,wanted){
       // The game resolves the hit immediately; display the entire cosmetic trail at once.
       const TRACER_FADE = .075;
       const TRACER_COLOR = 0xffe331;
-      const TRACER_WIDTH_PIXEL_OFFSETS = [-.95, 0, .95];
+      const TRACER_WIDTH_PIXEL_OFFSETS = [-1.08, 0, 1.08];
       function spawnBulletTracer(startPos, endPos, _originalColor, delay = 0) {
         const start = startPos.clone(), end = endPos.clone();
         const distance = start.distanceTo(end);
