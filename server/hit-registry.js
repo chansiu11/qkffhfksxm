@@ -17,7 +17,8 @@ const zones = [
     {zone:'leg', min:[side*.178-.070,0,-.135], max:[side*.178+.070,.125,.151]}
   ])
 ].map(({zone,min,max})=>({
-  zone,min:min.map(value=>value*modelScale),max:max.map(value=>value*modelScale)
+  // Small, uniform tolerance for the game's virtual collision volumes.
+  zone,min:min.map(value=>value*modelScale-.006),max:max.map(value=>value*modelScale+.006)
 }));
 const crouchScale=.75;
 function isCrouched(p) { return Number.isFinite(p.y) && p.y-p.footY<1.39; }
