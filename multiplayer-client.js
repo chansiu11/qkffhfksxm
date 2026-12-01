@@ -741,7 +741,7 @@
         a.recordCameraVisual?.(w,spreadResult,nowMs);
       }
       if(w.slot!=='knife')w.mag -= alt && w.id === 'classic' ? Math.min(3,w.mag) : 1;
-      a.viewmodel.fire(knifeMode);
+      a.viewmodel.fire(knifeMode, 1000 * p.lastInterval);
       window.markCrosshairFiring?.();
       if(w.slot==='knife') {
         a.sfx.playKnifeSlash(knifeMode);
