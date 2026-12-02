@@ -25,6 +25,7 @@ export function withAscentGeometry(legacy, mesh) {
     gates: { ...legacy.gates, ascent: [] },
     interactives: { ...legacy.interactives, ascent: {} },
     height,
+    geometryVersion: id => id === 'ascent' ? 'ascent-model-v1' : undefined,
     stopAtGate(id,...args) {
       if (id !== 'ascent') return legacy.stopAtGate(id,...args);
     },

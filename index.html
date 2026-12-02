@@ -35,10 +35,10 @@
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&family=Rajdhani:wght@600;700&family=Teko:wght@600;700&display=swap" rel="stylesheet">
   <script src="match-plans.js?v=map-barrier-layout5"></script>
   <script src="config.js?v=effect-sync2"></script>
-  <script src="firebase-peer.js?v=room-recovery-20261201b"></script>
-  <script src="host-transport.js?v=effect-sync2"></script>
+  <script src="firebase-peer.js?v=ascent-model-test1"></script>
+  <script src="host-transport.js?v=ascent-model-test1"></script>
   <script src="movement-physics.js?v=move25"></script>
-  <script src="multiplayer-client.js?v=pose-recovery-20261201"></script>
+  <script src="multiplayer-client.js?v=ascent-model-test1"></script>
   <link rel="stylesheet" href="menu.css" />
   <!-- Three.js r128 -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -1653,7 +1653,7 @@
       let gameGround = window.AscentGround;
       let testMeshPromise, testMeshWorld;
       const meshTestEnabled = new URLSearchParams(location.search).get('ascent-mesh-test') === '1';
-      async function enableLocalAscentMesh() {
+      async function prepareOnlineAscentMesh() {
         if (!testMeshPromise) testMeshPromise = (async () => {
           const [{ createAscentMeshWorld }, { withAscentGeometry, ASCENT_MODEL_OFFSET }, { ascentGeometryQueries }, file] =
             await Promise.all([import('./ascent-mesh-world.mjs'), import('./ascent-room-ground.mjs'),
@@ -1664,9 +1664,14 @@
           return { world, ground: withAscentGeometry(window.AscentGround, ascentGeometryQueries(THREE, world)) };
         })().catch(error => { testMeshPromise = null; throw error; });
         const loaded = await testMeshPromise;
-        gameGround = loaded.ground;
-        testMeshWorld = loaded.world;
-        selectMap('ascent', true);
+        return () => {
+          gameGround = loaded.ground;
+          testMeshWorld = loaded.world;
+          selectMap('ascent', true);
+        };
+      }
+      async function enableLocalAscentMesh() {
+        (await prepareOnlineAscentMesh())();
       }
       function disableLocalAscentMesh() {
         if (!testMeshWorld) return;
@@ -6620,7 +6625,7 @@ window.setModeMaps=function(mode,select,wanted){
         previousRenderWasMatch=matchState.inMatch;
       }
 
-      window.MP.install({syncLoot,syncBlastVisual,spikeRoundResult,stopSpikeClip,gameSound,afterScopedShot,syncMapObjects,selectMap,resetChat,appendChat,roomState,matchState,player,bots,scene,spikeMesh,barrierGroup,gunGroup,muzzleFlashMesh,viewmodel,gameSpikeSiteAt,sfx,
+      window.MP.install({prepareOnlineAscentMesh,disableAscentMesh:disableLocalAscentMesh,syncLoot,syncBlastVisual,spikeRoundResult,stopSpikeClip,gameSound,afterScopedShot,syncMapObjects,selectMap,resetChat,appendChat,roomState,matchState,player,bots,scene,spikeMesh,barrierGroup,gunGroup,muzzleFlashMesh,viewmodel,gameSpikeSiteAt,sfx,
         createTacticalBotMesh,setEnemyOutline,spawnBulletTracer,spawnHitBurst,drawLocalShot,currentMuzzlePosition,recordCameraVisual,
         cloneWeaponInstance,WEAPON_CATALOG,getActiveWeapon,startNewRound,
         updateHUD,flashDamage,showHitmarker,showRoundBanner,announceRoundResult,announceMatchResult,announceSpikeElimination,addKillFeed,syncCheatPermissionUI,

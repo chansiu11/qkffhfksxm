@@ -59,6 +59,7 @@
         ws.onclose = null; try { ws.close(); } catch (_) {}
       }
       this.active = false; this.started = false; this.myId = null;
+      this.pendingGeometry = null; this.failedGeometryRoom = null; this.meshGeometryReady = false;
       this.state = null; this.lastRound = 0; this.lastLife = null; this.lastSpike = null; this.spikePlanter=null;
       this.lastMoveKey = null;
       this.moveSequence=0;
@@ -168,6 +169,7 @@
           break;
         case 'host_peer_left': this.hostTransport?.left(data.id);break;
         case 'host_fallback':
+          this.pendingGeometry=null;
           this.hostTransport?.fallback();this.started=false;this.lastRound=0;this.removePeers();
           this.status('Render 서버로 전환 · 경기 재시작',true);break;
         case 'hello': if (!this.reconnecting) this.myId = data.id; break;
@@ -204,7 +206,7 @@
           clearTimeout(this.reconnectTimer);
           this.myId = data.id;
           const returnToMatch = !!data.started;
-          if (returnToMatch && (!this.started || !a.matchState.inMatch)) {
+          if (returnToMatch && !data.room.mapGeometry && (!this.started || !a.matchState.inMatch)) {
             this.started = true;
             a.launchAscentMatchImmediate();
             this.removePeers();
@@ -251,6 +253,7 @@
           this.renderLobby(data.room);
           break;
         case 'started':
+          if (data.mapGeometry || this.room?.mapGeometry) break;
           if (!this.started) {
             this.started = true;
             a.launchAscentMatchImmediate();
@@ -508,7 +511,51 @@
       this.status(`온라인 ROOM #${room.code} · ${room.players.length}/${room.mode==='duel'?4:10}명`);
       a.updateHUD();
     },
+    stageGeometryState(state) {
+      if (state.mapGeometry !== 'ascent-model-v1') {
+        this.status('지원하지 않는 3D 맵 버전입니다. 새로고침한 뒤 다시 연결하세요.', true);
+        return;
+      }
+      if (this.failedGeometryRoom === state.code) return;
+      if (this.pendingGeometry?.code === state.code) {
+        if (state.serverAt >= this.pendingGeometry.state.serverAt) this.pendingGeometry.state = state;
+        return;
+      }
+      const pending = { code: state.code, state };
+      this.pendingGeometry = pending;
+      this.status('Ascent 3D 맵을 준비하는 중…');
+      this.api.prepareOnlineAscentMesh().then(apply => {
+        if (this.pendingGeometry !== pending || this.roomCode !== pending.code || !this.active) return;
+        apply();
+        this.meshGeometryReady = true;
+        this.pendingGeometry = null;
+        if (!this.started || !this.api.matchState.inMatch) {
+          this.started = true;
+          this.api.launchAscentMatchImmediate();
+          this.removePeers();
+          this.api.bots.splice(0).forEach(bot => this.api.scene.remove(bot.group));
+          this.lastRound = 0;
+        }
+        this.status('Ascent 3D 경기 진행 중');
+        this.applyState(pending.state);
+      }).catch(error => {
+        if (this.pendingGeometry !== pending) return;
+        this.pendingGeometry = null;
+        this.failedGeometryRoom = state.code;
+        this.status('Ascent 3D 맵을 열지 못했습니다. 다시 연결하세요.', true);
+        console.error(error);
+      });
+    },
     applyState(state) {
+      if (state.mapGeometry && !this.meshGeometryReady) {
+        this.stageGeometryState(state);
+        return;
+      }
+      if (state.mapGeometry && state.mapGeometry !== 'ascent-model-v1') return;
+      if (!state.mapGeometry && this.meshGeometryReady) {
+        this.meshGeometryReady = false;
+        this.api.disableAscentMesh();
+      }
       const previousState=this.state;
       if(this.hostTransport?.active&&this.lastRound&&previousState&&state.serverAt<=previousState.serverAt)return;
       if(this.lastRound===state.round&&previousState?.round===state.round&&state.serverAt<previousState.serverAt)return;
