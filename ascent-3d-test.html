@@ -13,11 +13,13 @@ body.playing section{display:none}#hud{position:fixed;bottom:16px;left:16px;back
 <section><h1>Ascent 충돌 테스트</h1>
 <button id="play" disabled>걷기 시작</button>
 <p id="status" role="status">Ascent 3D 맵을 불러오는 중…</p>
-<p>WASD 이동 · Space 점프 · 마우스 시점 · R 시작점 · Esc 마우스 해제</p>
+<a style="color:#99dcff" href="?edit=1">방벽·설치 구역 편집기</a><p>WASD 이동 · Space 점프 · 마우스 시점 · R 시작점 · Esc 마우스 해제</p>
 </section><div id="aim">+</div><output id="hud" hidden></output>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script><script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
 <script type="module">
 import { createAscentMeshWorld } from './ascent-mesh-world.mjs';
+import { ASCENT_MODEL_OFFSET, getAscentLayout } from './ascent-room-ground.mjs';
+const editing = new URLSearchParams(location.search).has('edit');
 const T = THREE;
 const v = (x, y, z) => new T.Vector3(x, y, z);
 const status = document.querySelector('#status');
@@ -50,7 +52,7 @@ let world, grounded = false;
 const resolve = position => world.resolve(position);
 const surfaceBelow = (x, z, top, bottom) => world.surfaceBelow(x, z, top, bottom);
 function chooseSpawn() {
-  for (const [x, z] of [[0, -8], [-8, -12], [36, -14], [50, -49], [28, -92]]) {
+  for (const [x, z] of (editing ? [[-14,69],[4,-32]] : [[0,-8],[-8,-12],[36,-14],[50,-49],[28,-92]])) {
     const y = surfaceBelow(x, z, 6, -5);
     if (!Number.isFinite(y)) continue;
     const candidate = v(x, y + .012, z);
@@ -72,7 +74,7 @@ async function openMap(file) {
       .pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
   }
   const gltf = await new Promise((ok, fail) => new T.GLTFLoader().parse(buffer, '', ok, fail));
-  world = createAscentMeshWorld(T, gltf.scene, { radius, height });
+  world = createAscentMeshWorld(T, gltf.scene, { radius, height, offset: editing ? ASCENT_MODEL_OFFSET : [0,0,0] });
   spawn.copy(chooseSpawn());
   scene.add(world.visuals);
   reset();
@@ -84,6 +86,7 @@ async function openMap(file) {
     const count = await openMap(await window.AscentModelDownload());
     status.textContent = 'Ascent · 충돌 메시 ' + count.toLocaleString() + '개';
     play.disabled = false;
+    if (editing) installEditor();
   } catch (error) {
     status.textContent = '불러오기 실패 · ' + error.message;
     console.error(error);
@@ -167,6 +170,95 @@ function move(dt) {
   camera.position.copy(feet).addScaledVector(vertical, eye);
   hud.textContent = (grounded ? '바닥 접촉' : '공중') + ' · ' + feet.toArray().map(x => x.toFixed(2)).join(', ');
 }
+
+function installEditor() {
+  const panel = document.createElement('aside');
+  panel.style.cssText='position:fixed;right:12px;top:12px;background:#101a22ed;border:1px solid #70858f;border-radius:10px;padding:12px;max-width:min(390px,calc(100vw - 24px));max-height:85vh;overflow:auto';
+  panel.innerHTML='<strong>Ascent 위치 편집</strong><p>WASD 비행 · Space 상승 · Shift 하강<br>Esc 패널 조작 · E 조준 위치로 배치</p><select aria-label="편집 대상"></select> <button type="button" data-next>다음 꼭짓점</button><p><button type="button" data-edit>선택 좌표 적용</button> <button type="button" data-save>JSON 저장</button> <button type="button" data-load>JSON 적용</button></p><textarea aria-label="편집 좌표 JSON" rows="5" style="width:100%"></textarea><p role="status"></p>';
+  document.body.append(panel);
+  play.textContent='1인칭 비행 시작';
+  const select=panel.querySelector('select'), area=panel.querySelector('textarea'), note=panel.querySelector('[role=status]');
+  const defaults=getAscentLayout();
+  let data=defaults, point=0;
+  const group=new T.Group();
+  scene.add(group);
+  function decode(layout) {
+    if(!layout || !Array.isArray(layout.gates) || layout.gates.length!==defaults.gates.length || !layout.plant) throw Error('방벽 8개와 A·B 구역이 필요합니다.');
+    const number=n=>Number.isFinite(n)&&Math.abs(n)<300;
+    if(!layout.gates.every(row=>Array.isArray(row)&&[6,7].includes(row.length)&&['x','z'].includes(row[0])&&[row[1],row[2],row[3],row[5],row[6]??row[1]].every(number)&&['attack','defense'].includes(row[4])&&Math.hypot(row[3]-row[2],(row[6]??row[1])-row[1])>.05)) throw Error('방벽 좌표 형식이 올바르지 않습니다.');
+    for(const name of ['A','B']) if(!Array.isArray(layout.plant[name])||layout.plant[name].length<3||layout.plant[name].length>64||!layout.plant[name].every(p=>Array.isArray(p)&&p.length===2&&p.every(number))) throw Error('설치 구역 꼭짓점을 확인하세요.');
+    return {gates:layout.gates,plant:{A:layout.plant.A,B:layout.plant.B}};
+  }
+  const initial=()=>decode(getAscentLayout());
+  try {data=decode(JSON.parse(localStorage.getItem('ascent-location-editor-v1')));} catch {data=initial();}
+  data.gates.forEach((_,i)=>select.add(new Option('방벽 '+(i+1),'g'+i)));
+  select.add(new Option('A 설치 구역','A'));select.add(new Option('B 설치 구역','B'));
+  const isGate=()=>select.value.startsWith('g');
+  const gateIndex=()=>Number(select.value.slice(1));
+  const points=()=>{
+    if(!isGate())return data.plant[select.value];
+    const [axis,line,a,b,, ,end=line]=data.gates[gateIndex()];
+    return axis==='x'?[[line,a],[end,b]]:[[a,line],[b,end]];
+  };
+  function draw(){
+    for(const obj of [...group.children]){group.remove(obj);obj.geometry.dispose();obj.material.dispose();}
+    data.gates.forEach(([axis,line,a,b,team,y,end=line],k)=>{
+      const [x,z,ex,ez]=axis==='x'?[line,a,end,b]:[a,line,b,end];
+      const selected=select.value==='g'+k;
+      const mesh=new T.Mesh(new T.PlaneGeometry(Math.hypot(ex-x,ez-z),6),new T.MeshBasicMaterial({color:selected?0xffe270:team==='attack'?0xff736b:0x4b9dff,side:T.DoubleSide,transparent:true,opacity:selected?.55:.28,depthWrite:false}));
+      mesh.position.set((x+ex)/2,y+3,(z+ez)/2);mesh.rotation.y=-Math.atan2(ez-z,ex-x);group.add(mesh);
+    });
+    for(const name of ['A','B']){
+      const verts=data.plant[name], y=defaults.sites[name][2]+.09;
+      const color=select.value===name?0xffe270:0x65edcc;
+      group.add(new T.LineLoop(new T.BufferGeometry().setFromPoints(verts.map(([x,z])=>v(x,y,z))),new T.LineBasicMaterial({color})));
+    }
+    const [x,z]=points()[point];
+    const marker=new T.Mesh(new T.SphereGeometry(.23,12,8),new T.MeshBasicMaterial({color:0xfff0a0,depthTest:false}));
+    marker.position.set(x,(isGate()?data.gates[gateIndex()][5]:defaults.sites[select.value][2])+.2,z);group.add(marker);
+    const y=isGate()?data.gates[gateIndex()][5]:null;
+    area.value=JSON.stringify(y===null?[x,z]:[x,z,y]);
+    note.textContent='꼭짓점 '+(point+1)+' / '+points().length+' · 저장은 이 브라우저에 유지됩니다.';
+  }
+  function applyPoint(value){
+    if(!Array.isArray(value)||value.length!==(isGate()?3:2)||!value.every(n=>Number.isFinite(n)&&Math.abs(n)<300)) throw Error(isGate()?'[X,Z,바닥 Y] 형식으로 입력하세요.':'[X,Z] 형식으로 입력하세요.');
+    if(isGate()){
+      const i=gateIndex(), [a,b]=points().map((p,k)=>k===point?value.slice(0,2):p);
+      if(Math.hypot(a[0]-b[0],a[1]-b[1])<=.05)throw Error('방벽 끝점이 너무 가깝습니다.');
+      const [axis,,,,team]=data.gates[i];
+      data.gates[i]=axis==='x'?['x',a[0],a[1],b[1],team,value[2],b[0]]:['z',a[1],a[0],b[0],team,value[2],b[1]];
+    }else data.plant[select.value][point]=value;
+    draw();
+  }
+  select.onchange=()=>{point=0;draw();};
+  panel.querySelector('[data-next]').onclick=()=>{point=(point+1)%points().length;draw();};
+  const guarded=fn=>{try{fn();}catch(error){note.textContent=error.message;}};
+  panel.querySelector('[data-edit]').onclick=()=>guarded(()=>applyPoint(JSON.parse(area.value)));
+  panel.querySelector('[data-save]').onclick=()=>guarded(()=>{
+    const json=JSON.stringify(data,null,2);
+    localStorage.setItem('ascent-location-editor-v1',json);
+    area.value=json;
+    const url=URL.createObjectURL(new Blob([json],{type:'application/json'}));
+    const link=document.createElement('a');link.href=url;link.download='ascent-layout.json';link.click();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+    note.textContent='저장 완료 · JSON을 공유하면 경기용 좌표로 반영할 수 있습니다.';
+  });
+  panel.querySelector('[data-load]').onclick=()=>guarded(()=>{data=decode(JSON.parse(area.value));point=0;draw();});
+  addEventListener('keydown',event=>{
+    if(event.code!=='KeyE'||event.repeat||document.pointerLockElement!==renderer.domElement)return;
+    guarded(()=>{
+      const direction=camera.getWorldDirection(v());
+      const distance=world.hitDistance(camera.position,direction,150);
+      if(distance>=150)throw Error('벽이나 바닥을 조준하세요.');
+      const hit=camera.position.clone().addScaledVector(direction,distance);
+      const value=[+hit.x.toFixed(3),+hit.z.toFixed(3)];
+      if(isGate())value.push(data.gates[gateIndex()][5]);
+      applyPoint(value);
+    });
+  });
+  draw();
+}
+
 let previous = performance.now(), accumulator = 0;
 renderer.setAnimationLoop(now => {
   const dt = Math.min(.04, Math.max(0, (now - previous) / 1000));
@@ -174,7 +266,11 @@ renderer.setAnimationLoop(now => {
   if (world && document.pointerLockElement) {
     accumulator += dt;
     while (accumulator >= 1 / 60) {
-      move(1 / 60);
+      if (editing) {
+        const direction=v(Number(keys.has('KeyD'))-Number(keys.has('KeyA')),Number(keys.has('Space'))-Number(keys.has('ShiftLeft')||keys.has('ShiftRight')),Number(keys.has('KeyS'))-Number(keys.has('KeyW')));
+        if(direction.lengthSq()) camera.position.add(direction.normalize().applyAxisAngle(vertical,camera.rotation.y).multiplyScalar(.19));
+        hud.textContent='비행 · '+camera.position.toArray().map(n=>n.toFixed(2)).join(', ');
+      } else move(1 / 60);
       accumulator -= 1 / 60;
     }
   } else accumulator = 0;

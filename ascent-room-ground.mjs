@@ -126,3 +126,7 @@ export function withAscentGeometry(legacy, mesh) {
     }
   };
 }
+
+export function getAscentLayout() {
+  return {gates: buyGates.map(row=>[...row]), plant: Object.fromEntries(Object.entries(plant).map(([key,points])=>[key,points.map(point=>[...point])])), sites: Object.fromEntries(Object.entries(sites).map(([key,point])=>[key,[...point]]))};
+}
