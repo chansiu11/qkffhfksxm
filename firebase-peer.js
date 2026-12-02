@@ -295,7 +295,7 @@ window.createFirebasePeer=function(mp){
     document.addEventListener('visibilitychange',visible);
     cleanups.push(()=>{window.removeEventListener('online',refresh);window.removeEventListener('pageshow',refresh);document.removeEventListener('visibilitychange',visible);});
     lease=setInterval(refresh,30000);
-    const hostRuntime = new URL('host-runtime.js?standalone=1&v=ascent-lobby-fast1', document.baseURI);
+    const hostRuntime = new URL('host-runtime.js?standalone=1&v=ascent-doors-v1', document.baseURI);
     hostRuntime.searchParams.set('ascent-mesh-test','1');
     worker=new Worker(hostRuntime);
     worker.onerror=()=>status('방장 경기 엔진 실행 실패');

@@ -1,6 +1,11 @@
 'use strict';
 const spawns = { 'Attacker Side Spawn': [0,61,3], 'Defender Side Spawn': [-7,-30,2.30031] };
 const sites = { A: [48,-10,5], B: [-47,-2,1.5] };
+export const ASCENT_STEP_HEIGHT = .24;
+const doors = {
+  A_DOOR: { box:[35.58,35.75,4,8.38,2.8,7.1], lift:4.4, hp:500, switchAt:[36.36,7.92], switchY:5.55 },
+  B_DOOR: { box:[-16.78,-16.64,2.99,6.5,-12.23,-8.8], lift:3.55, hp:500, switchAt:[-32.4,-10.68], switchY:2.32 }
+};
 export const ASCENT_MODEL_OFFSET = [-13,0,65];
 
 export function withAscentGeometry(legacy, mesh) {
@@ -23,7 +28,18 @@ export function withAscentGeometry(legacy, mesh) {
     ...legacy,
     maps: { ...legacy.maps, ascent: map },
     gates: { ...legacy.gates, ascent: [] },
-    interactives: { ...legacy.interactives, ascent: {} },
+    interactives: { ...legacy.interactives, ascent: doors },
+    spawnPoint(id, team, slot = 0) {
+      if (id !== 'ascent') return null;
+      const [x,z,y] = spawns[team === 'attack' ? 'Attacker Side Spawn' : 'Defender Side Spawn'];
+      const dx = [0,-.95,.95,-1.9,1.9][slot % 5];
+      const floor = mesh.surfaceBelow(x+dx,z,y+.36,y-.36);
+      if (Number.isFinite(floor)) {
+        const p = {x:x+dx,y:floor+.006,z};
+        if (!mesh.move(p,p).wall) return [p.x,p.z,floor];
+      }
+      return [x,z,y];
+    },
     height,
     geometryVersion: id => id === 'ascent' ? 'ascent-model-v1' : undefined,
     stopAtGate(id,...args) {

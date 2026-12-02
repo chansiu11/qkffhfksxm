@@ -22,7 +22,7 @@ async function loadAscentGeometry() {
   const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
   const { scene } = await new Promise((resolve, reject) =>
     new THREE.GLTFLoader().parse(buffer, '', resolve, reject));
-  const world = createAscentMeshWorld(THREE, scene, { offset: ASCENT_MODEL_OFFSET, render: false });
+  const world = createAscentMeshWorld(THREE, scene, { offset: ASCENT_MODEL_OFFSET, render: false, radius: .38 });
   return ascentGeometryQueries(THREE, world);
 }
 module.exports = { loadAscentGeometry };

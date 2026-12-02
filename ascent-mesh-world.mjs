@@ -165,9 +165,9 @@ function renderBatches(entries) {
       void main() {
         vec3 n = normalize(cross(dFdx(viewPosition), dFdy(viewPosition)));
         vec3 worldUp = vec3(viewMatrix * vec4(0.0, 1.0, 0.0, 0.0));
-        float light = 0.78 + 0.35 * max(0.0, dot(worldUp, n));
+        float light = 1.0 + 0.32 * max(0.0, dot(worldUp, n));
         float fog = smoothstep(100.0, 185.0, -viewPosition.z);
-        gl_FragColor = vec4(mix(tint * light, sky, fog), 1.0);
+        gl_FragColor = vec4(mix(pow(tint, vec3(0.76)) * light, sky, fog), 1.0);
         #include <encodings_fragment>
       }
     `,
@@ -217,7 +217,7 @@ model.updateMatrixWorld(true);
 const entries = [];
 model.traverseVisible(mesh => {
   if (!mesh.isMesh || !mesh.geometry.attributes.position) return;
-  if (/^(shared_SkyDome|Skybox_|Vista_|LightBlocker_|Sunray_|SM_Pitt_Water_|SM_Pitt_Dome_Glass)/i.test(mesh.name)) return;
+  if (/^(shared_SkyDome|Skybox_|ABombsite_0_KingdomDoorRollUp|Vista_|LightBlocker_|Sunray_|SM_Pitt_Water_|SM_Pitt_Dome_Glass)/i.test(mesh.name)) return;
   const { geometry, matrixWorld } = mesh;
   if (!geometry.boundingBox) geometry.computeBoundingBox();
   if (geometry.boundingBox.isEmpty() || !matrixWorld.determinant()) return;
@@ -238,14 +238,29 @@ function hitDistance(origin, direction, limit) {
   });
   return closest;
 }
-function resolveMovement(from, to) {
+function resolveMovement(from, to, stepHeight = 0) {
   const position = from.clone();
   const steps = Math.max(1, Math.ceil(from.distanceTo(to) / (radius * .3)));
   const increment = to.clone().sub(from).multiplyScalar(1 / steps);
   let floor = false, wall = false, ceiling = false;
   for (let i = 0; i < steps; i++) {
+    const before = position.clone();
     position.add(increment);
     const hit = resolve(position);
+    if (stepHeight && hit.wall && Math.abs(increment.y) < .0001) {
+      const raised = before.clone();
+      raised.y = from.y + stepHeight + .002;
+      if (!resolve(raised).overlap) {
+        raised.add(increment);
+        if (!resolve(raised).overlap) {
+          const surface = surfaceBelow(raised.x, raised.z, raised.y, before.y+.002);
+          if (Number.isFinite(surface) && surface <= from.y + stepHeight) {
+            raised.y = surface + .0002;
+            if (!resolve(raised).overlap) position.copy(raised);
+          }
+        }
+      }
+    }
     floor ||= hit.floor;
     wall ||= hit.wall;
     ceiling ||= hit.ceiling;

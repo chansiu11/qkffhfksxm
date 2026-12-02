@@ -35,7 +35,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&family=Rajdhani:wght@600;700&family=Teko:wght@600;700&display=swap" rel="stylesheet">
   <script src="match-plans.js?v=map-barrier-layout5"></script>
   <script src="config.js?v=effect-sync2"></script>
-  <script src="firebase-peer.js?v=ascent-lobby-fast1"></script>
+  <script src="firebase-peer.js?v=ascent-doors-v1"></script>
   <script src="host-transport.js?v=ascent-model-v1"></script>
   <script src="movement-physics.js?v=move25"></script>
   <script src="multiplayer-client.js?v=ascent-model-v1"></script>
@@ -1651,22 +1651,23 @@
        * 4. AUTHENTIC ASCENT (어센트) GEOMETRY, INDOOR HALLS & MULTI-LAYER PHYSICS
        * ========================================================================= */
       let gameGround = window.AscentGround;
-      let testMeshPromise, testMeshWorld;
+      let testMeshPromise, testMeshWorld, ascentStepHeight;
 
       async function prepareOnlineAscentMesh() {
         if (!testMeshPromise) testMeshPromise = (async () => {
-          const [{ createAscentMeshWorld }, { withAscentGeometry, ASCENT_MODEL_OFFSET }, { ascentGeometryQueries }, file] =
+          const [{ createAscentMeshWorld }, { withAscentGeometry, ASCENT_MODEL_OFFSET, ASCENT_STEP_HEIGHT }, { ascentGeometryQueries }, file] =
             await Promise.all([import('./ascent-mesh-world.mjs'), import('./ascent-room-ground.mjs'),
               import('./ascent-geometry-queries.mjs'), window.AscentModelDownload()]);
           const decoded = await new Response(file.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
           const { scene } = await new Promise((ok, fail) => new THREE.GLTFLoader().parse(decoded, '', ok, fail));
           const world = createAscentMeshWorld(THREE, scene, { offset: ASCENT_MODEL_OFFSET, radius: .38 });
-          return { world, ground: withAscentGeometry(window.AscentGround, ascentGeometryQueries(THREE, world)) };
+          return { world, stepHeight: ASCENT_STEP_HEIGHT, ground: withAscentGeometry(window.AscentGround, ascentGeometryQueries(THREE, world)) };
         })().catch(error => { testMeshPromise = null; throw error; });
         const loaded = await testMeshPromise;
         return () => {
           gameGround = loaded.ground;
           testMeshWorld = loaded.world;
+          ascentStepHeight = loaded.stepHeight;
           selectMap('ascent', true);
         };
       }
@@ -1960,6 +1961,7 @@
         if (id === 'ascent' && testMeshWorld) {
           ascentGroup.add(testMeshWorld.visuals);
           mapTargetMeshes.push(testMeshWorld.visuals);
+          registerMapObjects(id);
           for (const [name, polygon] of Object.entries(gameGround.maps.ascent.plant)) {
             const y = gameGround.maps.ascent.sites[name][2];
             const points = polygon.map(([x,z]) => new THREE.Vector3(x,y+.065,z));
@@ -2092,7 +2094,7 @@
             part.indicator=indicator;
             const [x,z]=item.switchAt;
             const switchMesh=new THREE.Mesh(new THREE.BoxGeometry(.28,.16,.21),new THREE.MeshBasicMaterial({color:0x38e2c7}));
-            switchMesh.position.set(x,gameGround.height(map,x,z)+item.switchHeight,z);
+            switchMesh.position.set(x,item.switchY ?? (gameGround.height(map,x,z)+item.switchHeight),z);
             const mount=new THREE.Mesh(new THREE.BoxGeometry(.43,.25,.35),matDarkMetal);
             mount.position.y=-.085;switchMesh.add(mount);
             const handle=new THREE.Mesh(new THREE.BoxGeometry(.11,.27,.13),parapet);
@@ -2166,7 +2168,7 @@ window.setModeMaps=function(mode,select,wanted){
 
       function getSurfaceSupport(x, z, currentFootY) {
         let bestY = activeMap === 'ascent' && testMeshWorld
-          ? testMeshWorld.surfaceBelow(x,z,currentFootY+.28,currentFootY-2)
+          ? testMeshWorld.surfaceBelow(x,z,currentFootY+.025,currentFootY-2)
           : Math.max(gameGround.height(activeMap,x,z),gameGround.stairHeight(activeMap,x,z,currentFootY));
         if (!Number.isFinite(bestY)) bestY = -5;
         let bestCallout = activeMap.toUpperCase(), nearest=Infinity;
@@ -2197,7 +2199,7 @@ window.setModeMaps=function(mode,select,wanted){
       function resolveCollisions3D(pos, footY, radius, isBuyPhase, side) {
         pos.x = Math.max(-MAP_LIMIT + 1.6, Math.min(MAP_LIMIT - 1.6, pos.x));
         pos.z = Math.max(-MAP_LIMIT + 1.6, Math.min(MAP_LIMIT - 1.6, pos.z));
-        gameGround.resolve(activeMap,pos,footY,radius);
+        if (!(activeMap === 'ascent' && testMeshWorld)) gameGround.resolve(activeMap,pos,footY,radius);
         const pMinY = footY + 0.15;
         const pMaxY = footY + 1.62;
         for (let i = 0; i < wallBoxes3D.length; i++) {
@@ -3226,7 +3228,7 @@ window.setModeMaps=function(mode,select,wanted){
 
         const isAtk = roomState.playerSide === 'attack';
         const [x,z]=map.labels[isAtk?'Attacker Side Spawn':'Defender Side Spawn'];
-        player.footY=gameGround.height(activeMap,x,z);
+        player.footY=gameGround.spawnPoint?.(activeMap,isAtk?'attack':'defense')?.[2] ?? gameGround.height(activeMap,x,z);
         player.pos.set(x,player.footY+EYE_HEIGHT,z);
         player.yaw=isAtk?0:Math.PI;player.pitch=0;player.taggedAt=undefined;
         player.vel.set(0, 0, 0);
@@ -5847,8 +5849,10 @@ window.setModeMaps=function(mode,select,wanted){
             if (activeMap === 'ascent' && testMeshWorld) {
               const y=player.footY;
               const { position }=testMeshWorld.resolveMovement(new THREE.Vector3(oldX,y,oldZ),
-                new THREE.Vector3(player.pos.x,y,player.pos.z));
+                new THREE.Vector3(player.pos.x,y,player.pos.z), wasGrounded ? ascentStepHeight : 0);
               player.pos.x=position.x;player.pos.z=position.z;
+              player.footY=position.y;
+              resolveCollisions3D(player.pos, player.footY, .38, false, roomState.playerSide);
             } else resolveCollisions3D(player.pos, player.footY, 0.62, matchState.phase === 'buy', roomState.playerSide);
             if(isBuy)gameGround.stopAtGate(activeMap,roomState.playerSide,oldX,oldZ,player.pos,.62);
             GameMovement.collision(player.vel,dx,dz,player.pos.x-oldX,player.pos.z-oldZ);
@@ -6117,8 +6121,8 @@ window.setModeMaps=function(mode,select,wanted){
           if(d.hp<=0)return;
           const nextY = THREE.MathUtils.lerp(d.collider.minY, d.targetMinY, dt * 6.0);
           d.collider.minY = nextY;
-          d.collider.maxY = nextY + 3.6;
-          d.mesh.position.y = nextY + 1.8;
+          d.collider.maxY = nextY + (d.item.box[3]-d.item.box[2]);
+          d.mesh.position.y = (d.collider.minY+d.collider.maxY)/2;
         });
 
         if(matchState.phase==='round_end'&&roundTransitionDeadline>0){

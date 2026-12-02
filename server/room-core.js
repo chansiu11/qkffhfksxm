@@ -165,7 +165,7 @@ function resetRound(r) {
   const users = roomUsers(r);
   const slots={attack:0,defense:0};
   users.forEach((p, i) => {
-    spawn(p, duel(r)?slots[p.team]++:i, r.map,p.alive && r.round !== 1 && (duel(r)||r.round !== r.winRounds));
+    spawn(p, (duel(r)||ground.spawnPoint?.(r.map,p.team))?slots[p.team]++:i, r.map,p.alive && r.round !== 1 && (duel(r)||r.round !== r.winRounds));
     if (r.round === 1) p.credits = 800;
     if(r.mode==='swift'){
       const halfRound=Math.min(3,r.round<=4?r.round-1:r.round-5);

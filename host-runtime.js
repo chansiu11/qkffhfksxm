@@ -1,7 +1,7 @@
 /* Dedicated browser worker: uses the same room engine as Render. */
 'use strict';
 self.window=self;
-importScripts('match-plans.js?v=audio22','config.js?v=effect-sync2','shotgun-pellets.js','shooting-spread.js?v=weapon-leg-values2','melee-rules.js','server/room-core.js?v=ascent-model-v1');
+importScripts('match-plans.js?v=audio22','config.js?v=effect-sync2','shotgun-pellets.js','shooting-spread.js?v=weapon-leg-values2','melee-rules.js','server/room-core.js?v=ascent-doors-v1');
 self.module={exports:{}};
 importScripts('server/hit-registry.js?v=remote-pose-sync');
 const registry=self.module.exports;
@@ -113,6 +113,6 @@ async function loadTestGround() {
   if (!response.ok || !response.body) throw Error('Ascent model unavailable');
   const buffer = await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
   const { scene } = await new Promise((ok, fail) => new THREE.GLTFLoader().parse(buffer, '', ok, fail));
-  const world = createAscentMeshWorld(THREE, scene, { offset: ASCENT_MODEL_OFFSET, render: false });
+  const world = createAscentMeshWorld(THREE, scene, { offset: ASCENT_MODEL_OFFSET, render: false, radius: .38 });
   return withAscentGeometry(AscentGround, ascentGeometryQueries(THREE, world));
 }
