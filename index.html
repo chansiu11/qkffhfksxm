@@ -35,7 +35,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&family=Rajdhani:wght@600;700&family=Teko:wght@600;700&display=swap" rel="stylesheet">
   <script src="match-plans.js?v=map-barrier-layout5"></script>
   <script src="config.js?v=effect-sync2"></script>
-  <script src="firebase-peer.js?v=ascent-stairs-v2"></script>
+  <script src="firebase-peer.js?v=ascent-stairs-v3"></script>
   <script src="host-transport.js?v=ascent-model-v1"></script>
   <script src="movement-physics.js?v=move25"></script>
   <script src="multiplayer-client.js?v=ascent-model-v1"></script>
@@ -5410,7 +5410,9 @@ window.setModeMaps=function(mode,select,wanted){
       const rCtx = radarCanvas.getContext('2d');
 
       let soundCircleUntil=0,soundRadius=0,stepDistance=0,lastAction='';
+      let ascentEyeY;
       function resetMovementAudio(p){
+        if(p===player)ascentEyeY=undefined;
         p.audioAirTime=0;p.audioPeak=p.footY;p.audioJumped=false;
         p.audioRunning=false;p.audioGrounded=true;p.audioLandingSeq=0;stepDistance=0;
       }
@@ -5897,6 +5899,12 @@ window.setModeMaps=function(mode,select,wanted){
 
           deathView=null;
           camera.position.copy(player.pos);
+          if (activeMap === 'ascent' && testMeshWorld && player.onGround) {
+            if (Number.isFinite(ascentEyeY) && Math.abs(player.pos.y-ascentEyeY) <= .42) {
+              ascentEyeY += (player.pos.y-ascentEyeY) * (1-Math.exp(-dt*28));
+              camera.position.y = ascentEyeY;
+            } else ascentEyeY = player.pos.y;
+          } else ascentEyeY = undefined;
           const viewNow = performance.now();
           const visual=updateCameraVisual(heldWeapon,viewNow);
           camera.rotation.y = player.yaw + visual.yaw;

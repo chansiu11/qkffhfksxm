@@ -240,7 +240,7 @@ function hitDistance(origin, direction, limit) {
 }
 function supportBelow(x, z, top, bottom) {
   let support = surfaceBelow(x, z, top, bottom);
-  const reach = radius * .82;
+  const reach = radius * .95;
   for (let i = 0; i < 8; i++) {
     const angle = i * Math.PI / 4;
     support = Math.max(support, surfaceBelow(x + Math.cos(angle)*reach,
@@ -275,7 +275,10 @@ function resolveMovement(from, to, stepHeight = 0) {
     }
     position.copy(target);
     const hit = resolve(position);
-    if (walking && position.y > from.y + stepHeight+.001) position.copy(before);
+    if (walking && position.y > before.y+.001) {
+      position.copy(before);
+      hit.wall = true;
+    }
     floor ||= hit.floor;
     wall ||= hit.wall;
     ceiling ||= hit.ceiling;

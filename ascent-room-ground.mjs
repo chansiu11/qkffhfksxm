@@ -1,7 +1,7 @@
 'use strict';
 const spawns = { 'Attacker Side Spawn': [0,61,3], 'Defender Side Spawn': [-7,-30,2.30031] };
 const sites = { A: [48,-10,5], B: [-47,-2,1.5] };
-export const ASCENT_STEP_HEIGHT = .24;
+export const ASCENT_STEP_HEIGHT = .29;
 const doors = {
   A_DOOR: { box:[35.58,35.75,4,8.38,2.8,7.1], lift:4.4, hp:500, switchAt:[36.36,7.92], switchY:5.55 },
   B_DOOR: { box:[-16.78,-16.64,2.99,6.5,-12.23,-8.8], lift:3.55, hp:500, switchAt:[-32.4,-10.68], switchY:2.32 }
