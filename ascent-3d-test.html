@@ -8,6 +8,7 @@ section{position:fixed;top:16px;left:16px;max-width:calc(100vw - 32px);backgroun
 h1{font-size:20px;margin:0 0 12px}p{margin:10px 0}button,input{font:inherit}button{padding:6px 12px}
 #aim{position:fixed;top:50%;left:50%;translate:-50% -50%;pointer-events:none;text-shadow:0 0 4px #000}
 body.playing section{display:none}#hud{position:fixed;bottom:16px;left:16px;background:#101a22df;padding:8px 12px;pointer-events:none}
+canvas{touch-action:none}body.touch-flying aside{display:none}.flight-touch{position:fixed;bottom:48px;left:12px;right:12px;display:flex;justify-content:space-between;pointer-events:none;gap:12px}.flight-touch[hidden]{display:none}.flight-touch div{display:grid;grid-template-columns:repeat(2,auto);gap:6px}.flight-touch button{min-width:48px;min-height:44px;touch-action:none;pointer-events:auto;background:#101a22ee;color:white;border:1px solid #70858f;border-radius:8px}#aim{z-index:1}
 </style></head>
 <body>
 <section><h1>Ascent 충돌 테스트</h1>
@@ -94,9 +95,49 @@ async function openMap(file) {
 })();
 const keys = new Set();
 let jumping = false;
-play.onclick = () => renderer.domElement.requestPointerLock();
+let touchFlying=false;
+const canvas=renderer.domElement;
+let touchControls, placeFromAim;
+function setTouchFlying(enabled){
+  touchFlying=enabled;
+  document.body.classList.toggle('touch-flying',enabled);
+  document.body.classList.toggle('playing',enabled);
+  if(touchControls)touchControls.hidden=!enabled;
+  keys.clear();
+}
+play.onclick = () => {
+  if(editing && matchMedia('(any-pointer: coarse)').matches) setTouchFlying(true);
+  else canvas.requestPointerLock();
+};
+if(editing){
+  touchControls=document.createElement('nav');
+  touchControls.className='flight-touch';
+  touchControls.hidden=true;
+  touchControls.setAttribute('aria-label','터치 비행');
+  touchControls.innerHTML='<div><button data-key="KeyW">전진</button><button data-key="KeyS">후진</button><button data-key="KeyA">왼쪽</button><button data-key="KeyD">오른쪽</button></div><div><button data-key="Space">상승</button><button data-key="ShiftLeft">하강</button><button data-place>점 배치</button><button data-panel>편집 패널</button></div>';
+  document.body.append(touchControls);
+  for(const button of touchControls.querySelectorAll('[data-key]')){
+    button.addEventListener('pointerdown',e=>{button.setPointerCapture(e.pointerId);keys.add(button.dataset.key);});
+    for(const type of ['pointerup','pointercancel','lostpointercapture']) button.addEventListener(type,()=>keys.delete(button.dataset.key));
+  }
+  touchControls.querySelector('[data-panel]').onclick=()=>setTouchFlying(false);
+  touchControls.querySelector('[data-place]').onclick=()=>placeFromAim?.();
+  let drag;
+  canvas.addEventListener('pointerdown',e=>{
+    if(!touchFlying||drag||e.pointerType==='mouse')return;
+    canvas.setPointerCapture(e.pointerId);
+    drag={id:e.pointerId,x:e.clientX,y:e.clientY};
+  });
+  canvas.addEventListener('pointermove',e=>{
+    if(!touchFlying||drag?.id!==e.pointerId)return;
+    camera.rotation.y-=(e.clientX-drag.x)*.005;
+    camera.rotation.x=T.MathUtils.clamp(camera.rotation.x-(e.clientY-drag.y)*.005,-1.55,1.55);
+    drag.x=e.clientX;drag.y=e.clientY;
+  });
+  for(const type of ['pointerup','pointercancel','lostpointercapture']) canvas.addEventListener(type,e=>{if(drag?.id===e.pointerId)drag=null;});
+}
 document.addEventListener('pointerlockchange', () => {
-  document.body.classList.toggle('playing', document.pointerLockElement === renderer.domElement);
+  document.body.classList.toggle('playing', touchFlying || document.pointerLockElement === renderer.domElement);
   keys.clear();
   jumping = false;
 });
@@ -174,7 +215,7 @@ function move(dt) {
 function installEditor() {
   const panel = document.createElement('aside');
   panel.style.cssText='position:fixed;right:12px;top:12px;background:#101a22ed;border:1px solid #70858f;border-radius:10px;padding:12px;max-width:min(390px,calc(100vw - 24px));max-height:85vh;overflow:auto';
-  panel.innerHTML='<strong>Ascent 위치 편집</strong><p>WASD 비행 · Space 상승 · Shift 하강<br>Esc 패널 조작 · E 조준 위치로 배치</p><select aria-label="편집 대상"></select> <button type="button" data-next>다음 꼭짓점</button><p><button type="button" data-edit>선택 좌표 적용</button> <button type="button" data-save>JSON 저장</button> <button type="button" data-load>JSON 적용</button></p><textarea aria-label="편집 좌표 JSON" rows="5" style="width:100%"></textarea><p role="status"></p>';
+  panel.innerHTML='<strong>Ascent 위치 편집</strong><p>WASD 비행 · Space 상승 · Shift 하강<br>PC는 Esc로 패널 열기 · E로 배치<br>모바일은 화면 드래그로 시점 회전</p><select aria-label="편집 대상"></select> <button type="button" data-next>다음 꼭짓점</button><p><button type="button" data-edit>선택 좌표 적용</button> <button type="button" data-save>JSON 저장</button> <button type="button" data-load>JSON 적용</button></p><textarea aria-label="편집 좌표 JSON" rows="5" style="width:100%"></textarea><p role="status"></p>';
   document.body.append(panel);
   play.textContent='1인칭 비행 시작';
   const select=panel.querySelector('select'), area=panel.querySelector('textarea'), note=panel.querySelector('[role=status]');
@@ -244,9 +285,7 @@ function installEditor() {
     note.textContent='저장 완료 · JSON을 공유하면 경기용 좌표로 반영할 수 있습니다.';
   });
   panel.querySelector('[data-load]').onclick=()=>guarded(()=>{data=decode(JSON.parse(area.value));point=0;draw();});
-  addEventListener('keydown',event=>{
-    if(event.code!=='KeyE'||event.repeat||document.pointerLockElement!==renderer.domElement)return;
-    guarded(()=>{
+  placeFromAim=()=>guarded(()=>{
       const direction=camera.getWorldDirection(v());
       const distance=world.hitDistance(camera.position,direction,150);
       if(distance>=150)throw Error('벽이나 바닥을 조준하세요.');
@@ -254,7 +293,9 @@ function installEditor() {
       const value=[+hit.x.toFixed(3),+hit.z.toFixed(3)];
       if(isGate())value.push(data.gates[gateIndex()][5]);
       applyPoint(value);
-    });
+  });
+  addEventListener('keydown',event=>{
+    if(event.code==='KeyE'&&!event.repeat&&document.pointerLockElement===renderer.domElement)placeFromAim();
   });
   draw();
 }
@@ -263,7 +304,7 @@ let previous = performance.now(), accumulator = 0;
 renderer.setAnimationLoop(now => {
   const dt = Math.min(.04, Math.max(0, (now - previous) / 1000));
   previous = now;
-  if (world && document.pointerLockElement) {
+  if (world && (touchFlying || document.pointerLockElement)) {
     accumulator += dt;
     while (accumulator >= 1 / 60) {
       if (editing) {
