@@ -1,0 +1,406 @@
+<!doctype html>
+<html lang="ko">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ascent 충돌 테스트</title><script src="ascent-map-download.js"></script>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#13212a;color:#fff;font:15px system-ui}canvas{display:block}
+section{position:fixed;top:16px;left:16px;max-width:calc(100vw - 32px);background:#101a22ef;border:1px solid #70858f;border-radius:12px;padding:16px}
+h1{font-size:20px;margin:0 0 12px}p{margin:10px 0}button,input{font:inherit}button{padding:6px 12px}
+#aim{position:fixed;top:50%;left:50%;translate:-50% -50%;pointer-events:none;text-shadow:0 0 4px #000}
+body.playing section{display:none}#hud{position:fixed;bottom:16px;left:16px;background:#101a22df;padding:8px 12px;pointer-events:none}
+</style></head>
+<body>
+<section><h1>Ascent 충돌 테스트</h1>
+<button id="play" disabled>걷기 시작</button>
+<p id="status" role="status">Ascent 3D 맵을 불러오는 중…</p>
+<p>WASD 이동 · Space 점프 · 마우스 시점 · R 시작점 · Esc 마우스 해제</p>
+</section><div id="aim">+</div><output id="hud" hidden></output>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script><script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script>
+'use strict';
+const T = THREE;
+const v = (x, y, z) => new T.Vector3(x, y, z);
+const box = () => new T.Box3();
+const status = document.querySelector('#status');
+const play = document.querySelector('#play');
+const hud = document.querySelector('#hud');
+const scene = new T.Scene();
+scene.background = new T.Color(0x91a8bb).convertSRGBToLinear();
+const camera = new T.PerspectiveCamera(75, 1, .08, 205);
+camera.rotation.order = 'YXZ';
+scene.add(new T.HemisphereLight(0xfff5e4, 0x888e9b, 1.35));
+const sun = new T.DirectionalLight(0xfff0df, 1);
+sun.position.set(4, 10, -3);
+scene.add(sun);
+const renderer = new T.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
+renderer.outputEncoding = T.sRGBEncoding;
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1));
+document.body.prepend(renderer.domElement);
+function resize() {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+}
+resize();
+addEventListener('resize', resize);
+
+// Both hierarchy levels hold bounds for search only. Contacts use mesh triangles.
+function build(items) {
+  const bounds = box();
+  for (const item of items) bounds.union(item.bounds);
+  if (items.length <= 12) return { bounds, items };
+  const size = bounds.getSize(v());
+  const axis = size.x > size.y && size.x > size.z ? 'x' : size.y > size.z ? 'y' : 'z';
+  items.sort((a, b) => a.center[axis] - b.center[axis]);
+  const middle = items.length >> 1;
+  return { bounds, children: [build(items.slice(0, middle)), build(items.slice(middle))] };
+}
+function visit(node, bounds, accept) {
+  if (!node.bounds.intersectsBox(bounds)) return;
+  if (node.items) {
+    for (const item of node.items) if (item.bounds.intersectsBox(bounds)) accept(item);
+  } else {
+    for (const child of node.children) visit(child, bounds, accept);
+  }
+}
+const geometryTrees = new WeakMap();
+const triangle = new T.Triangle();
+function readTriangle(geometry, offset, target) {
+  const positions = geometry.attributes.position;
+  const index = geometry.index;
+  const vertex = i => index ? index.getX(i) : i;
+  target.a.fromBufferAttribute(positions, vertex(offset));
+  target.b.fromBufferAttribute(positions, vertex(offset + 1));
+  target.c.fromBufferAttribute(positions, vertex(offset + 2));
+}
+function geometryTree(geometry) {
+  if (geometryTrees.has(geometry)) return geometryTrees.get(geometry);
+  const count = geometry.index?.count ?? geometry.attributes.position.count;
+  const entries = [];
+  const tri = new T.Triangle();
+  for (let offset = 0; offset + 2 < count; offset += 3) {
+    readTriangle(geometry, offset, tri);
+    const bounds = box().expandByPoint(tri.a).expandByPoint(tri.b).expandByPoint(tri.c);
+    entries.push({ offset, bounds, center: bounds.getCenter(v()) });
+  }
+  const tree = build(entries);
+  geometryTrees.set(geometry, tree);
+  return tree;
+}
+function eachTriangle(worldBounds, accept) {
+  visit(world, worldBounds, entry => {
+    const localBounds = box().copy(worldBounds).applyMatrix4(entry.inverse);
+    const { geometry, matrixWorld } = entry.mesh;
+    visit(geometryTree(geometry), localBounds, item => {
+      readTriangle(geometry, item.offset, triangle);
+      triangle.a.applyMatrix4(matrixWorld);
+      triangle.b.applyMatrix4(matrixWorld);
+      triangle.c.applyMatrix4(matrixWorld);
+      accept(triangle);
+    });
+  });
+}
+const radius = .32, height = 1.72, eye = 1.57, stepHeight = .32;
+const feet = v(0, 0, 0), spawn = v(), velocity = v(0, 0, 0);
+const start = v(), end = v(), normal = v(), point = v(), near = v(), axisPoint = v();
+const hitNormal = v(), delta = v(), planeHit = v();
+const vertical = v(0, 1, 0);
+let world, model, grounded = false, sampledDepth;
+function capsuleContact(tri) {
+  tri.getNormal(normal);
+  if (!normal.lengthSq()) return;
+  // Closest pair for a vertical segment and triangle: face crossing, endpoint,
+  // or triangle edge. Testing both sides also covers thin, reversed faces.
+  function candidate(onAxis, onTriangle) {
+    delta.subVectors(onAxis, onTriangle);
+    const distance = delta.length();
+    if (radius - distance <= sampledDepth) return;
+    sampledDepth = radius - distance;
+    if (distance > 1e-7) hitNormal.copy(delta).multiplyScalar(1 / distance);
+    else {
+      hitNormal.copy(normal);
+      if (delta.subVectors(start, tri.a).dot(normal) < 0) hitNormal.negate();
+    }
+  }
+  const dy = end.y - start.y;
+  if (Math.abs(normal.y) > 1e-8) {
+    const along = delta.subVectors(tri.a, start).dot(normal) / normal.y;
+    if (along >= 0 && along <= dy) {
+      planeHit.copy(start).addScaledVector(vertical, along);
+      if (tri.containsPoint(planeHit)) candidate(planeHit, planeHit);
+    }
+  }
+  candidate(start, tri.closestPointToPoint(start, point));
+  candidate(end, tri.closestPointToPoint(end, point));
+  function edge(a, b) {
+    const dx = b.x - a.x, dz = b.z - a.z;
+    const horizontal = dx * dx + dz * dz;
+    if (horizontal > 1e-12) {
+      const t = T.MathUtils.clamp(((start.x - a.x) * dx + (start.z - a.z) * dz) / horizontal, 0, 1);
+      near.copy(a).lerp(b, t);
+    } else {
+      near.copy(a);
+      near.y = T.MathUtils.clamp(start.y, Math.min(a.y, b.y), Math.max(a.y, b.y));
+    }
+    axisPoint.set(start.x, T.MathUtils.clamp(near.y, start.y, end.y), start.z);
+    candidate(axisPoint, near);
+  }
+  edge(tri.a, tri.b);
+  edge(tri.b, tri.c);
+  edge(tri.c, tri.a);
+}
+function resolve(position) {
+  let floor = false, wall = false, ceiling = false, overlap = false;
+  const bounds = box();
+  for (let i = 0; i < 6; i++) {
+    start.copy(position).addScaledVector(vertical, radius);
+    end.copy(position).addScaledVector(vertical, height - radius);
+    bounds.set(start, end).expandByScalar(radius);
+    sampledDepth = 0.0001;
+    eachTriangle(bounds, capsuleContact);
+    if (sampledDepth <= 0.0001) break;
+    overlap = true;
+    floor ||= hitNormal.y > .55;
+    wall ||= Math.abs(hitNormal.y) <= .55;
+    ceiling ||= hitNormal.y < -.55;
+    position.addScaledVector(hitNormal, sampledDepth + .0002);
+  }
+  return { floor, wall, ceiling, overlap };
+}
+function surfaceBelow(x, z, top, bottom) {
+  const ray = new T.Ray(v(x, top, z), v(0, -1, 0));
+  const bounds = box().set(v(x-.001, bottom, z-.001), v(x+.001, top, z+.001));
+  let result = -Infinity;
+  eachTriangle(bounds, tri => {
+    if (Math.abs(tri.getNormal(normal).y) <= .55) return;
+    if (ray.intersectTriangle(tri.a, tri.b, tri.c, false, point) && point.y >= bottom) {
+      result = Math.max(result, point.y);
+    }
+  });
+  return result;
+}
+function chooseSpawn() {
+  for (const [x, z] of [[0, -8], [-8, -12], [36, -14], [50, -49], [28, -92]]) {
+    const y = surfaceBelow(x, z, 6, -5);
+    if (!Number.isFinite(y)) continue;
+    const candidate = v(x, y + .012, z);
+    if (!resolve(candidate).overlap) return candidate;
+  }
+  throw new Error('모델에서 플레이어가 설 시작점을 찾지 못했습니다.');
+}
+function reset() {
+  feet.copy(spawn);
+  velocity.set(0, 0, 0);
+  grounded = false;
+  camera.rotation.set(0, 0, 0);
+  camera.position.copy(feet).addScaledVector(vertical, eye);
+}
+function renderBatches(entries) {
+  const buckets = new Map();
+  for (const entry of entries) {
+    const {center, mesh} = entry;
+    const key = [center.x, center.y, center.z].map(value => Math.floor(value / 18)).join(',');
+    if (!buckets.has(key)) buckets.set(key, []);
+    buckets.get(key).push(mesh);
+  }
+  const material = new T.ShaderMaterial({
+    side: T.DoubleSide,
+    uniforms: { sky: { value: scene.background } },
+    vertexShader: `
+      attribute vec3 color;
+      varying vec3 tint;
+      varying vec3 viewPosition;
+      void main() {
+        tint = color;
+        vec4 p = modelViewMatrix * vec4(position, 1.0);
+        viewPosition = p.xyz;
+        gl_Position = projectionMatrix * p;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 sky;
+      varying vec3 tint;
+      varying vec3 viewPosition;
+      void main() {
+        vec3 n = normalize(cross(dFdx(viewPosition), dFdy(viewPosition)));
+        vec3 worldUp = vec3(viewMatrix * vec4(0.0, 1.0, 0.0, 0.0));
+        float light = 0.78 + 0.35 * max(0.0, dot(worldUp, n));
+        float fog = smoothstep(100.0, 185.0, -viewPosition.z);
+        gl_FragColor = vec4(mix(tint * light, sky, fog), 1.0);
+        #include <encodings_fragment>
+      }
+    `,
+    extensions: { derivatives: true }
+  });
+  const group = new T.Group();
+  const worldVertex = v();
+  for (const meshes of buckets.values()) {
+    const vertexCount = meshes.reduce((n, mesh) => n + mesh.geometry.attributes.position.count, 0);
+    const triangleElements = meshes.reduce((n, mesh) =>
+      n + (mesh.geometry.index?.count ?? mesh.geometry.attributes.position.count), 0);
+    const positions = new Float32Array(vertexCount * 3);
+    const colors = new Uint8Array(vertexCount * 3);
+    const indices = vertexCount <= 65536 ? new Uint16Array(triangleElements)
+      : new Uint32Array(triangleElements);
+    let vertexOffset = 0, indexOffset = 0;
+    for (const mesh of meshes) {
+      const source = mesh.geometry.attributes.position;
+      const index = mesh.geometry.index;
+      const tint = mesh.material.color ?? new T.Color(.42, .40, .37);
+      for (let i = 0; i < source.count; i++) {
+        worldVertex.fromBufferAttribute(source, i).applyMatrix4(mesh.matrixWorld);
+        const offset = (vertexOffset + i) * 3;
+        worldVertex.toArray(positions, offset);
+        colors[offset] = Math.round(Math.max(.018, Math.min(1, tint.r)) * 255);
+        colors[offset + 1] = Math.round(Math.max(.018, Math.min(1, tint.g)) * 255);
+        colors[offset + 2] = Math.round(Math.max(.018, Math.min(1, tint.b)) * 255);
+      }
+      const count = index?.count ?? source.count;
+      for (let i = 0; i < count; i++) indices[indexOffset + i] = vertexOffset + (index ? index.getX(i) : i);
+      vertexOffset += source.count;
+      indexOffset += count;
+    }
+    const geometry = new T.BufferGeometry();
+    geometry.setAttribute('position', new T.BufferAttribute(positions, 3));
+    geometry.setAttribute('color', new T.BufferAttribute(colors, 3, true));
+    geometry.setIndex(new T.BufferAttribute(indices, 1));
+    geometry.computeBoundingSphere();
+    group.add(new T.Mesh(geometry, material));
+  }
+  return group;
+}
+
+async function openMap(file) {
+  let buffer = await file.arrayBuffer();
+  if (new Uint8Array(buffer, 0, 2)[0] === 0x1f && new Uint8Array(buffer, 0, 2)[1] === 0x8b) {
+    buffer = await new Response(new Blob([buffer]).stream()
+      .pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  }
+  const gltf = await new Promise((ok, fail) => new T.GLTFLoader().parse(buffer, '', ok, fail));
+  const next = gltf.scene;
+  next.updateMatrixWorld(true);
+  const entries = [];
+  next.traverseVisible(mesh => {
+    if (!mesh.isMesh || !mesh.geometry.attributes.position) return;
+    if (/^(shared_SkyDome|Skybox_|Vista_|LightBlocker_|Sunray_|SM_Pitt_Water_|SM_Pitt_Dome_Glass)/i.test(mesh.name)) {
+      mesh.visible = false;
+      return;
+    }
+    const { geometry, matrixWorld } = mesh;
+    if (!geometry.boundingBox) geometry.computeBoundingBox();
+    if (geometry.boundingBox.isEmpty()) return;
+    const bounds = box().copy(geometry.boundingBox).applyMatrix4(matrixWorld);
+    entries.push({ mesh, bounds, center: bounds.getCenter(v()), inverse: matrixWorld.clone().invert() });
+  });
+  if (!entries.length) throw new Error('충돌에 사용할 메시가 없습니다.');
+  world = build(entries);
+  spawn.copy(chooseSpawn());
+  if (model) scene.remove(model);
+  model = renderBatches(entries);
+  scene.add(model);
+  reset();
+  hud.hidden = false;
+  return entries.length;
+}
+(async () => {
+  try {
+    const count = await openMap(await window.AscentModelDownload());
+    status.textContent = 'Ascent · 충돌 메시 ' + count.toLocaleString() + '개';
+    play.disabled = false;
+  } catch (error) {
+    status.textContent = '불러오기 실패 · ' + error.message;
+    console.error(error);
+  }
+})();
+const keys = new Set();
+let jumping = false;
+play.onclick = () => renderer.domElement.requestPointerLock();
+document.addEventListener('pointerlockchange', () => {
+  document.body.classList.toggle('playing', document.pointerLockElement === renderer.domElement);
+  keys.clear();
+  jumping = false;
+});
+document.addEventListener('mousemove', event => {
+  if (!document.pointerLockElement) return;
+  camera.rotation.y -= event.movementX * .002;
+  camera.rotation.x = T.MathUtils.clamp(camera.rotation.x - event.movementY * .002, -1.55, 1.55);
+});
+addEventListener('keydown', event => {
+  if (!document.pointerLockElement) return;
+  keys.add(event.code);
+  if (event.code === 'Space') {
+    event.preventDefault();
+    if (!event.repeat) jumping = true;
+  }
+  if (event.code === 'KeyR') reset();
+});
+addEventListener('keyup', event => keys.delete(event.code));
+addEventListener('blur', () => { keys.clear(); jumping = false; });
+function move(dt) {
+  const forward = Number(keys.has('KeyW')) - Number(keys.has('KeyS'));
+  const side = Number(keys.has('KeyD')) - Number(keys.has('KeyA'));
+  const yaw = camera.rotation.y;
+  const speed = 5.4 / Math.max(1, Math.hypot(forward, side));
+  velocity.x = (side * Math.cos(yaw) - forward * Math.sin(yaw)) * speed;
+  velocity.z = (-side * Math.sin(yaw) - forward * Math.cos(yaw)) * speed;
+  if (jumping && grounded) { velocity.y = 5.2; grounded = false; }
+  jumping = false;
+  velocity.y = Math.max(-24, velocity.y - 16 * dt);
+  const steps = Math.max(1, Math.ceil(velocity.length() * dt / .09));
+  const fraction = dt / steps;
+  for (let i = 0; i < steps; i++) {
+    const wasSupported = grounded;
+    const dx = velocity.x * fraction, dz = velocity.z * fraction;
+    if (dx || dz) {
+      const before = feet.clone();
+      feet.x += dx; feet.z += dz;
+      const hit = resolve(feet);
+      if (hit.wall && grounded) {
+        const raised = before.clone().addScaledVector(vertical, stepHeight);
+        if (!resolve(raised).overlap) {
+          raised.x += dx; raised.z += dz;
+          if (!resolve(raised).wall) {
+            const y = surfaceBelow(raised.x, raised.z, before.y + stepHeight, before.y - .02);
+            if (Number.isFinite(y)) {
+              raised.y = y + .008;
+              if (!resolve(raised).wall) feet.copy(raised);
+            }
+          }
+        }
+      }
+    }
+    feet.y += velocity.y * fraction;
+    const hit = resolve(feet);
+    grounded = hit.floor && velocity.y <= 0;
+    if (!grounded && wasSupported && velocity.y <= 0) {
+      const ground = surfaceBelow(feet.x, feet.z, feet.y + .025, feet.y - .18);
+      if (Number.isFinite(ground)) {
+        const snapped = feet.clone();
+        snapped.y = ground + .0002;
+        const contact = resolve(snapped);
+        if (!contact.wall && !contact.ceiling) {
+          feet.copy(snapped);
+          grounded = true;
+        }
+      }
+    }
+    if (grounded || (hit.ceiling && velocity.y > 0)) velocity.y = 0;
+  }
+  if (feet.y < spawn.y - 28) reset();
+  camera.position.copy(feet).addScaledVector(vertical, eye);
+  hud.textContent = (grounded ? '바닥 접촉' : '공중') + ' · ' + feet.toArray().map(x => x.toFixed(2)).join(', ');
+}
+let previous = performance.now(), accumulator = 0;
+renderer.setAnimationLoop(now => {
+  const dt = Math.min(.04, Math.max(0, (now - previous) / 1000));
+  previous = now;
+  if (world && document.pointerLockElement) {
+    accumulator += dt;
+    while (accumulator >= 1 / 60) {
+      move(1 / 60);
+      accumulator -= 1 / 60;
+    }
+  } else accumulator = 0;
+  renderer.render(scene, camera);
+});
+</script></body></html>

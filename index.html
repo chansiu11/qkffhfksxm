@@ -427,6 +427,7 @@
       body { -webkit-touch-callout:none; }
       #ingame-hud,canvas,button { -webkit-user-select:none; user-select:none; }
     </style>
+  <script src="ascent-map-download.js"></script>
 </head>
 <body>
   <div id="asset-loading" style="position:fixed;inset:0;z-index:2147483647;background:#101921;color:white;display:grid;place-content:center;text-align:center;gap:12px;font:600 18px system-ui">
@@ -915,7 +916,7 @@
           <div class="menu-feature-row"><span>◈ &nbsp; REALTIME 5 VS 5</span><span>◈ &nbsp; CUSTOM ROOMS</span><span>◈ &nbsp; CROSS PLATFORM</span></div>
           <label class="menu-setting">게임 모드 <select id="mode-choice" style="color:white;background:#182530;padding:6px" onchange="const map=document.getElementById('map-choice');setModeMaps(this.value,map,map.value);map.onchange();document.getElementById('normal-win-target').hidden=this.value!=='normal'"><option value="normal">일반전</option><option value="swift">신속플레이</option><option value="deathmatch">데스매치</option><option value="duel">난투</option></select></label><label class="menu-setting">온라인 경기 맵 <select id="map-choice" onchange="document.querySelector('.menu-hero-title em').textContent=this.value.toUpperCase()" style="color:white;background:#182530;padding:6px"><option value="ascent">어센트</option><option value="haven">헤이븐</option></select></label>
           <button type="button" class="menu-practice-btn" onclick="window.quickStartMatch(event)"><span class="menu-practice-icon">↗</span><span><b>혼자 연습하기</b><small>OFFLINE · 사격 연습장</small></span><span class="menu-practice-arrow">→</span></button>
-          <div class="menu-hero-foot"><span>ASCENT / HAVEN</span><span>MOVE WITH PURPOSE.</span></div>
+          <div class="menu-hero-foot"><a href="./ascent-3d-test.html">어센트 3D 테스트</a><span>ASCENT / HAVEN</span><span>MOVE WITH PURPOSE.</span></div>
         </section>
         <section class="menu-hub" aria-label="온라인 게임 참여">
           <div class="menu-hub-top"><div><div class="menu-kicker">01 <span>/</span>대전 설정</div><h2>게임에 참가하기</h2><p>방을 만들거나 코드로 친구의 경기에 합류하세요.</p></div><div class="menu-hub-mark">5<span>V</span>5</div></div>
@@ -6963,6 +6964,16 @@ window.setModeMaps=function(mode,select,wanted){
         const progress=document.getElementById('asset-progress');
         const skip=document.getElementById('asset-skip');
         const hint=document.getElementById('asset-skip-hint');
+        const mapStatus = document.createElement('span');
+        mapStatus.setAttribute('role','status');
+        mapStatus.textContent = 'Ascent 3D 맵 다운로드 중…';
+        status.after(mapStatus);
+        const mapReady = window.AscentModelDownload().then(() => {
+          mapStatus.textContent = 'Ascent 3D 맵 다운로드 완료';
+        }, error => {
+          mapStatus.textContent = 'Ascent 3D 맵 다운로드 실패';
+          console.warn('Ascent model download',error);
+        });
         for(const element of document.body.children)if(element!==overlay && element.tagName!=='SCRIPT')element.inert=true;
         let entered=false, skipped=false, stage='data';
         skip.hidden=true;skip.disabled=true;hint.hidden=true;
@@ -7022,6 +7033,7 @@ window.setModeMaps=function(mode,select,wanted){
           }
           await Promise.all(Array.from({length:Math.min(2,models.length)},()=>modelWorker()));
         }catch(error){console.warn('Optional startup media',error);}
+        if(!skipped)await mapReady;
         enter();
       }
       const start=knifeEditorMode?openKnifeGripEditor:prepareAssets;
