@@ -1,5 +1,5 @@
 // Runtime for the optimized Ascent glTF geometry.
-export function createAscentMeshWorld(T, model, { radius = .32, height = 1.72, offset = [0, 0, 0] } = {}) {
+export function createAscentMeshWorld(T, model, { radius = .32, height = 1.72, offset = [0, 0, 0], render = true } = {}) {
 const v = (x, y, z) => new T.Vector3(x, y, z);
 const box = () => new T.Box3();
 function build(items) {
@@ -227,5 +227,30 @@ model.traverseVisible(mesh => {
 if (!entries.length) throw new Error('Ascent has no collision meshes');
 world = build(entries);
 const scene = { background: new T.Color(0x91a8bb).convertSRGBToLinear() };
-return { collisionMeshCount: entries.length, resolve, surfaceBelow, visuals: renderBatches(entries) };
+function hitDistance(origin, direction, limit) {
+  const ray = new T.Ray(origin, direction);
+  const finish = ray.at(limit, v());
+  const bounds = box().setFromPoints([origin, finish]).expandByScalar(.0001);
+  let closest = limit;
+  eachTriangle(bounds, tri => {
+    if (!ray.intersectTriangle(tri.a, tri.b, tri.c, false, point)) return;
+    closest = Math.min(closest, origin.distanceTo(point));
+  });
+  return closest;
+}
+function resolveMovement(from, to) {
+  const position = from.clone();
+  const steps = Math.max(1, Math.ceil(from.distanceTo(to) / (radius * .3)));
+  const increment = to.clone().sub(from).multiplyScalar(1 / steps);
+  let floor = false, wall = false, ceiling = false;
+  for (let i = 0; i < steps; i++) {
+    position.add(increment);
+    const hit = resolve(position);
+    floor ||= hit.floor;
+    wall ||= hit.wall;
+    ceiling ||= hit.ceiling;
+  }
+  return { position, floor, wall, ceiling };
+}
+return { hitDistance, resolveMovement, collisionMeshCount: entries.length, resolve, surfaceBelow, visuals: render ? renderBatches(entries) : null };
 }
