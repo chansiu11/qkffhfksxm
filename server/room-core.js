@@ -158,9 +158,9 @@ function resetRound(r) {
   r.blast=null;r.blastVictims=[];
   r.drops=[]; r.dropSeq=0; r.defenderSpikeKey=null;
   r.carrier=null;
-  const [x,spawnZ]=ground.maps[r.map].labels['Attacker Side Spawn'];
-  const z=spawnZ-1.25;
-  if(!duel(r)&&r.mode!=='deathmatch')r.drops.push({key:'spawn-spike',id:'spike',x,z,y:ground.height(r.map,x,z)});
+  const [sx,spawnZ]=ground.maps[r.map].labels['Attacker Side Spawn'];
+  const [x,z,y]=ground.spikeSpawnPoint?.(r.map) ?? [sx,spawnZ-1.25,ground.height(r.map,sx,spawnZ-1.25)];
+  if(!duel(r)&&r.mode!=='deathmatch')r.drops.push({key:'spawn-spike',id:'spike',x,z,y});
   r.halfDefused = false;
   const users = roomUsers(r);
   const slots={attack:0,defense:0};

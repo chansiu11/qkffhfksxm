@@ -35,7 +35,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&family=Rajdhani:wght@600;700&family=Teko:wght@600;700&display=swap" rel="stylesheet">
   <script src="match-plans.js?v=map-barrier-layout5"></script>
   <script src="config.js?v=effect-sync2"></script>
-  <script src="firebase-peer.js?v=ascent-stairs-v3"></script>
+  <script src="firebase-peer.js?v=ascent-layout-v1"></script>
   <script src="host-transport.js?v=ascent-model-v1"></script>
   <script src="movement-physics.js?v=move25"></script>
   <script src="multiplayer-client.js?v=ascent-model-v1"></script>
@@ -3764,9 +3764,9 @@ window.setModeMaps=function(mode,select,wanted){
 
         spawnTeamsForRound();
         if(!window.MP.active&&activeMap!=='range'){
-          const [x,spawnZ]=gameGround.maps[activeMap].labels['Attacker Side Spawn'];
-          const z=spawnZ-1.25;
-          putLoot({key:'spawn-spike',id:'spike',x,z,y:gameGround.height(activeMap,x,z)},false);
+          const [sx,spawnZ]=gameGround.maps[activeMap].labels['Attacker Side Spawn'];
+          const [x,z,y]=gameGround.spikeSpawnPoint?.(activeMap) ?? [sx,spawnZ-1.25,gameGround.height(activeMap,sx,spawnZ-1.25)];
+          putLoot({key:'spawn-spike',id:'spike',x,z,y},false);
         }
         document.getElementById('hud-phase-badge').textContent = '구매 단계 — [SHOP] 버튼 또는 [B] 키로 무기를 구매하십시오';
         if(dm)showRoundBanner(activeMap.toUpperCase(),'데스매치 · 40킬 선승');
