@@ -527,8 +527,8 @@ function receive(c,m) {
     if(Math.abs(requestedFootY-p.footY)<4.0) {
       const allowed=12.0*dt+0.8;
       const step=moved>allowed?allowed/moved:1;
-      const footY=p.footY+(requestedFootY-p.footY)*step;
-      const y=footY+(requestedY-requestedFootY);
+      let footY=p.footY+(requestedFootY-p.footY)*step;
+      const eyeOffset=requestedY-requestedFootY;
       const moveX=p.x+(x-p.x)*step, moveZ=p.z+(z-p.z)*step;
       if(moved>.015) {
         p.movementSpeed=clamp(moved/dt,0,8.5);
@@ -544,7 +544,10 @@ function receive(c,m) {
       const positionChanged=Math.abs(next.x-p.x)+Math.abs(next.z-p.z)+Math.abs(footY-p.footY)>.0001;
       if(positionChanged){
         if(r.phase==='buy')applyGate();
-        ground.resolve(r.map,next,footY,r.phase==='buy'?.62:.38);
+        const meshPosition=ground.moveBetween?.(r.map,{x:p.x,y:p.footY,z:p.z},{x:next.x,y:footY,z:next.z});
+        if(meshPosition){
+          next.x=meshPosition.x;next.z=meshPosition.z;footY=meshPosition.y;
+        }else ground.resolve(r.map,next,footY,r.phase==='buy'?.62:.38);
         if(r.phase==='buy')applyGate();
       }
       if(positionChanged)for(const [id,state] of Object.entries(r.objects||{})){
@@ -557,7 +560,7 @@ function receive(c,m) {
         }
       }
       const distance=Math.hypot(next.x-p.x,next.z-p.z),dy=footY-p.footY;
-      p.x=next.x;p.z=next.z;p.y=y;p.footY=footY;
+      p.x=next.x;p.z=next.z;p.y=footY+eyeOffset;p.footY=footY;
       if(typeof m.audioRunning==='boolean'){
         const landing=Number.isSafeInteger(m.landSeq)&&m.landSeq>=0&&m.landSeq!==p.lastLandSeq&&m.audioGrounded===true;
         if(landing){
