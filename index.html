@@ -1473,7 +1473,7 @@
       renderer.setPixelRatio(renderQuality.dpr);
       renderer.setSize(gameViewport.width,gameViewport.height,false);
       // High resolution cascaded shadows cost more than the whole map on low-power phones.
-      renderer.shadowMap.enabled = !coarseDevice;
+      renderer.shadowMap.enabled = false;
       renderer.shadowMap.type = THREE.PCFShadowMap;
 
       const scene = new THREE.Scene();
