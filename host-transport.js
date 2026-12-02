@@ -140,7 +140,9 @@ function make(mp){
   }
   function getWorker(){
     if(worker)return;
-    try{worker=new Worker('host-runtime.js?v=effect-sync2');}catch(_){return;}
+    const runtime = new URL('host-runtime.js?v=ascent-model-v1', document.baseURI);
+    if (room?.mapGeometry === 'ascent-model-v1') runtime.searchParams.set('ascent-mesh-test','1');
+    try{worker=new Worker(runtime);}catch(_){return;}
     const activeWorker=worker;
     worker.onmessage=e=>{
       if(worker!==activeWorker)return;
@@ -283,7 +285,9 @@ function make(mp){
   function update(lobby){
     if(room&&room.code!==lobby.code)reset();
     const oldHost=room?.host;
+    const geometryChanged=room?.mapGeometry!==lobby.mapGeometry;
     room=lobby;
+    if(geometryChanged && !room.started)stopWorker();
     if(mode&&!room.hostMode)fallback();
     if(oldHost&&oldHost!==room.host&&!mode){for(const id of [...links.keys()])clearLink(id);stopWorker();}
     const me=room.players.find(p=>p.id===mp.myId);

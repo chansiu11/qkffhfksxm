@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="ko">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ascent 충돌 테스트</title><script src="ascent-map-download.js"></script>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#13212a;color:#fff;font:15px system-ui}canvas{display:block}
+section{position:fixed;top:16px;left:16px;max-width:calc(100vw - 32px);background:#101a22ef;border:1px solid #70858f;border-radius:12px;padding:16px}
+h1{font-size:20px;margin:0 0 12px}p{margin:10px 0}button,input{font:inherit}button{padding:6px 12px}
+#aim{position:fixed;top:50%;left:50%;translate:-50% -50%;pointer-events:none;text-shadow:0 0 4px #000}
+body.playing section{display:none}#hud{position:fixed;bottom:16px;left:16px;background:#101a22df;padding:8px 12px;pointer-events:none}
+</style></head>
+<body>
+<section><h1>Ascent 충돌 테스트</h1>
+<button id="play" disabled>걷기 시작</button>
+<p id="status" role="status">Ascent 3D 맵을 불러오는 중…</p>
+<p>WASD 이동 · Space 점프 · 마우스 시점 · R 시작점 · Esc 마우스 해제</p>
+</section><div id="aim">+</div><output id="hud" hidden></output>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script><script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script type="module">
+import { createAscentMeshWorld } from './ascent-mesh-world.mjs';
+const T = THREE;
+const v = (x, y, z) => new T.Vector3(x, y, z);
+const status = document.querySelector('#status');
+const play = document.querySelector('#play');
+const hud = document.querySelector('#hud');
+const scene = new T.Scene();
+scene.background = new T.Color(0x91a8bb).convertSRGBToLinear();
+const camera = new T.PerspectiveCamera(75, 1, .08, 205);
+camera.rotation.order = 'YXZ';
+scene.add(new T.HemisphereLight(0xfff5e4, 0x888e9b, 1.35));
+const sun = new T.DirectionalLight(0xfff0df, 1);
+sun.position.set(4, 10, -3);
+scene.add(sun);
+const renderer = new T.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
+renderer.outputEncoding = T.sRGBEncoding;
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1));
+document.body.prepend(renderer.domElement);
+function resize() {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+}
+resize();
+addEventListener('resize', resize);
+
+const radius = .32, height = 1.72, eye = 1.57, stepHeight = .32;
+const feet = v(0, 0, 0), spawn = v(), velocity = v(0, 0, 0);
+const vertical = v(0, 1, 0);
+let world, grounded = false;
+const resolve = position => world.resolve(position);
+const surfaceBelow = (x, z, top, bottom) => world.surfaceBelow(x, z, top, bottom);
+function chooseSpawn() {
+  for (const [x, z] of [[0, -8], [-8, -12], [36, -14], [50, -49], [28, -92]]) {
+    const y = surfaceBelow(x, z, 6, -5);
+    if (!Number.isFinite(y)) continue;
+    const candidate = v(x, y + .012, z);
+    if (!resolve(candidate).overlap) return candidate;
+  }
+  throw new Error('모델에서 플레이어가 설 시작점을 찾지 못했습니다.');
+}
+function reset() {
+  feet.copy(spawn);
+  velocity.set(0, 0, 0);
+  grounded = false;
+  camera.rotation.set(0, 0, 0);
+  camera.position.copy(feet).addScaledVector(vertical, eye);
+}
+async function openMap(file) {
+  let buffer = await file.arrayBuffer();
+  if (new Uint8Array(buffer, 0, 2)[0] === 0x1f && new Uint8Array(buffer, 0, 2)[1] === 0x8b) {
+    buffer = await new Response(new Blob([buffer]).stream()
+      .pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  }
+  const gltf = await new Promise((ok, fail) => new T.GLTFLoader().parse(buffer, '', ok, fail));
+  world = createAscentMeshWorld(T, gltf.scene, { radius, height });
+  spawn.copy(chooseSpawn());
+  scene.add(world.visuals);
+  reset();
+  hud.hidden = false;
+  return world.collisionMeshCount;
+}
+(async () => {
+  try {
+    const count = await openMap(await window.AscentModelDownload());
+    status.textContent = 'Ascent · 충돌 메시 ' + count.toLocaleString() + '개';
+    play.disabled = false;
+  } catch (error) {
+    status.textContent = '불러오기 실패 · ' + error.message;
+    console.error(error);
+  }
+})();
+const keys = new Set();
+let jumping = false;
+play.onclick = () => renderer.domElement.requestPointerLock();
+document.addEventListener('pointerlockchange', () => {
+  document.body.classList.toggle('playing', document.pointerLockElement === renderer.domElement);
+  keys.clear();
+  jumping = false;
+});
+document.addEventListener('mousemove', event => {
+  if (!document.pointerLockElement) return;
+  camera.rotation.y -= event.movementX * .002;
+  camera.rotation.x = T.MathUtils.clamp(camera.rotation.x - event.movementY * .002, -1.55, 1.55);
+});
+addEventListener('keydown', event => {
+  if (!document.pointerLockElement) return;
+  keys.add(event.code);
+  if (event.code === 'Space') {
+    event.preventDefault();
+    if (!event.repeat) jumping = true;
+  }
+  if (event.code === 'KeyR') reset();
+});
+addEventListener('keyup', event => keys.delete(event.code));
+addEventListener('blur', () => { keys.clear(); jumping = false; });
+function move(dt) {
+  const forward = Number(keys.has('KeyW')) - Number(keys.has('KeyS'));
+  const side = Number(keys.has('KeyD')) - Number(keys.has('KeyA'));
+  const yaw = camera.rotation.y;
+  const speed = 5.4 / Math.max(1, Math.hypot(forward, side));
+  velocity.x = (side * Math.cos(yaw) - forward * Math.sin(yaw)) * speed;
+  velocity.z = (-side * Math.sin(yaw) - forward * Math.cos(yaw)) * speed;
+  if (jumping && grounded) { velocity.y = 5.2; grounded = false; }
+  jumping = false;
+  velocity.y = Math.max(-24, velocity.y - 16 * dt);
+  const steps = Math.max(1, Math.ceil(velocity.length() * dt / .09));
+  const fraction = dt / steps;
+  for (let i = 0; i < steps; i++) {
+    const wasSupported = grounded;
+    const dx = velocity.x * fraction, dz = velocity.z * fraction;
+    if (dx || dz) {
+      const before = feet.clone();
+      feet.x += dx; feet.z += dz;
+      const hit = resolve(feet);
+      if (hit.wall && grounded) {
+        const raised = before.clone().addScaledVector(vertical, stepHeight);
+        if (!resolve(raised).overlap) {
+          raised.x += dx; raised.z += dz;
+          if (!resolve(raised).wall) {
+            const y = surfaceBelow(raised.x, raised.z, before.y + stepHeight, before.y - .02);
+            if (Number.isFinite(y)) {
+              raised.y = y + .008;
+              if (!resolve(raised).wall) feet.copy(raised);
+            }
+          }
+        }
+      }
+    }
+    feet.y += velocity.y * fraction;
+    const hit = resolve(feet);
+    grounded = hit.floor && velocity.y <= 0;
+    if (!grounded && wasSupported && velocity.y <= 0) {
+      const ground = surfaceBelow(feet.x, feet.z, feet.y + .025, feet.y - .18);
+      if (Number.isFinite(ground)) {
+        const snapped = feet.clone();
+        snapped.y = ground + .0002;
+        const contact = resolve(snapped);
+        if (!contact.wall && !contact.ceiling) {
+          feet.copy(snapped);
+          grounded = true;
+        }
+      }
+    }
+    if (grounded || (hit.ceiling && velocity.y > 0)) velocity.y = 0;
+  }
+  if (feet.y < spawn.y - 28) reset();
+  camera.position.copy(feet).addScaledVector(vertical, eye);
+  hud.textContent = (grounded ? '바닥 접촉' : '공중') + ' · ' + feet.toArray().map(x => x.toFixed(2)).join(', ');
+}
+let previous = performance.now(), accumulator = 0;
+renderer.setAnimationLoop(now => {
+  const dt = Math.min(.04, Math.max(0, (now - previous) / 1000));
+  previous = now;
+  if (world && document.pointerLockElement) {
+    accumulator += dt;
+    while (accumulator >= 1 / 60) {
+      move(1 / 60);
+      accumulator -= 1 / 60;
+    }
+  } else accumulator = 0;
+  renderer.render(scene, camera);
+});
+</script></body></html>

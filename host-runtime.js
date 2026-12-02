@@ -1,7 +1,7 @@
 /* Dedicated browser worker: uses the same room engine as Render. */
 'use strict';
 self.window=self;
-importScripts('match-plans.js?v=audio22','config.js?v=effect-sync2','shotgun-pellets.js','shooting-spread.js?v=weapon-leg-values2','melee-rules.js','server/room-core.js?v=effect-sync2');
+importScripts('match-plans.js?v=audio22','config.js?v=effect-sync2','shotgun-pellets.js','shooting-spread.js?v=weapon-leg-values2','melee-rules.js','server/room-core.js?v=ascent-model-v1');
 self.module={exports:{}};
 importScripts('server/hit-registry.js?v=remote-pose-sync');
 const registry=self.module.exports;
@@ -12,8 +12,10 @@ let core=null,room=null,timer=null;
 const forbidden=new Set(['create','join','resume','leave','start','host_opt','host_signal','host_input','host_output','host_abort','host_finish']);
 function send(peer,data){if(!peer||peer.closed)return false;postMessage({type:'output',to:peer.id,data});return true;}
 function remove(peer){if(!peer||peer.closed)return;peer.closed=true;peers.delete(peer.id);room?.players.delete(peer.id);if(room)core.broadcastLobby(room);}
-fetch('server/weapons.json?v=armory20').then(r=>{if(!r.ok)throw Error('catalog unavailable');return r.json();}).then(catalog=>{
-  core=createRoomCore({rooms,send,close:standalone?detach:remove,crypto:{randomBytes(size){const bytes=self.crypto.getRandomValues(new Uint8Array(size));return {toString:()=>Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('')};}},catalog,ground:AscentGround,
+fetch('server/weapons.json?v=armory20').then(r=>{if(!r.ok)throw Error('catalog unavailable');return r.json();}).then(async catalog=>{
+  const ground = new URL(self.location.href).searchParams.get('ascent-mesh-test') === '1'
+    ? await loadTestGround() : AscentGround;
+  core=createRoomCore({rooms,send,close:standalone?detach:remove,crypto:{randomBytes(size){const bytes=self.crypto.getRandomValues(new Uint8Array(size));return {toString:()=>Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('')};}},catalog,ground,
     ShotgunPellets,ShootingSpread,MeleeRules,...registry,
     sendSnapshot(r,state,defenseState){
       const attack={ids:[],data:state},defense={ids:[],data:defenseState};
@@ -73,4 +75,16 @@ function detach(c,immediate){
   };
   if(immediate)expire();
   else {p.rejoinTimer=setTimeout(expire,120000);core.broadcastLobby(r);}
+}
+
+async function loadTestGround() {
+  importScripts('vendor/ascent-gltf-r128.js');
+  const [{ createAscentMeshWorld }, { withAscentGeometry, ASCENT_MODEL_OFFSET }, { ascentGeometryQueries }, response] =
+    await Promise.all([import('./ascent-mesh-world.mjs'), import('./ascent-room-ground.mjs'),
+      import('./ascent-geometry-queries.mjs'), fetch('assets/maps/ascent-optimized-v1.glbz')]);
+  if (!response.ok || !response.body) throw Error('Ascent model unavailable');
+  const buffer = await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  const { scene } = await new Promise((ok, fail) => new THREE.GLTFLoader().parse(buffer, '', ok, fail));
+  const world = createAscentMeshWorld(THREE, scene, { offset: ASCENT_MODEL_OFFSET, render: false });
+  return withAscentGeometry(AscentGround, ascentGeometryQueries(THREE, world));
 }

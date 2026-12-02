@@ -1,6 +1,5 @@
 name: Deploy FPS client to GitHub Pages
 on:
-  # Automatic publication is handled by the configured Pages branch build.
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,10 +20,10 @@ jobs:
       - name: Prepare public files
         run: |
           mkdir -p public/server
-          cp index.html asset-cache-worker.js menu.css match-plans.js config.js multiplayer-client.js weapon-viewmodels.js ads-system.js \
+          cp index.html ascent-3d-test.html ascent-map-download.js ascent-mesh-world.mjs ascent-room-ground.mjs ascent-geometry-queries.mjs asset-cache-worker.js menu.css match-plans.js config.js multiplayer-client.js weapon-viewmodels.js ads-system.js \
             firebase-peer.js host-runtime.js host-transport.js movement-physics.js match-samples.js shotgun-pellets.js shooting-spread.js melee-rules.js crosshair-profile.js crosshair-ui.js public/
           mkdir -p public/assets
-          cp -r assets/weapons assets/characters public/assets/
+          cp -r assets/weapons assets/characters assets/maps public/assets/
           cp -r refs vendor public/
           cp server/room-core.js server/hit-registry.js server/weapons.json public/server/
           cp -r audio public/audio

@@ -35,10 +35,10 @@
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&family=Rajdhani:wght@600;700&family=Teko:wght@600;700&display=swap" rel="stylesheet">
   <script src="match-plans.js?v=map-barrier-layout5"></script>
   <script src="config.js?v=effect-sync2"></script>
-  <script src="firebase-peer.js?v=room-recovery-20261201b"></script>
-  <script src="host-transport.js?v=effect-sync2"></script>
+  <script src="firebase-peer.js?v=ascent-model-v1"></script>
+  <script src="host-transport.js?v=ascent-model-v1"></script>
   <script src="movement-physics.js?v=move25"></script>
-  <script src="multiplayer-client.js?v=pose-recovery-20261201"></script>
+  <script src="multiplayer-client.js?v=ascent-model-v1"></script>
   <link rel="stylesheet" href="menu.css" />
   <!-- Three.js r128 -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -427,6 +427,7 @@
       body { -webkit-touch-callout:none; }
       #ingame-hud,canvas,button { -webkit-user-select:none; user-select:none; }
     </style>
+  <script src="ascent-map-download.js"></script>
 </head>
 <body>
   <div id="asset-loading" style="position:fixed;inset:0;z-index:2147483647;background:#101921;color:white;display:grid;place-content:center;text-align:center;gap:12px;font:600 18px system-ui">
@@ -915,7 +916,7 @@
           <div class="menu-feature-row"><span>◈ &nbsp; REALTIME 5 VS 5</span><span>◈ &nbsp; CUSTOM ROOMS</span><span>◈ &nbsp; CROSS PLATFORM</span></div>
           <label class="menu-setting">게임 모드 <select id="mode-choice" style="color:white;background:#182530;padding:6px" onchange="const map=document.getElementById('map-choice');setModeMaps(this.value,map,map.value);map.onchange();document.getElementById('normal-win-target').hidden=this.value!=='normal'"><option value="normal">일반전</option><option value="swift">신속플레이</option><option value="deathmatch">데스매치</option><option value="duel">난투</option></select></label><label class="menu-setting">온라인 경기 맵 <select id="map-choice" onchange="document.querySelector('.menu-hero-title em').textContent=this.value.toUpperCase()" style="color:white;background:#182530;padding:6px"><option value="ascent">어센트</option><option value="haven">헤이븐</option></select></label>
           <button type="button" class="menu-practice-btn" onclick="window.quickStartMatch(event)"><span class="menu-practice-icon">↗</span><span><b>혼자 연습하기</b><small>OFFLINE · 사격 연습장</small></span><span class="menu-practice-arrow">→</span></button>
-          <div class="menu-hero-foot"><span>ASCENT / HAVEN</span><span>MOVE WITH PURPOSE.</span></div>
+          <div class="menu-hero-foot"><a href="./ascent-3d-test.html">어센트 3D 테스트</a><span>ASCENT / HAVEN</span><span>MOVE WITH PURPOSE.</span></div>
         </section>
         <section class="menu-hub" aria-label="온라인 게임 참여">
           <div class="menu-hub-top"><div><div class="menu-kicker">01 <span>/</span>대전 설정</div><h2>게임에 참가하기</h2><p>방을 만들거나 코드로 친구의 경기에 합류하세요.</p></div><div class="menu-hub-mark">5<span>V</span>5</div></div>
@@ -1649,7 +1650,37 @@
       /* =========================================================================
        * 4. AUTHENTIC ASCENT (어센트) GEOMETRY, INDOOR HALLS & MULTI-LAYER PHYSICS
        * ========================================================================= */
-      const MAP_LIMIT = AscentGround.limit;
+      let gameGround = window.AscentGround;
+      let testMeshPromise, testMeshWorld;
+
+      async function prepareOnlineAscentMesh() {
+        if (!testMeshPromise) testMeshPromise = (async () => {
+          const [{ createAscentMeshWorld }, { withAscentGeometry, ASCENT_MODEL_OFFSET }, { ascentGeometryQueries }, file] =
+            await Promise.all([import('./ascent-mesh-world.mjs'), import('./ascent-room-ground.mjs'),
+              import('./ascent-geometry-queries.mjs'), window.AscentModelDownload()]);
+          const decoded = await new Response(file.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+          const { scene } = await new Promise((ok, fail) => new THREE.GLTFLoader().parse(decoded, '', ok, fail));
+          const world = createAscentMeshWorld(THREE, scene, { offset: ASCENT_MODEL_OFFSET, radius: .38 });
+          return { world, ground: withAscentGeometry(window.AscentGround, ascentGeometryQueries(THREE, world)) };
+        })().catch(error => { testMeshPromise = null; throw error; });
+        const loaded = await testMeshPromise;
+        return () => {
+          gameGround = loaded.ground;
+          testMeshWorld = loaded.world;
+          selectMap('ascent', true);
+        };
+      }
+      async function enableLocalAscentMesh() {
+        (await prepareOnlineAscentMesh())();
+      }
+      function disableLocalAscentMesh() {
+        if (!testMeshWorld) return;
+        ascentGroup.remove(testMeshWorld.visuals);
+        testMeshWorld = null;
+        gameGround = window.AscentGround;
+        if (activeMap === 'ascent') selectMap('ascent', true);
+      }
+      const MAP_LIMIT = gameGround.limit;
       const EYE_HEIGHT = 1.65;
       const STEP_HEIGHT = 0.58;
 
@@ -1865,7 +1896,7 @@
           new THREE.MeshStandardMaterial({color,roughness:1,flatShading:true}));
         const crown=new THREE.IcosahedronGeometry(1,1);
         for(const [x,z,h] of [[36.9,-24.2,6.4],[35.6,-39.6,5.7]]){
-          const y=AscentGround.height('ascent',x,z);
+          const y=gameGround.height('ascent',x,z);
           const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.31,.58,h,9),bark);
           trunk.position.set(x,y+h/2,z);ascentLandmarks.add(trunk);
           for(const [i,[dx,dy,dz,size]] of [[0,0,0,2.7],[-1.8,-.55,.45,1.95],[1.55,-.4,.9,2],[.35,.35,-1.4,2]].entries()){
@@ -1888,7 +1919,7 @@
         ctx.fillStyle='#d9caa5';ctx.fillRect(599,96,9,4);
         const mural=new THREE.Mesh(new THREE.PlaneGeometry(11,4.55),
           new THREE.MeshStandardMaterial({map:new THREE.CanvasTexture(canvas),transparent:true,depthWrite:false,roughness:1}));
-        mural.position.set(-28,AscentGround.height('ascent',-28,-47)+4.75,-47.32);
+        mural.position.set(-28,gameGround.height('ascent',-28,-47)+4.75,-47.32);
         ascentLandmarks.add(mural);
       }
       let havenScenery;
@@ -1908,11 +1939,11 @@
           const crown=new THREE.IcosahedronGeometry(1,1);
           const trunkGeometry=new THREE.CylinderGeometry(.38,.67,1,8);
           const trunks=new THREE.MeshStandardMaterial({color:0x655540,roughness:1});
-          const walls=AscentGround.maps.haven.parts.filter(p=>['temple','havenPlaster','wall'].includes(p.kind));
+          const walls=gameGround.maps.haven.parts.filter(p=>['temple','havenPlaster','wall'].includes(p.kind));
           for(const [anchorX,anchorZ] of [[-57,4],[-53,-28],[51,-12],[12,29],[20,19],[-32,15]]){
             // Root each tree in the bank behind its nearest boundary wall.
             const closest=walls.reduce((best,p)=>Math.hypot(p.x-anchorX,p.z-anchorZ)<Math.hypot(best.x-anchorX,best.z-anchorZ)?p:best);
-            const x=closest.x,z=closest.z,ground=AscentGround.height('haven',x,z);
+            const x=closest.x,z=closest.z,ground=gameGround.height('haven',x,z);
             const y=Math.max(ground+8.1,closest.t+.95);
             const trunk=new THREE.Mesh(trunkGeometry,trunks);
             trunk.scale.y=y-ground;trunk.position.set(x,(ground+y)/2,z);havenScenery.add(trunk);
@@ -1926,11 +1957,21 @@
         ascentGroup.add(havenScenery);
       }
       function buildMatchMap(id) {
-        const map=AscentGround.maps[id], floor=new THREE.PlaneGeometry(180,180,90,90);
+        if (id === 'ascent' && testMeshWorld) {
+          ascentGroup.add(testMeshWorld.visuals);
+          mapTargetMeshes.push(testMeshWorld.visuals);
+          for (const [name, polygon] of Object.entries(gameGround.maps.ascent.plant)) {
+            const y = gameGround.maps.ascent.sites[name][2];
+            const points = polygon.map(([x,z]) => new THREE.Vector3(x,y+.065,z));
+            ascentGroup.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(points),plantMark));
+          }
+          return;
+        }
+        const map=gameGround.maps[id], floor=new THREE.PlaneGeometry(180,180,90,90);
         const arenaTint={arenaA:[.50,.58,.60],arenaB:[.68,.57,.42],arenaC:[.53,.51,.65]}[id];
         floor.rotateX(-Math.PI/2);
         const pos=floor.attributes.position;
-        for(let i=0;i<pos.count;i++)pos.setY(i,AscentGround.height(id,pos.getX(i),pos.getZ(i)));
+        for(let i=0;i<pos.count;i++)pos.setY(i,gameGround.height(id,pos.getX(i),pos.getZ(i)));
         {
           const colors=[];
           for(let i=0;i<pos.count;i++){
@@ -1990,7 +2031,7 @@
           ascentGroup.add(group);mapTargetMeshes.push(group);
         }
         for(const [name,[x,z]] of Object.entries(map.sites)){
-          const eye=new THREE.Vector3(x,AscentGround.height(id,x,z)+2.6,z);
+          const eye=new THREE.Vector3(x,gameGround.height(id,x,z)+2.6,z);
           ascentGroup.updateMatrixWorld(true);
           const wall=new THREE.Raycaster(eye,new THREE.Vector3(0,0,-1),1,35).intersectObjects(mapTargetMeshes,false)[0];
           if(wall && Math.abs(wall.face.normal.y)<.1){
@@ -2003,7 +2044,7 @@
           const points=[];
           poly.forEach(([x,z],i)=>{
             const [nx,nz]=poly[(i+1)%poly.length],n=Math.ceil(Math.hypot(nx-x,nz-z));
-            for(let j=0;j<n;j++){const px=x+(nx-x)*j/n,pz=z+(nz-z)*j/n;points.push(new THREE.Vector3(px,AscentGround.height(id,px,pz)+.05,pz));}
+            for(let j=0;j<n;j++){const px=x+(nx-x)*j/n,pz=z+(nz-z)*j/n;points.push(new THREE.Vector3(px,gameGround.height(id,px,pz)+.05,pz));}
           });
           ascentGroup.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(points),plantMark));
         }
@@ -2017,19 +2058,19 @@
         map: makeBuyBarrierTexture(), transparent:true, opacity:.86, side:THREE.DoubleSide
       });
       function buildRoundObjects(map) {
-        for (const [axis,line,start,end,side] of AscentGround.gates[map]) {
+        for (const [axis,line,start,end,side] of gameGround.gates[map]) {
           const mid=(start+end)/2;
           const mesh=new THREE.Mesh(new THREE.PlaneGeometry(end-start,6),gateMaterial);
           if (axis==='x') mesh.rotation.y=Math.PI/2;
           const z=axis==='x'?mid:line;
-          mesh.position.set(axis==='x'?line:mid,3+AscentGround.height(map,axis==='x'?line:mid,z),z);
+          mesh.position.set(axis==='x'?line:mid,3+gameGround.height(map,axis==='x'?line:mid,z),z);
           mesh.userData.buySide=side;
           barrierGroup.add(mesh);
         }
       }
 
       function registerMapObjects(map) {
-        for(const [id,item] of Object.entries(AscentGround.interactives[map])){
+        for(const [id,item] of Object.entries(gameGround.interactives[map])){
           const [l,r,b,t,n,f]=item.box;
           const lift=item.lift||0;
           const part=addSolidBox3D((l+r)/2,(n+f)/2,r-l,f-n,b+lift,t+lift,
@@ -2051,7 +2092,7 @@
             part.indicator=indicator;
             const [x,z]=item.switchAt;
             const switchMesh=new THREE.Mesh(new THREE.BoxGeometry(.28,.16,.21),new THREE.MeshBasicMaterial({color:0x38e2c7}));
-            switchMesh.position.set(x,AscentGround.height(map,x,z)+item.switchHeight,z);
+            switchMesh.position.set(x,gameGround.height(map,x,z)+item.switchHeight,z);
             const mount=new THREE.Mesh(new THREE.BoxGeometry(.43,.25,.35),matDarkMetal);
             mount.position.y=-.085;switchMesh.add(mount);
             const handle=new THREE.Mesh(new THREE.BoxGeometry(.11,.27,.13),parapet);
@@ -2100,7 +2141,7 @@ window.setModeMaps=function(mode,select,wanted){
 };
       let activeMap = 'ascent';
       buildMatchMap('ascent');
-      function selectMap(id) {
+      function selectMap(id, force = false) {
         const next = ['haven','range','arenaA','arenaB','arenaC'].includes(id) ? id : 'ascent';
         document.querySelector('.room-map-card h3').textContent = next.toUpperCase();
         const arenaDescription={arenaA:'세 갈래 진입로',arenaB:'넓은 측면 우회로',arenaC:'중앙 구조물을 둘러싼 순환 통로'};
@@ -2108,11 +2149,12 @@ window.setModeMaps=function(mode,select,wanted){
         for(const id of ['radar-map-name','room-map-name']) document.getElementById(id).textContent=next.toUpperCase();
         document.querySelector('.room-map-graphic').hidden=next!=='ascent';
         document.querySelector('[onclick^="window.teleportTo"]').parentElement.parentElement.hidden=next==='haven';
-        if (activeMap === next) return;
+        if (activeMap === next && !force) return;
         activeMap = next;
         mapObjects.clear();
         if(ascentLandmarks)ascentGroup.remove(ascentLandmarks);
         if(havenScenery)ascentGroup.remove(havenScenery);
+        if (testMeshWorld) ascentGroup.remove(testMeshWorld.visuals);
         for (const group of [ascentGroup,barrierGroup]) {
           group.traverse(obj => obj.geometry?.dispose());
           group.clear();
@@ -2123,16 +2165,19 @@ window.setModeMaps=function(mode,select,wanted){
       }
 
       function getSurfaceSupport(x, z, currentFootY) {
-        let bestY = Math.max(AscentGround.height(activeMap,x,z),AscentGround.stairHeight(activeMap,x,z,currentFootY));
+        let bestY = activeMap === 'ascent' && testMeshWorld
+          ? testMeshWorld.surfaceBelow(x,z,currentFootY+.28,currentFootY-2)
+          : Math.max(gameGround.height(activeMap,x,z),gameGround.stairHeight(activeMap,x,z,currentFootY));
+        if (!Number.isFinite(bestY)) bestY = -5;
         let bestCallout = activeMap.toUpperCase(), nearest=Infinity;
-        for(const [name,[cx,cz]] of Object.entries(AscentGround.maps[activeMap]?.labels||{})){
+        for(const [name,[cx,cz]] of Object.entries(gameGround.maps[activeMap]?.labels||{})){
           const dist=(x-cx)**2+(z-cz)**2;
           if(dist<nearest){nearest=dist;bestCallout=name.toUpperCase();}
         }
         for (let i = 0; i < walkableSurfaces.length; i++) {
           const s = walkableSurfaces[i];
           if (x >= s.minX && x <= s.maxX && z >= s.minZ && z <= s.maxZ) {
-            let surfY = s.yStart === 0 && s.yEnd === 0 ? (AscentGround.height(activeMap,x,z)) : s.yStart;
+            let surfY = s.yStart === 0 && s.yEnd === 0 ? (gameGround.height(activeMap,x,z)) : s.yStart;
             if (s.slopeAxis === 'x') {
               const t = Math.max(0, Math.min(1, (x - s.minX) / (s.maxX - s.minX)));
               surfY = s.yStart + (s.yEnd - s.yStart) * t;
@@ -2152,7 +2197,7 @@ window.setModeMaps=function(mode,select,wanted){
       function resolveCollisions3D(pos, footY, radius, isBuyPhase, side) {
         pos.x = Math.max(-MAP_LIMIT + 1.6, Math.min(MAP_LIMIT - 1.6, pos.x));
         pos.z = Math.max(-MAP_LIMIT + 1.6, Math.min(MAP_LIMIT - 1.6, pos.z));
-        AscentGround.resolve(activeMap,pos,footY,radius);
+        gameGround.resolve(activeMap,pos,footY,radius);
         const pMinY = footY + 0.15;
         const pMaxY = footY + 1.62;
         for (let i = 0; i < wallBoxes3D.length; i++) {
@@ -2321,7 +2366,7 @@ window.setModeMaps=function(mode,select,wanted){
         if(id==='spike')autoSpikePickupAfter=performance.now()+700;
         if(window.MP.active){window.MP.send({type:'drop_item',item:id});return;}
         const x=player.pos.x-Math.sin(player.yaw)*1.3,z=player.pos.z-Math.cos(player.yaw)*1.3;
-        putLoot({key:'local-'+(++dropSerial),id,x,z,y:AscentGround.height(activeMap,x,z),saved:w,yaw:player.yaw});
+        putLoot({key:'local-'+(++dropSerial),id,x,z,y:gameGround.height(activeMap,x,z),saved:w,yaw:player.yaw});
         if(spikeInHand){offlineCarrier=false;setSpikeHeld(false);}
         else{player[w.slot]=null;window.switchWeaponSlot(player.secondary?'secondary':player.primary?'primary':'knife');}
       }
@@ -3172,8 +3217,8 @@ window.setModeMaps=function(mode,select,wanted){
       }
 
       function spawnTeamsForRound() {
-        const map=AscentGround.maps[activeMap]||AscentGround.maps.ascent;
-        const worldRoute=r=>r.map(([x,z])=>new THREE.Vector3(x,AscentGround.height(activeMap,x,z),z));
+        const map=gameGround.maps[activeMap]||gameGround.maps.ascent;
+        const worldRoute=r=>r.map(([x,z])=>new THREE.Vector3(x,gameGround.height(activeMap,x,z),z));
         const attackRoutes=map.routes.attack.map(worldRoute);
         const defenseRoutes=map.routes.defense.map(worldRoute);
         bots.forEach(b => scene.remove(b.group));
@@ -3181,7 +3226,7 @@ window.setModeMaps=function(mode,select,wanted){
 
         const isAtk = roomState.playerSide === 'attack';
         const [x,z]=map.labels[isAtk?'Attacker Side Spawn':'Defender Side Spawn'];
-        player.footY=AscentGround.height(activeMap,x,z);
+        player.footY=gameGround.height(activeMap,x,z);
         player.pos.set(x,player.footY+EYE_HEIGHT,z);
         player.yaw=isAtk?0:Math.PI;player.pitch=0;player.taggedAt=undefined;
         player.vel.set(0, 0, 0);
@@ -3717,9 +3762,9 @@ window.setModeMaps=function(mode,select,wanted){
 
         spawnTeamsForRound();
         if(!window.MP.active&&activeMap!=='range'){
-          const [x,spawnZ]=AscentGround.maps[activeMap].labels['Attacker Side Spawn'];
+          const [x,spawnZ]=gameGround.maps[activeMap].labels['Attacker Side Spawn'];
           const z=spawnZ-1.25;
-          putLoot({key:'spawn-spike',id:'spike',x,z,y:AscentGround.height(activeMap,x,z)},false);
+          putLoot({key:'spawn-spike',id:'spike',x,z,y:gameGround.height(activeMap,x,z)},false);
         }
         document.getElementById('hud-phase-badge').textContent = '구매 단계 — [SHOP] 버튼 또는 [B] 키로 무기를 구매하십시오';
         if(dm)showRoundBanner(activeMap.toUpperCase(),'데스매치 · 40킬 선승');
@@ -3901,6 +3946,7 @@ window.setModeMaps=function(mode,select,wanted){
       };
 
       window.openEntryScreen = function (e) {
+        disableLocalAscentMesh();
         resetRoundStartAudio();
         clearTimeout(roundTransitionTimer);roundTransitionTimer=0;roundTransitionDeadline=0;
         clearGroundDisplays();
@@ -3933,6 +3979,7 @@ window.setModeMaps=function(mode,select,wanted){
       };
 
       window.openWaitingLobby = function (e) {
+        disableLocalAscentMesh();
         resetRoundStartAudio();
         clearTimeout(roundTransitionTimer);roundTransitionTimer=0;roundTransitionDeadline=0;
         clearGroundDisplays();
@@ -3954,7 +4001,8 @@ window.setModeMaps=function(mode,select,wanted){
         syncCheatPermissionUI();
       };
 
-      window.createLocalGame = function(e) {
+      let preparingLocalAscent = false;
+      window.createLocalGame = async function(e) {
         e?.stopPropagation();
         const mode=document.getElementById('mode-choice').value;
         const map=document.getElementById('map-choice').value;
@@ -3969,7 +4017,18 @@ window.setModeMaps=function(mode,select,wanted){
         document.querySelectorAll('#buy-shop-overlay button[onclick*="buyItem"] > span:last-child').forEach(price=>{
           if(price.dataset.original!==undefined)price.textContent=price.dataset.original;
         });
-        selectMap(map);
+        if (map === 'ascent') {
+          if (preparingLocalAscent) return;
+          preparingLocalAscent = true;
+          try {
+            window.MP.status('Ascent 3D 맵을 준비하는 중…');
+            await enableLocalAscentMesh();
+          } catch (error) {
+            window.MP.status('Ascent 3D 맵을 열지 못했습니다. 다시 시도하세요.',true);
+            console.error(error);
+            return;
+          } finally { preparingLocalAscent = false; }
+        } else selectMap(map);
         window.MP.status('로컬 AI 게임 · Render 연결 없음');
         launchAscentMatchImmediate();
       };
@@ -5497,9 +5556,9 @@ window.setModeMaps=function(mode,select,wanted){
           blastStartId=p.startedAt;blastAt=now-elapsed;
           blast.position.set(p.x,p.y,p.z);
           stopSpikeClip('countdown');spikeMesh.visible=false;
-          if(elapsed<AscentGround.spikeBlastGrowMs+1570)playSpikeClip('boom','result',p.x,p.y,p.z,false);
+          if(elapsed<gameGround.spikeBlastGrowMs+1570)playSpikeClip('boom','result',p.x,p.y,p.z,false);
         }else blastAt=Math.min(blastAt,now-elapsed);
-        blast.scale.setScalar(AscentGround.spikeBlastRadiusAt(now-blastAt));
+        blast.scale.setScalar(gameGround.spikeBlastRadiusAt(now-blastAt));
         blast.visible=matchState.inMatch;
       }
       function spikeRoundResult(reason, blastPosition) {
@@ -5507,14 +5566,14 @@ window.setModeMaps=function(mode,select,wanted){
         const p=blastPosition||matchState.spikePos;
         if (/defused|해체/i.test(reason))playSpikeClip('defused','result',p.x,p.y,p.z,false);
         else if (/detonat|explod|explosion|폭발/i.test(reason)) {
-          if(Number.isFinite(p.startedAt))syncBlastVisual(p,p.startedAt+AscentGround.spikeBlastGrowMs);
+          if(Number.isFinite(p.startedAt))syncBlastVisual(p,p.startedAt+gameGround.spikeBlastGrowMs);
           else if(!Number.isFinite(blastAt)){
             const startedAt=performance.now();
-            syncBlastVisual({x:p.x,y:p.y,z:p.z,startedAt},startedAt+AscentGround.spikeBlastGrowMs);
+            syncBlastVisual({x:p.x,y:p.y,z:p.z,startedAt},startedAt+gameGround.spikeBlastGrowMs);
           }
         }
       }
-      function gameSound(kind,x,z,own=false,y=AscentGround.height(activeMap,x,z)+.8,weapon){
+      function gameSound(kind,x,z,own=false,y=gameGround.height(activeMap,x,z)+.8,weapon){
         if (kind === 'half') { spikeHalf = true; return; }
         if (kind === 'plant' || kind === 'defuse') {
           const clip = kind === 'plant' ? 'planting' : (spikeHalf || matchState.halfDefuseReached ? 'defuse_start_2' : 'defuse_start_1');
@@ -5626,7 +5685,7 @@ window.setModeMaps=function(mode,select,wanted){
           rCtx.fillRect(toRx(wall.minX),toRz(wall.minZ),toRx(wall.maxX)-toRx(wall.minX),toRz(wall.maxZ)-toRz(wall.minZ));
         }
         rCtx.fillStyle = 'rgba(255, 70, 85, 0.24)';
-        const plan=AscentGround.maps[activeMap];
+        const plan=gameGround.maps[activeMap];
         if(plan){
           const key=activeMap+':'+w+':'+h;
           let layer=radarStaticCache.get(key);
@@ -5655,7 +5714,7 @@ window.setModeMaps=function(mode,select,wanted){
           rCtx.strokeStyle = '#38e2c7';
           rCtx.lineWidth = 2;
           rCtx.beginPath();
-          for (const [axis,line,start,end,side] of AscentGround.gates[activeMap]) {
+          for (const [axis,line,start,end,side] of gameGround.gates[activeMap]) {
             rCtx.moveTo(toRx(axis==='x'?line:start),toRz(axis==='x'?start:line));
             rCtx.lineTo(toRx(axis==='x'?line:end),toRz(axis==='x'?end:line));
           }
@@ -5784,9 +5843,14 @@ window.setModeMaps=function(mode,select,wanted){
             player.pos.x += dx;
             player.pos.z += dz;
 
-            if (isBuy) AscentGround.stopAtGate(activeMap,roomState.playerSide,oldX,oldZ,player.pos,.62);
-            resolveCollisions3D(player.pos, player.footY, 0.62, matchState.phase === 'buy', roomState.playerSide);
-            if(isBuy)AscentGround.stopAtGate(activeMap,roomState.playerSide,oldX,oldZ,player.pos,.62);
+            if (isBuy) gameGround.stopAtGate(activeMap,roomState.playerSide,oldX,oldZ,player.pos,.62);
+            if (activeMap === 'ascent' && testMeshWorld) {
+              const y=player.footY;
+              const { position }=testMeshWorld.resolveMovement(new THREE.Vector3(oldX,y,oldZ),
+                new THREE.Vector3(player.pos.x,y,player.pos.z));
+              player.pos.x=position.x;player.pos.z=position.z;
+            } else resolveCollisions3D(player.pos, player.footY, 0.62, matchState.phase === 'buy', roomState.playerSide);
+            if(isBuy)gameGround.stopAtGate(activeMap,roomState.playerSide,oldX,oldZ,player.pos,.62);
             GameMovement.collision(player.vel,dx,dz,player.pos.x-oldX,player.pos.z-oldZ);
 
             const sup = getSurfaceSupport(player.pos.x, player.pos.z, player.footY);
@@ -5796,6 +5860,12 @@ window.setModeMaps=function(mode,select,wanted){
             const oldFootY=player.footY;
             player.vel.y -= 21.0 * dt;
             player.footY += player.vel.y * dt;
+            if (activeMap === 'ascent' && testMeshWorld && player.vel.y > 0) {
+              const { ceiling, position } = testMeshWorld.resolveMovement(
+                new THREE.Vector3(player.pos.x,oldFootY,player.pos.z),
+                new THREE.Vector3(player.pos.x,player.footY,player.pos.z));
+              if (ceiling) { player.footY=position.y;player.vel.y=0; }
+            }
             // Preserve Ascent contact while walking down shallow steps.
             const followsAscentGround = activeMap === 'ascent' && wasGrounded &&
               player.vel.y <= 0 && player.footY - sup.y <= .18;
@@ -5868,9 +5938,9 @@ window.setModeMaps=function(mode,select,wanted){
             const carrier=window.MP.active&&state?.players?.find(p=>p.id===state.carrier);
             const groundSpike=[...loot.values()].find(e=>e.item.id==='spike')?.item;
             const point=matchState.spikePlanted?matchState.spikePos:groundSpike||carrier;
-            const spawn=AscentGround.maps[activeMap]?.labels?.['Attacker Side Spawn'];
+            const spawn=gameGround.maps[activeMap]?.labels?.['Attacker Side Spawn'];
             const x=point?.x??spawn?.[0]??player.pos.x,z=point?.z??spawn?.[1]??player.pos.z;
-            const y=point?.footY??point?.y??AscentGround.height(activeMap,x,z);
+            const y=point?.footY??point?.y??gameGround.height(activeMap,x,z);
             camera.position.set(x,y+3.4,z+3.1);camera.lookAt(x,y+.35,z);
             hudText(hudElement('hud-callout-name'),'SPECTATING // SPIKE');
           }
@@ -6037,7 +6107,7 @@ window.setModeMaps=function(mode,select,wanted){
       }
 
       function gameSpikeSiteAt(x, z, footY) {
-        return AscentGround.siteAt(activeMap,x,z,footY);
+        return gameGround.siteAt(activeMap,x,z,footY);
       }
       window.gameSpikeSiteAt = gameSpikeSiteAt;
 
@@ -6072,7 +6142,7 @@ window.setModeMaps=function(mode,select,wanted){
               const startedAt=performance.now(),p=matchState.spikePos;
               syncBlastVisual({x:p.x,y:p.y,z:p.z,startedAt},startedAt);
               matchState.spikePlanted=false;matchState.phase='blast';
-              matchState.timer=AscentGround.spikeBlastGrowMs/1000;
+              matchState.timer=gameGround.spikeBlastGrowMs/1000;
             }
           }
         }
@@ -6080,8 +6150,8 @@ window.setModeMaps=function(mode,select,wanted){
         if(matchState.phase==='blast'){
           const elapsed=Math.max(0,performance.now()-blastAt);
           const spike=matchState.spikePos;
-          matchState.timer=Math.max(0,(AscentGround.spikeBlastGrowMs-elapsed)/1000);
-              if(player.alive&&AscentGround.inSpikeBlast(spike,player.pos.x,player.footY,player.pos.z,elapsed)){
+          matchState.timer=Math.max(0,(gameGround.spikeBlastGrowMs-elapsed)/1000);
+              if(player.alive&&gameGround.inSpikeBlast(spike,player.pos.x,player.footY,player.pos.z,elapsed)){
                 player.hp=player.armor=0;
                 player.alive=false;
                 resetADS();
@@ -6090,14 +6160,14 @@ window.setModeMaps=function(mode,select,wanted){
               }
               for(const bot of bots){
                 const {x,z}=bot.group.position;
-                if(bot.alive&&AscentGround.inSpikeBlast(spike,x,bot.footY,z,elapsed)){
+                if(bot.alive&&gameGround.inSpikeBlast(spike,x,bot.footY,z,elapsed)){
                   bot.hp=bot.armor=0;
                   bot.alive=false;
                   bot.group.visible=false;
                 }
               }
 
-          if(elapsed>=AscentGround.spikeBlastGrowMs)endRound(roomState.playerSide==='attack'?'ally':'enemy','SPIKE DETONATED');
+          if(elapsed>=gameGround.spikeBlastGrowMs)endRound(roomState.playerSide==='attack'?'ally':'enemy','SPIKE DETONATED');
         }
         updateMatchTimer();
 
@@ -6328,7 +6398,7 @@ window.setModeMaps=function(mode,select,wanted){
       function droppedSpikeCue(item){
         const site=gameSpikeSiteAt(item.x,item.z,item.y);
         if(['A','B','C'].includes(site))return 'drop'+site;
-        const labels=AscentGround.maps[activeMap]?.labels??{};
+        const labels=gameGround.maps[activeMap]?.labels??{};
         for(const [name,cue,radius] of [['Attacker Side Spawn','dropAttack',8],['Defender Side Spawn','dropDefense',8]]){
           const point=labels[name];
           if(point&&Math.hypot(item.x-point[0],item.z-point[1])<=radius)return cue;
@@ -6535,11 +6605,11 @@ window.setModeMaps=function(mode,select,wanted){
             heldDevice.rotation.z+=(-.15+.13*open-heldDevice.rotation.z)*blend;
           }
           const age=Math.max(0,(performance.now()-blastAt)/1000);
-          const hold=AscentGround.spikeBlastGrowMs/1000+1.57, fade=.65;
+          const hold=gameGround.spikeBlastGrowMs/1000+1.57, fade=.65;
           blast.visible=matchState.inMatch && age<hold+fade;
           if(blast.visible){
             const t=Math.max(0,Math.min(1,(age-hold)/fade));
-            blast.scale.setScalar(AscentGround.spikeBlastRadiusAt(age*1000));
+            blast.scale.setScalar(gameGround.spikeBlastRadiusAt(age*1000));
             blast.material.opacity=.97*(1-t*t*(3-2*t));
           }
           defuseRing.visible=matchState.phase==='planted';
@@ -6555,7 +6625,7 @@ window.setModeMaps=function(mode,select,wanted){
         previousRenderWasMatch=matchState.inMatch;
       }
 
-      window.MP.install({syncLoot,syncBlastVisual,spikeRoundResult,stopSpikeClip,gameSound,afterScopedShot,syncMapObjects,selectMap,resetChat,appendChat,roomState,matchState,player,bots,scene,spikeMesh,barrierGroup,gunGroup,muzzleFlashMesh,viewmodel,gameSpikeSiteAt,sfx,
+      window.MP.install({prepareOnlineAscentMesh,disableAscentMesh:disableLocalAscentMesh,syncLoot,syncBlastVisual,spikeRoundResult,stopSpikeClip,gameSound,afterScopedShot,syncMapObjects,selectMap,resetChat,appendChat,roomState,matchState,player,bots,scene,spikeMesh,barrierGroup,gunGroup,muzzleFlashMesh,viewmodel,gameSpikeSiteAt,sfx,
         createTacticalBotMesh,setEnemyOutline,spawnBulletTracer,spawnHitBurst,drawLocalShot,currentMuzzlePosition,recordCameraVisual,
         cloneWeaponInstance,WEAPON_CATALOG,getActiveWeapon,startNewRound,
         updateHUD,flashDamage,showHitmarker,showRoundBanner,announceRoundResult,announceMatchResult,announceSpikeElimination,addKillFeed,syncCheatPermissionUI,
@@ -6963,6 +7033,16 @@ window.setModeMaps=function(mode,select,wanted){
         const progress=document.getElementById('asset-progress');
         const skip=document.getElementById('asset-skip');
         const hint=document.getElementById('asset-skip-hint');
+        const mapStatus = document.createElement('span');
+        mapStatus.setAttribute('role','status');
+        mapStatus.textContent = 'Ascent 3D 맵 다운로드 중…';
+        status.after(mapStatus);
+        const mapReady = window.AscentModelDownload().then(() => {
+          mapStatus.textContent = 'Ascent 3D 맵 다운로드 완료';
+        }, error => {
+          mapStatus.textContent = 'Ascent 3D 맵 다운로드 실패';
+          console.warn('Ascent model download',error);
+        });
         for(const element of document.body.children)if(element!==overlay && element.tagName!=='SCRIPT')element.inert=true;
         let entered=false, skipped=false, stage='data';
         skip.hidden=true;skip.disabled=true;hint.hidden=true;
@@ -7022,6 +7102,7 @@ window.setModeMaps=function(mode,select,wanted){
           }
           await Promise.all(Array.from({length:Math.min(2,models.length)},()=>modelWorker()));
         }catch(error){console.warn('Optional startup media',error);}
+        if(!skipped)await mapReady;
         enter();
       }
       const start=knifeEditorMode?openKnifeGripEditor:prepareAssets;

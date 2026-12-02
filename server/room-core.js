@@ -50,7 +50,7 @@ function finite(v, lo, hi, fallback) { return typeof v === 'number' && Number.is
 function otherTeam(t) { return t === 'attack' ? 'defense' : 'attack'; }
 function roomUsers(r) { return [...r.players.values()]; }
 function emitRoom(r, m) { for (const p of r.players.values()) send(p.client, m); }
-function lobbyInfo(r) { return { mode:r.mode,map:r.map, code: r.code, host: r.host, winRounds: r.winRounds, started: r.started, phase: r.phase, hostMode:!!r.hostMode, hostRun:r.hostMode?r.hostRun:null,
+function lobbyInfo(r) { return { mode:r.mode,map:r.map,mapGeometry:ground.geometryVersion?.(r.map), code: r.code, host: r.host, winRounds: r.winRounds, started: r.started, phase: r.phase, hostMode:!!r.hostMode, hostRun:r.hostMode?r.hostRun:null,
   players: roomUsers(r).map(p => ({ id: p.id, name: p.name, team: p.team, online: !!p.client, direct:!!p.direct })) }; }
 function broadcastLobby(r) { emitRoom(r, { type: 'lobby', room: lobbyInfo(r) }); }
 function notify(c, message) { send(c, { type: 'error', message }); }
@@ -203,7 +203,7 @@ function start(r) {
   r.round = 1;
   r.scores.attack = r.scores.defense = 0;
   resetRound(r);
-  emitRoom(r, { type: 'started' });
+  emitRoom(r, { type: 'started', mapGeometry:ground.geometryVersion?.(r.map) });
   broadcastLobby(r);
 }
 function raySphere(ox,oy,oz,dx,dy,dz,x,y,z,r) {
@@ -527,8 +527,8 @@ function receive(c,m) {
     if(Math.abs(requestedFootY-p.footY)<4.0) {
       const allowed=12.0*dt+0.8;
       const step=moved>allowed?allowed/moved:1;
-      const footY=p.footY+(requestedFootY-p.footY)*step;
-      const y=footY+(requestedY-requestedFootY);
+      let footY=p.footY+(requestedFootY-p.footY)*step;
+      const eyeOffset=requestedY-requestedFootY;
       const moveX=p.x+(x-p.x)*step, moveZ=p.z+(z-p.z)*step;
       if(moved>.015) {
         p.movementSpeed=clamp(moved/dt,0,8.5);
@@ -544,7 +544,10 @@ function receive(c,m) {
       const positionChanged=Math.abs(next.x-p.x)+Math.abs(next.z-p.z)+Math.abs(footY-p.footY)>.0001;
       if(positionChanged){
         if(r.phase==='buy')applyGate();
-        ground.resolve(r.map,next,footY,r.phase==='buy'?.62:.38);
+        const meshPosition=ground.moveBetween?.(r.map,{x:p.x,y:p.footY,z:p.z},{x:next.x,y:footY,z:next.z});
+        if(meshPosition){
+          next.x=meshPosition.x;next.z=meshPosition.z;footY=meshPosition.y;
+        }else ground.resolve(r.map,next,footY,r.phase==='buy'?.62:.38);
         if(r.phase==='buy')applyGate();
       }
       if(positionChanged)for(const [id,state] of Object.entries(r.objects||{})){
@@ -557,7 +560,7 @@ function receive(c,m) {
         }
       }
       const distance=Math.hypot(next.x-p.x,next.z-p.z),dy=footY-p.footY;
-      p.x=next.x;p.z=next.z;p.y=y;p.footY=footY;
+      p.x=next.x;p.z=next.z;p.y=footY+eyeOffset;p.footY=footY;
       if(typeof m.audioRunning==='boolean'){
         const landing=Number.isSafeInteger(m.landSeq)&&m.landSeq>=0&&m.landSeq!==p.lastLandSeq&&m.audioGrounded===true;
         if(landing){
@@ -686,7 +689,7 @@ function snapshot(r) {
   const now=Date.now();
   // Quantize positions to centimetres, enough for FPS interpolation and smaller packets.
   const q=n=>Math.round(n*100)/100;
-  return {type:'state',mode:r.mode,objects:r.objects,serverAt:now,code:r.code,round:r.round,phase:r.phase,timer:q(Math.max(0,(r.until-now)/1000)),
+  return {type:'state',mode:r.mode,mapGeometry:ground.geometryVersion?.(r.map),objects:r.objects,serverAt:now,code:r.code,round:r.round,phase:r.phase,timer:q(Math.max(0,(r.until-now)/1000)),
     scores:r.scores,host:r.host,winRounds:r.winRounds,spike:r.spike,blast:r.blast||null,carrier:r.carrier,drops:r.drops,
     players:roomUsers(r).map(p=>({id:p.id,kills:r.mode==='deathmatch'?p.kills:undefined,deaths:r.mode==='deathmatch'?p.deaths:undefined,life:p.life,respawnIn:p.respawnAt&&!p.alive?q(Math.max(0,(p.respawnAt-now)/1000)):undefined,name:p.name,team:p.team,moveAck:p.moveAck,x:q(p.x),y:q(p.y),z:q(p.z),footY:q(p.footY),yaw:q(p.yaw),pitch:q(p.pitch),spikeSelected:!!p.spikeSelected,aiming:!!p.aiming,hp:p.hp,armor:p.armor,alive:p.alive,credits:p.credits,inventory:p.inventory,weapon:p.weapon,mag:p.mag,reserve:p.reserve,reloading:p.reloading,reloadWeapon:p.reloadWeapon,spikeAction:spikeAction(r,p,now)}))};
 }

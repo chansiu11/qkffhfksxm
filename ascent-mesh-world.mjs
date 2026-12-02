@@ -1,0 +1,256 @@
+// Runtime for the optimized Ascent glTF geometry.
+export function createAscentMeshWorld(T, model, { radius = .32, height = 1.72, offset = [0, 0, 0], render = true } = {}) {
+const v = (x, y, z) => new T.Vector3(x, y, z);
+const box = () => new T.Box3();
+function build(items) {
+  const bounds = box();
+  for (const item of items) bounds.union(item.bounds);
+  if (items.length <= 12) return { bounds, items };
+  const size = bounds.getSize(v());
+  const axis = size.x > size.y && size.x > size.z ? 'x' : size.y > size.z ? 'y' : 'z';
+  items.sort((a, b) => a.center[axis] - b.center[axis]);
+  const middle = items.length >> 1;
+  return { bounds, children: [build(items.slice(0, middle)), build(items.slice(middle))] };
+}
+function visit(node, bounds, accept) {
+  if (!node.bounds.intersectsBox(bounds)) return;
+  if (node.items) {
+    for (const item of node.items) if (item.bounds.intersectsBox(bounds)) accept(item);
+  } else {
+    for (const child of node.children) visit(child, bounds, accept);
+  }
+}
+const geometryTrees = new WeakMap();
+const triangle = new T.Triangle();
+function readTriangle(geometry, offset, target) {
+  const positions = geometry.attributes.position;
+  const index = geometry.index;
+  const vertex = i => index ? index.getX(i) : i;
+  target.a.fromBufferAttribute(positions, vertex(offset));
+  target.b.fromBufferAttribute(positions, vertex(offset + 1));
+  target.c.fromBufferAttribute(positions, vertex(offset + 2));
+}
+function geometryTree(geometry) {
+  if (geometryTrees.has(geometry)) return geometryTrees.get(geometry);
+  const count = geometry.index?.count ?? geometry.attributes.position.count;
+  const entries = [];
+  const tri = new T.Triangle();
+  for (let offset = 0; offset + 2 < count; offset += 3) {
+    readTriangle(geometry, offset, tri);
+    const bounds = box().expandByPoint(tri.a).expandByPoint(tri.b).expandByPoint(tri.c);
+    entries.push({ offset, bounds, center: bounds.getCenter(v()) });
+  }
+  const tree = build(entries);
+  geometryTrees.set(geometry, tree);
+  return tree;
+}
+function eachTriangle(worldBounds, accept) {
+  visit(world, worldBounds, entry => {
+    const localBounds = box().copy(worldBounds).applyMatrix4(entry.inverse);
+    const { geometry, matrixWorld } = entry.mesh;
+    visit(geometryTree(geometry), localBounds, item => {
+      readTriangle(geometry, item.offset, triangle);
+      triangle.a.applyMatrix4(matrixWorld);
+      triangle.b.applyMatrix4(matrixWorld);
+      triangle.c.applyMatrix4(matrixWorld);
+      accept(triangle);
+    });
+  });
+}
+
+const start = v(), end = v(), normal = v(), point = v(), near = v(), axisPoint = v();
+const hitNormal = v(), delta = v(), planeHit = v();
+const vertical = v(0, 1, 0);
+let world, sampledDepth;
+function capsuleContact(tri) {
+  tri.getNormal(normal);
+  if (!normal.lengthSq()) return;
+  // Closest pair for a vertical segment and triangle: face crossing, endpoint,
+  // or triangle edge. Testing both sides also covers thin, reversed faces.
+  function candidate(onAxis, onTriangle) {
+    delta.subVectors(onAxis, onTriangle);
+    const distance = delta.length();
+    if (radius - distance <= sampledDepth) return;
+    sampledDepth = radius - distance;
+    if (distance > 1e-7) hitNormal.copy(delta).multiplyScalar(1 / distance);
+    else {
+      hitNormal.copy(normal);
+      if (delta.subVectors(start, tri.a).dot(normal) < 0) hitNormal.negate();
+    }
+  }
+  const dy = end.y - start.y;
+  if (Math.abs(normal.y) > 1e-8) {
+    const along = delta.subVectors(tri.a, start).dot(normal) / normal.y;
+    if (along >= 0 && along <= dy) {
+      planeHit.copy(start).addScaledVector(vertical, along);
+      if (tri.containsPoint(planeHit)) candidate(planeHit, planeHit);
+    }
+  }
+  candidate(start, tri.closestPointToPoint(start, point));
+  candidate(end, tri.closestPointToPoint(end, point));
+  function edge(a, b) {
+    const dx = b.x - a.x, dz = b.z - a.z;
+    const horizontal = dx * dx + dz * dz;
+    if (horizontal > 1e-12) {
+      const t = T.MathUtils.clamp(((start.x - a.x) * dx + (start.z - a.z) * dz) / horizontal, 0, 1);
+      near.copy(a).lerp(b, t);
+    } else {
+      near.copy(a);
+      near.y = T.MathUtils.clamp(start.y, Math.min(a.y, b.y), Math.max(a.y, b.y));
+    }
+    axisPoint.set(start.x, T.MathUtils.clamp(near.y, start.y, end.y), start.z);
+    candidate(axisPoint, near);
+  }
+  edge(tri.a, tri.b);
+  edge(tri.b, tri.c);
+  edge(tri.c, tri.a);
+}
+function resolve(position) {
+  let floor = false, wall = false, ceiling = false, overlap = false;
+  const bounds = box();
+  for (let i = 0; i < 6; i++) {
+    start.copy(position).addScaledVector(vertical, radius);
+    end.copy(position).addScaledVector(vertical, height - radius);
+    bounds.set(start, end).expandByScalar(radius);
+    sampledDepth = 0.0001;
+    eachTriangle(bounds, capsuleContact);
+    if (sampledDepth <= 0.0001) break;
+    overlap = true;
+    floor ||= hitNormal.y > .55;
+    wall ||= Math.abs(hitNormal.y) <= .55;
+    ceiling ||= hitNormal.y < -.55;
+    position.addScaledVector(hitNormal, sampledDepth + .0002);
+  }
+  return { floor, wall, ceiling, overlap };
+}
+function surfaceBelow(x, z, top, bottom) {
+  const ray = new T.Ray(v(x, top, z), v(0, -1, 0));
+  const bounds = box().set(v(x-.001, bottom, z-.001), v(x+.001, top, z+.001));
+  let result = -Infinity;
+  eachTriangle(bounds, tri => {
+    if (Math.abs(tri.getNormal(normal).y) <= .55) return;
+    if (ray.intersectTriangle(tri.a, tri.b, tri.c, false, point) && point.y >= bottom) {
+      result = Math.max(result, point.y);
+    }
+  });
+  return result;
+}
+
+function renderBatches(entries) {
+  const buckets = new Map();
+  for (const entry of entries) {
+    const {center, mesh} = entry;
+    const key = [center.x, center.y, center.z].map(value => Math.floor(value / 18)).join(',');
+    if (!buckets.has(key)) buckets.set(key, []);
+    buckets.get(key).push(mesh);
+  }
+  const material = new T.ShaderMaterial({
+    side: T.DoubleSide,
+    uniforms: { sky: { value: scene.background } },
+    vertexShader: `
+      attribute vec3 color;
+      varying vec3 tint;
+      varying vec3 viewPosition;
+      void main() {
+        tint = color;
+        vec4 p = modelViewMatrix * vec4(position, 1.0);
+        viewPosition = p.xyz;
+        gl_Position = projectionMatrix * p;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 sky;
+      varying vec3 tint;
+      varying vec3 viewPosition;
+      void main() {
+        vec3 n = normalize(cross(dFdx(viewPosition), dFdy(viewPosition)));
+        vec3 worldUp = vec3(viewMatrix * vec4(0.0, 1.0, 0.0, 0.0));
+        float light = 0.78 + 0.35 * max(0.0, dot(worldUp, n));
+        float fog = smoothstep(100.0, 185.0, -viewPosition.z);
+        gl_FragColor = vec4(mix(tint * light, sky, fog), 1.0);
+        #include <encodings_fragment>
+      }
+    `,
+    extensions: { derivatives: true }
+  });
+  const group = new T.Group();
+  const worldVertex = v();
+  for (const meshes of buckets.values()) {
+    const vertexCount = meshes.reduce((n, mesh) => n + mesh.geometry.attributes.position.count, 0);
+    const triangleElements = meshes.reduce((n, mesh) =>
+      n + (mesh.geometry.index?.count ?? mesh.geometry.attributes.position.count), 0);
+    const positions = new Float32Array(vertexCount * 3);
+    const colors = new Uint8Array(vertexCount * 3);
+    const indices = vertexCount <= 65536 ? new Uint16Array(triangleElements)
+      : new Uint32Array(triangleElements);
+    let vertexOffset = 0, indexOffset = 0;
+    for (const mesh of meshes) {
+      const source = mesh.geometry.attributes.position;
+      const index = mesh.geometry.index;
+      const tint = mesh.material.color ?? new T.Color(.42, .40, .37);
+      for (let i = 0; i < source.count; i++) {
+        worldVertex.fromBufferAttribute(source, i).applyMatrix4(mesh.matrixWorld);
+        const offset = (vertexOffset + i) * 3;
+        worldVertex.toArray(positions, offset);
+        colors[offset] = Math.round(Math.max(.018, Math.min(1, tint.r)) * 255);
+        colors[offset + 1] = Math.round(Math.max(.018, Math.min(1, tint.g)) * 255);
+        colors[offset + 2] = Math.round(Math.max(.018, Math.min(1, tint.b)) * 255);
+      }
+      const count = index?.count ?? source.count;
+      for (let i = 0; i < count; i++) indices[indexOffset + i] = vertexOffset + (index ? index.getX(i) : i);
+      vertexOffset += source.count;
+      indexOffset += count;
+    }
+    const geometry = new T.BufferGeometry();
+    geometry.setAttribute('position', new T.BufferAttribute(positions, 3));
+    geometry.setAttribute('color', new T.BufferAttribute(colors, 3, true));
+    geometry.setIndex(new T.BufferAttribute(indices, 1));
+    geometry.computeBoundingSphere();
+    group.add(new T.Mesh(geometry, material));
+  }
+  return group;
+}
+
+
+model.position.add(v(...offset));
+model.updateMatrixWorld(true);
+const entries = [];
+model.traverseVisible(mesh => {
+  if (!mesh.isMesh || !mesh.geometry.attributes.position) return;
+  if (/^(shared_SkyDome|Skybox_|Vista_|LightBlocker_|Sunray_|SM_Pitt_Water_|SM_Pitt_Dome_Glass)/i.test(mesh.name)) return;
+  const { geometry, matrixWorld } = mesh;
+  if (!geometry.boundingBox) geometry.computeBoundingBox();
+  if (geometry.boundingBox.isEmpty() || !matrixWorld.determinant()) return;
+  const bounds = box().copy(geometry.boundingBox).applyMatrix4(matrixWorld);
+  entries.push({ mesh, bounds, center: bounds.getCenter(v()), inverse: matrixWorld.clone().invert() });
+});
+if (!entries.length) throw new Error('Ascent has no collision meshes');
+world = build(entries);
+const scene = { background: new T.Color(0x91a8bb).convertSRGBToLinear() };
+function hitDistance(origin, direction, limit) {
+  const ray = new T.Ray(origin, direction);
+  const finish = ray.at(limit, v());
+  const bounds = box().setFromPoints([origin, finish]).expandByScalar(.0001);
+  let closest = limit;
+  eachTriangle(bounds, tri => {
+    if (!ray.intersectTriangle(tri.a, tri.b, tri.c, false, point)) return;
+    closest = Math.min(closest, origin.distanceTo(point));
+  });
+  return closest;
+}
+function resolveMovement(from, to) {
+  const position = from.clone();
+  const steps = Math.max(1, Math.ceil(from.distanceTo(to) / (radius * .3)));
+  const increment = to.clone().sub(from).multiplyScalar(1 / steps);
+  let floor = false, wall = false, ceiling = false;
+  for (let i = 0; i < steps; i++) {
+    position.add(increment);
+    const hit = resolve(position);
+    floor ||= hit.floor;
+    wall ||= hit.wall;
+    ceiling ||= hit.ceiling;
+  }
+  return { position, floor, wall, ceiling };
+}
+return { hitDistance, resolveMovement, collisionMeshCount: entries.length, resolve, surfaceBelow, visuals: render ? renderBatches(entries) : null };
+}

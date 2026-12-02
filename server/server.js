@@ -3,7 +3,7 @@ const http = require('node:http');
 const crypto = require('node:crypto');
 const { URL } = require('node:url');
 const catalog = require('./weapons.json');
-const ground = require('../config.js');
+const ground = { ...require('../config.js') };
 const ShotgunPellets = require('../shotgun-pellets.js');
 const ShootingSpread = require('../shooting-spread.js');
 const MeleeRules = require('../melee-rules.js');
@@ -204,5 +204,13 @@ function receive(c,m){
 }
 setInterval(()=>{const now=Date.now();for(const room of rooms.values()){if(room.hostMode){if(room.players.get(room.host)?.client&&now-room.hostAliveAt>REJOIN_GRACE_MS)
   endHostMatch(room,'방장 응답이 없어 P2P 경기를 종료했습니다.');}else step(room,now);}},TICK_MS).unref();
-server.listen(PORT,process.env.BIND_HOST || '0.0.0.0',()=>console.log(`Realtime game server ready on :${PORT}`));
+async function boot() {
+  if (process.env.ASCENT_MESH_DISABLED !== '1') {
+    const { withAscentGeometry } = await import('../ascent-room-ground.mjs');
+    const { loadAscentGeometry } = require('./ascent-geometry.js');
+    Object.assign(ground, withAscentGeometry({ ...ground }, await loadAscentGeometry()));
+  }
+  server.listen(PORT,process.env.BIND_HOST || '0.0.0.0',()=>console.log(`Realtime game server ready on :${PORT}`));
+}
+boot().catch(error => { console.error('Game server startup failed',error); process.exit(1); });
 module.exports={server,rooms};
