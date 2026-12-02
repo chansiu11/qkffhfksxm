@@ -35,7 +35,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&family=Rajdhani:wght@600;700&family=Teko:wght@600;700&display=swap" rel="stylesheet">
   <script src="match-plans.js?v=map-barrier-layout5"></script>
   <script src="config.js?v=effect-sync2"></script>
-  <script src="firebase-peer.js?v=ascent-spawn-fix1"></script>
+  <script src="firebase-peer.js?v=ascent-buybarrier1"></script>
   <script src="host-transport.js?v=ascent-model-v1"></script>
   <script src="movement-physics.js?v=move25"></script>
   <script src="multiplayer-client.js?v=ascent-model-v1"></script>
@@ -1962,6 +1962,7 @@
           ascentGroup.add(testMeshWorld.visuals);
           mapTargetMeshes.push(testMeshWorld.visuals);
           registerMapObjects(id);
+          buildRoundObjects(id);
           for (const [name, polygon] of Object.entries(gameGround.maps.ascent.plant)) {
             const y = gameGround.maps.ascent.sites[name][2];
             const points = polygon.map(([x,z]) => new THREE.Vector3(x,y+.065,z));
@@ -2060,12 +2061,12 @@
         map: makeBuyBarrierTexture(), transparent:true, opacity:.86, side:THREE.DoubleSide
       });
       function buildRoundObjects(map) {
-        for (const [axis,line,start,end,side] of gameGround.gates[map]) {
+        for (const [axis,line,start,end,side,floor] of gameGround.gates[map]) {
           const mid=(start+end)/2;
           const mesh=new THREE.Mesh(new THREE.PlaneGeometry(end-start,6),gateMaterial);
           if (axis==='x') mesh.rotation.y=Math.PI/2;
           const z=axis==='x'?mid:line;
-          mesh.position.set(axis==='x'?line:mid,3+gameGround.height(map,axis==='x'?line:mid,z),z);
+          mesh.position.set(axis==='x'?line:mid,3+(floor ?? gameGround.height(map,axis==='x'?line:mid,z)),z);
           mesh.userData.buySide=side;
           barrierGroup.add(mesh);
         }

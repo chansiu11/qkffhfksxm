@@ -1,6 +1,33 @@
 'use strict';
 const spawns = { 'Attacker Side Spawn': [-14,69,2.456], 'Defender Side Spawn': [4,-32,3] };
 const sites = { A: [48,-10,5], B: [-47,-2,1.5] };
+// [axis, line, start, end, team, floor elevation] in the translated 3D model.
+const buyGates = [
+  ['z',36.4,25.3,33.5,'attack',4],
+  ['z',45.2,8.2,17.2,'attack',4],
+  ['z',28,-28.7,-24.5,'attack',1],
+  ['z',23.3,-42.6,-33.5,'attack',1],
+  ['z',5.5,18.4,27.4,'defense',4],
+  ['z',5.8,-7.6,.7,'defense',2],
+  ['z',5.8,-36.2,-26.2,'defense',1],
+  ['z',5.5,-42.8,-38.3,'defense',1]
+];
+function stopAtAscentGate(team, oldX, oldZ, position, radius) {
+  for (const [axis,line,start,end,side] of buyGates) {
+    if (side !== team) continue;
+    const alongAxis = axis === 'z' ? 'x' : 'z';
+    const old = axis === 'z' ? oldZ : oldX;
+    const along = axis === 'z' ? oldX : oldZ;
+    const delta = position[axis]-old;
+    if (Math.abs(delta)<1e-8) continue;
+    const direction = Math.sign(delta);
+    const edge = line-direction*radius;
+    if ((line-old)*direction<0 || (position[axis]-edge)*direction<=0) continue;
+    const fraction = Math.max(0,(edge-old)/delta);
+    const crossing = along+(position[alongAxis]-along)*fraction;
+    if (crossing>=start-radius && crossing<=end+radius) position[axis]=edge;
+  }
+}
 const spikeStart = [-14,66,2.068];
 // Photo marks registered separately to each site's walkable floor.
 const plant = {
@@ -40,7 +67,7 @@ export function withAscentGeometry(legacy, mesh) {
   return {
     ...legacy,
     maps: { ...legacy.maps, ascent: map },
-    gates: { ...legacy.gates, ascent: [] },
+    gates: { ...legacy.gates, ascent: buyGates },
     interactives: { ...legacy.interactives, ascent: doors },
     spawnPoint(id, team, slot = 0) {
       if (id !== 'ascent') return null;
@@ -62,7 +89,8 @@ export function withAscentGeometry(legacy, mesh) {
     spikeSpawnPoint: id => id === 'ascent' ? spikeStart : null,
     geometryVersion: id => id === 'ascent' ? 'ascent-model-v1' : undefined,
     stopAtGate(id,...args) {
-      if (id !== 'ascent') return legacy.stopAtGate(id,...args);
+      if (id === 'ascent') return stopAtAscentGate(...args);
+      return legacy.stopAtGate(id,...args);
     },
     resolve(id,position,y,radius) {
       if (id !== 'ascent') return legacy.resolve(id,position,y,radius);
