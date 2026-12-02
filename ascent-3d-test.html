@@ -9,6 +9,7 @@ h1{font-size:20px;margin:0 0 12px}p{margin:10px 0}button,input{font:inherit}butt
 #aim{position:fixed;top:50%;left:50%;translate:-50% -50%;pointer-events:none;text-shadow:0 0 4px #000}
 body.playing section{display:none}#hud{position:fixed;bottom:16px;left:16px;background:#101a22df;padding:8px 12px;pointer-events:none}
 canvas{touch-action:none}body.touch-flying aside{display:none}.flight-touch{position:fixed;bottom:48px;left:12px;right:12px;display:flex;justify-content:space-between;pointer-events:none;gap:12px}.flight-touch[hidden]{display:none}.flight-touch div{display:grid;grid-template-columns:repeat(2,auto);gap:6px}.flight-touch button{min-width:48px;min-height:44px;touch-action:none;pointer-events:auto;background:#101a22ee;color:white;border:1px solid #70858f;border-radius:8px}#aim{z-index:1}
+body:has(aside) section[hidden]{display:none}@media(max-width:640px){body aside{top:auto!important;bottom:8px;max-height:39vh!important;font-size:13px}}
 </style></head>
 <body>
 <section><h1>Ascent 충돌 테스트</h1>
@@ -87,7 +88,7 @@ async function openMap(file) {
     const count = await openMap(await window.AscentModelDownload());
     status.textContent = 'Ascent · 충돌 메시 ' + count.toLocaleString() + '개';
     play.disabled = false;
-    if (editing) installEditor();
+    if (editing) { installEditor(); document.querySelector('section').hidden=true; hud.hidden=true; document.querySelector('#aim').hidden=true; }
   } catch (error) {
     status.textContent = '불러오기 실패 · ' + error.message;
     console.error(error);
@@ -97,7 +98,7 @@ const keys = new Set();
 let jumping = false;
 let touchFlying=false;
 const canvas=renderer.domElement;
-let touchControls, placeFromAim;
+let touchControls, placeFromAim, editorCamera;
 function setTouchFlying(enabled){
   touchFlying=enabled;
   document.body.classList.toggle('touch-flying',enabled);
@@ -215,7 +216,7 @@ function move(dt) {
 function installEditor() {
   const panel = document.createElement('aside');
   panel.style.cssText='position:fixed;right:12px;top:12px;background:#101a22ed;border:1px solid #70858f;border-radius:10px;padding:12px;max-width:min(390px,calc(100vw - 24px));max-height:85vh;overflow:auto';
-  panel.innerHTML='<strong>Ascent 위치 편집</strong><p>WASD 비행 · Space 상승 · Shift 하강<br>PC는 Esc로 패널 열기 · E로 배치<br>모바일은 화면 드래그로 시점 회전</p><select aria-label="편집 대상"></select> <button type="button" data-next>다음 꼭짓점</button><p><button type="button" data-edit>선택 좌표 적용</button> <button type="button" data-save>JSON 저장</button> <button type="button" data-load>JSON 적용</button></p><textarea aria-label="편집 좌표 JSON" rows="5" style="width:100%"></textarea><p role="status"></p>';
+  panel.innerHTML='<strong>Ascent 위치 편집</strong><p>지도를 드래그해 이동하고 + / − 또는 마우스 휠로 확대하세요.</p><p><button type="button" data-zoom-in>+</button> <button type="button" data-zoom-out>−</button> <button type="button" data-map-place aria-pressed="false">지도에서 점 배치</button></p><select aria-label="편집 대상"></select> <button type="button" data-next>다음 꼭짓점</button><p><button type="button" data-edit>선택 좌표 적용</button> <button type="button" data-save>JSON 저장</button> <button type="button" data-load>JSON 적용</button></p><textarea aria-label="편집 좌표 JSON" rows="5" style="width:100%"></textarea><p role="status"></p>';
   document.body.append(panel);
   play.textContent='1인칭 비행 시작';
   const select=panel.querySelector('select'), area=panel.querySelector('textarea'), note=panel.querySelector('[role=status]');
@@ -246,17 +247,17 @@ function installEditor() {
     data.gates.forEach(([axis,line,a,b,team,y,end=line],k)=>{
       const [x,z,ex,ez]=axis==='x'?[line,a,end,b]:[a,line,b,end];
       const selected=select.value==='g'+k;
-      const mesh=new T.Mesh(new T.PlaneGeometry(Math.hypot(ex-x,ez-z),6),new T.MeshBasicMaterial({color:selected?0xffe270:team==='attack'?0xff736b:0x4b9dff,side:T.DoubleSide,transparent:true,opacity:selected?.55:.28,depthWrite:false}));
-      mesh.position.set((x+ex)/2,y+3,(z+ez)/2);mesh.rotation.y=-Math.atan2(ez-z,ex-x);group.add(mesh);
+      const mesh=new T.Mesh(new T.PlaneGeometry(Math.hypot(ex-x,ez-z),6),new T.MeshBasicMaterial({color:selected?0xffe270:team==='attack'?0xff736b:0x4b9dff,side:T.DoubleSide,transparent:true,opacity:selected?.55:.28,depthWrite:false,depthTest:false}));
+      mesh.position.set((x+ex)/2,y+.16,(z+ez)/2);mesh.rotation.set(-Math.PI/2,0,0);mesh.rotateZ(-Math.atan2(ez-z,ex-x));mesh.geometry.dispose();mesh.geometry=new T.PlaneGeometry(Math.hypot(ex-x,ez-z),selected?.48:.32);mesh.renderOrder=2;group.add(mesh);
     });
     for(const name of ['A','B']){
       const verts=data.plant[name], y=defaults.sites[name][2]+.09;
       const color=select.value===name?0xffe270:0x65edcc;
-      group.add(new T.LineLoop(new T.BufferGeometry().setFromPoints(verts.map(([x,z])=>v(x,y,z))),new T.LineBasicMaterial({color})));
+      const outline=new T.LineLoop(new T.BufferGeometry().setFromPoints(verts.map(([x,z])=>v(x,y,z))),new T.LineBasicMaterial({color,depthTest:false})); outline.renderOrder=3;group.add(outline);
     }
     const [x,z]=points()[point];
     const marker=new T.Mesh(new T.SphereGeometry(.23,12,8),new T.MeshBasicMaterial({color:0xfff0a0,depthTest:false}));
-    marker.position.set(x,(isGate()?data.gates[gateIndex()][5]:defaults.sites[select.value][2])+.2,z);group.add(marker);
+    marker.position.set(x,(isGate()?data.gates[gateIndex()][5]:defaults.sites[select.value][2])+.2,z);marker.renderOrder=4;group.add(marker);
     const y=isGate()?data.gates[gateIndex()][5]:null;
     area.value=JSON.stringify(y===null?[x,z]:[x,z,y]);
     note.textContent='꼭짓점 '+(point+1)+' / '+points().length+' · 저장은 이 브라우저에 유지됩니다.';
@@ -285,18 +286,60 @@ function installEditor() {
     note.textContent='저장 완료 · JSON을 공유하면 경기용 좌표로 반영할 수 있습니다.';
   });
   panel.querySelector('[data-load]').onclick=()=>guarded(()=>{data=decode(JSON.parse(area.value));point=0;draw();});
-  placeFromAim=()=>guarded(()=>{
-      const direction=camera.getWorldDirection(v());
-      const distance=world.hitDistance(camera.position,direction,150);
-      if(distance>=150)throw Error('벽이나 바닥을 조준하세요.');
-      const hit=camera.position.clone().addScaledVector(direction,distance);
-      const value=[+hit.x.toFixed(3),+hit.z.toFixed(3)];
-      if(isGate())value.push(data.gates[gateIndex()][5]);
+  const topCamera=new T.OrthographicCamera(-1,1,1,-1,.1,500);
+  topCamera.up.set(0,0,-1);
+  const center=new T.Vector2(0,20);
+  let span=156, placing=false, drag=null;
+  function frame(){
+    const ratio=canvas.clientWidth/Math.max(1,canvas.clientHeight);
+    const width=span*Math.max(1,ratio), height=span*Math.max(1,1/ratio);
+    Object.assign(topCamera,{left:-width/2,right:width/2,top:height/2,bottom:-height/2});
+    topCamera.position.set(center.x,200,center.y);
+    topCamera.lookAt(center.x,0,center.y);
+    topCamera.updateProjectionMatrix();
+  }
+  function zoom(factor){span=T.MathUtils.clamp(span*factor,14,210);frame();}
+  const placeButton=panel.querySelector('[data-map-place]');
+  function setPlacing(value){
+    placing=value;
+    placeButton.setAttribute('aria-pressed',String(value));
+    placeButton.textContent=value?'지도에서 위치 선택 중':'지도에서 점 배치';
+  }
+  placeButton.onclick=()=>setPlacing(!placing);
+  panel.querySelector('[data-zoom-in]').onclick=()=>zoom(.75);
+  panel.querySelector('[data-zoom-out]').onclick=()=>zoom(1/.75);
+  canvas.addEventListener('wheel',e=>{e.preventDefault();zoom(Math.exp(Math.sign(e.deltaY)*.15));},{passive:false});
+  canvas.addEventListener('pointerdown',e=>{
+    if(drag||e.button!==0)return;
+    canvas.setPointerCapture(e.pointerId);
+    drag={id:e.pointerId,x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,moved:false};
+  });
+  canvas.addEventListener('pointermove',e=>{
+    if(drag?.id!==e.pointerId)return;
+    drag.moved ||= Math.hypot(e.clientX-drag.startX,e.clientY-drag.startY)>5;
+    if(!drag.moved)return;
+    center.x-=(e.clientX-drag.x)*(topCamera.right-topCamera.left)/canvas.clientWidth;
+    center.y-=(e.clientY-drag.y)*(topCamera.top-topCamera.bottom)/canvas.clientHeight;
+    drag.x=e.clientX;drag.y=e.clientY;frame();
+  });
+  canvas.addEventListener('pointerup',e=>{
+    if(drag?.id!==e.pointerId)return;
+    const click=!drag.moved;drag=null;
+    if(!click||!placing)return;
+    guarded(()=>{
+      const rect=canvas.getBoundingClientRect();
+      const x=center.x+((e.clientX-rect.left)/rect.width-.5)*(topCamera.right-topCamera.left);
+      const z=center.y+((e.clientY-rect.top)/rect.height-.5)*(topCamera.top-topCamera.bottom);
+      const value=[+x.toFixed(3),+z.toFixed(3)];
+      if(isGate()) value.push(data.gates[gateIndex()][5]);
       applyPoint(value);
+      setPlacing(false);
+    });
   });
-  addEventListener('keydown',event=>{
-    if(event.code==='KeyE'&&!event.repeat&&document.pointerLockElement===renderer.domElement)placeFromAim();
-  });
+  for(const type of ['pointercancel','lostpointercapture']) canvas.addEventListener(type,e=>{if(drag?.id===e.pointerId)drag=null;});
+  addEventListener('resize',frame);
+  frame();
+  editorCamera=topCamera;
   draw();
 }
 
@@ -315,6 +358,6 @@ renderer.setAnimationLoop(now => {
       accumulator -= 1 / 60;
     }
   } else accumulator = 0;
-  renderer.render(scene, camera);
+  renderer.render(scene, editorCamera ?? camera);
 });
 </script></body></html>
