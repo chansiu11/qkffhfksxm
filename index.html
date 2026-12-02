@@ -35,10 +35,10 @@
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&family=Rajdhani:wght@600;700&family=Teko:wght@600;700&display=swap" rel="stylesheet">
   <script src="match-plans.js?v=map-barrier-layout5"></script>
   <script src="config.js?v=effect-sync2"></script>
-  <script src="firebase-peer.js?v=ascent-model-test1"></script>
-  <script src="host-transport.js?v=ascent-model-test1"></script>
+  <script src="firebase-peer.js?v=ascent-model-v1"></script>
+  <script src="host-transport.js?v=ascent-model-v1"></script>
   <script src="movement-physics.js?v=move25"></script>
-  <script src="multiplayer-client.js?v=ascent-model-test1"></script>
+  <script src="multiplayer-client.js?v=ascent-model-v1"></script>
   <link rel="stylesheet" href="menu.css" />
   <!-- Three.js r128 -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -1652,7 +1652,7 @@
        * ========================================================================= */
       let gameGround = window.AscentGround;
       let testMeshPromise, testMeshWorld;
-      const meshTestEnabled = new URLSearchParams(location.search).get('ascent-mesh-test') === '1';
+
       async function prepareOnlineAscentMesh() {
         if (!testMeshPromise) testMeshPromise = (async () => {
           const [{ createAscentMeshWorld }, { withAscentGeometry, ASCENT_MODEL_OFFSET }, { ascentGeometryQueries }, file] =
@@ -4017,7 +4017,7 @@ window.setModeMaps=function(mode,select,wanted){
         document.querySelectorAll('#buy-shop-overlay button[onclick*="buyItem"] > span:last-child').forEach(price=>{
           if(price.dataset.original!==undefined)price.textContent=price.dataset.original;
         });
-        if (meshTestEnabled && map === 'ascent') {
+        if (map === 'ascent') {
           if (preparingLocalAscent) return;
           preparingLocalAscent = true;
           try {

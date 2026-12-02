@@ -1,6 +1,5 @@
 name: Deploy FPS client to GitHub Pages
 on:
-  # Automatic publication is handled by the configured Pages branch build.
   workflow_dispatch:
 permissions:
   contents: read

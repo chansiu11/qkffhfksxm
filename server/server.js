@@ -205,7 +205,7 @@ function receive(c,m){
 setInterval(()=>{const now=Date.now();for(const room of rooms.values()){if(room.hostMode){if(room.players.get(room.host)?.client&&now-room.hostAliveAt>REJOIN_GRACE_MS)
   endHostMatch(room,'방장 응답이 없어 P2P 경기를 종료했습니다.');}else step(room,now);}},TICK_MS).unref();
 async function boot() {
-  if (process.env.ASCENT_MESH_TEST === '1') {
+  if (process.env.ASCENT_MESH_DISABLED !== '1') {
     const { withAscentGeometry } = await import('../ascent-room-ground.mjs');
     const { loadAscentGeometry } = require('./ascent-geometry.js');
     Object.assign(ground, withAscentGeometry({ ...ground }, await loadAscentGeometry()));
