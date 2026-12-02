@@ -3,14 +3,14 @@ const spawns = { 'Attacker Side Spawn': [-14,69,2.456], 'Defender Side Spawn': [
 const sites = { A: [48,-10,5], B: [-47,-2,1.5] };
 // [axis, line, start, end, team, floor elevation] in the translated 3D model.
 const buyGates = [
-  ['z',36.4,25.98,34.53,'attack',4],
-  ['z',45.2,8.2,17.2,'attack',4],
-  ['z',28,-28.7,-24.5,'attack',1],
-  ['z',23.3,-42.6,-33.5,'attack',1],
-  ['z',5.5,18.4,27.4,'defense',4],
-  ['z',5.8,-7.6,.7,'defense',2],
-  ['z',5.8,-36.2,-26.2,'defense',1],
-  ['z',4,-42.02,-38.98,'defense',1]
+  ['z',36.4,25.975,34.535,'attack',4],
+  ['z',46.95,2.975,24.025,'attack',4],
+  ['z',28,-39.035,-21.975,'attack',1],
+  ['z',26.5,-42.845,-38.985,'attack',1],
+  ['z',5.5,17.575,35.605,'defense',4],
+  ['z',5.8,-10.015,6.035,'defense',2],
+  ['z',3.8,-37.065,-18.975,'defense',1],
+  ['z',4,-42.025,-38.975,'defense',1]
 ];
 function stopAtAscentGate(team, oldX, oldZ, position, radius) {
   for (const [axis,line,start,end,side] of buyGates) {
