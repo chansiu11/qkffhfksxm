@@ -35,7 +35,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&family=Rajdhani:wght@600;700&family=Teko:wght@600;700&display=swap" rel="stylesheet">
   <script src="match-plans.js?v=map-barrier-layout5"></script>
   <script src="config.js?v=effect-sync2"></script>
-  <script src="firebase-peer.js?v=ascent-layout-v1"></script>
+  <script src="firebase-peer.js?v=ascent-spawn-fix1"></script>
   <script src="host-transport.js?v=ascent-model-v1"></script>
   <script src="movement-physics.js?v=move25"></script>
   <script src="multiplayer-client.js?v=ascent-model-v1"></script>
@@ -3227,8 +3227,9 @@ window.setModeMaps=function(mode,select,wanted){
         bots.length = 0;
 
         const isAtk = roomState.playerSide === 'attack';
-        const [x,z]=map.labels[isAtk?'Attacker Side Spawn':'Defender Side Spawn'];
-        player.footY=gameGround.spawnPoint?.(activeMap,isAtk?'attack':'defense')?.[2] ?? gameGround.height(activeMap,x,z);
+        const [x,z,y]=gameGround.spawnPoint?.(activeMap,isAtk?'attack':'defense') ??
+          map.labels[isAtk?'Attacker Side Spawn':'Defender Side Spawn'].slice(0,2);
+        player.footY=y ?? gameGround.height(activeMap,x,z);
         player.pos.set(x,player.footY+EYE_HEIGHT,z);
         player.yaw=isAtk?0:Math.PI;player.pitch=0;player.taggedAt=undefined;
         player.vel.set(0, 0, 0);

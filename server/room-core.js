@@ -64,8 +64,9 @@ function spawn(p, idx, map, keepWeapons = false) {
   const atk = p.team === 'attack';
   const [x,z]=ground.maps[map].labels[atk?'Attacker Side Spawn':'Defender Side Spawn'];
   const lane=map.startsWith('arena')?(idx%2-.5):(idx%5-2);
-  p.x=x+lane*1.15;p.z=z;
-  p.footY=ground.height(map,p.x,z);p.y=p.footY+1.65;
+  const fixed=ground.spawnPoint?.(map,p.team,idx);
+  p.x=fixed?.[0] ?? x+lane*1.15;p.z=fixed?.[1] ?? z;
+  p.footY=fixed?.[2] ?? ground.height(map,p.x,p.z);p.y=p.footY+1.65;
   p.yaw = atk ? 0 : Math.PI;
   p.pitch = 0;
   p.hp = 100;

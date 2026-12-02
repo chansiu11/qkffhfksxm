@@ -46,12 +46,17 @@ export function withAscentGeometry(legacy, mesh) {
       if (id !== 'ascent') return null;
       const [x,z,y] = spawns[team === 'attack' ? 'Attacker Side Spawn' : 'Defender Side Spawn'];
       const dx = [0,-.95,.95,-1.9,1.9][slot % 5];
-      const floor = mesh.surfaceBelow(x+dx,z,y+.36,y-.36);
-      if (Number.isFinite(floor)) {
-        const p = {x:x+dx,y:floor+.006,z};
-        if (!mesh.move(p,p).wall) return [p.x,p.z,floor];
+      for (const [px,pz] of [[x+dx,z],[x+dx,z-.75],[x+dx,z+.75],[x,z]]) {
+        const floor = mesh.surfaceBelow(px,pz,y+.75,y-.7);
+        if (!Number.isFinite(floor)) continue;
+        const p = {x:px,y:floor+.035,z:pz};
+        const contact = mesh.move(p,p);
+        const eye = mesh.hitDistance({x:px,y:p.y+.1,z:pz},{x:0,y:1,z:0},1.65);
+        if (!contact.wall && !contact.ceiling && eye>=1.65 &&
+            Math.hypot(contact.position.x-p.x,contact.position.y-p.y,contact.position.z-p.z)<.02)
+          return [px,pz,p.y];
       }
-      return [x,z,y];
+      return null;
     },
     height,
     spikeSpawnPoint: id => id === 'ascent' ? spikeStart : null,
