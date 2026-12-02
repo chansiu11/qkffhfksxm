@@ -1,21 +1,21 @@
 'use strict';
 const spawns = { 'Attacker Side Spawn': [-14,69,2.456], 'Defender Side Spawn': [4,-32,3] };
 const sites = { A: [48,-10,5], B: [-47,-2,1.5] };
-// [axis, start Z, start X, end X, team, floor, end Z].
+// [normal axis, line, start along, end along, team, floor elevation].
 const buyGates = [
-  ['z',36.4,25.84,34.675,'attack',4],
-  ['z',46.95,2.84,24.16,'attack',4],
-  ['z',28,-39.166,-21.84,'attack',1],
-  ['z',26.5,-43.009,-38.846,'attack',1],
-  ['z',4.892,17.902,35.74,'defense',4,6.14],
-  ['z',5.8,-10.152,6.168,'defense',2],
-  ['z',3.8,-37.195,-18.84,'defense',1],
-  ['z',4,-42.16,-38.84,'defense',1]
+  ["z",2,-27.15,-22.85,"defense",1],
+  ["z",1.75,-5.15,2.15,"defense",2.12],
+  ["z",11,19.85,23.15,"defense",4],
+  ["z",15,45.35,50.64,"defense",4],
+  ["z",17.75,-44.15,-40.76,"attack",1],
+  ["x",-22,20.85,25.15,"attack",2],
+  ["z",34,25.85,36.74,"attack",4],
+  ["x",14.75,39.85,47.16,"attack",4]
 ];
-const planes = buyGates.map(([,z,x,end,team,,endZ=z])=>{
-  const length=Math.hypot(end-x,endZ-z);
-  const tx=(end-x)/length, tz=(endZ-z)/length;
-  return {x,z,length,tx,tz,team};
+const planes = buyGates.map(([axis,line,start,end,team,,endLine=line])=>{
+  const [x,z,ex,ez]=axis==='x' ? [line,start,endLine,end] : [start,line,end,endLine];
+  const length=Math.hypot(ex-x,ez-z);
+  return {x,z,length,tx:(ex-x)/length,tz:(ez-z)/length,team};
 });
 function stopAtAscentGate(team, oldX, oldZ, position, radius) {
   for (const {x,z,length,tx,tz,team:side} of planes) {
