@@ -5796,7 +5796,10 @@ window.setModeMaps=function(mode,select,wanted){
             const oldFootY=player.footY;
             player.vel.y -= 21.0 * dt;
             player.footY += player.vel.y * dt;
-            if (player.footY <= sup.y) {
+            // Preserve Ascent contact while walking down shallow steps.
+            const followsAscentGround = activeMap === 'ascent' && wasGrounded &&
+              player.vel.y <= 0 && player.footY - sup.y <= .18;
+            if (player.footY <= sup.y || followsAscentGround) {
               const actualLanding=!wasGrounded&&(player.audioJumped||(player.audioAirTime>=.12&&Math.max(player.audioPeak??oldFootY,oldFootY)-sup.y>=.30));
               player.footY = sup.y;
               player.vel.y = 0;player.onGround = true;
