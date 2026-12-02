@@ -53,7 +53,7 @@ export function withAscentGeometry(legacy, mesh) {
       position.z = hit.position.z;
     },
     moveBetween(id,from,to) {
-      return id === 'ascent' ? mesh.move(from,to).position : null;
+      return id === 'ascent' ? mesh.move(from,to,ASCENT_STEP_HEIGHT).position : null;
     },
     hitDistance(id,x,y,z,dx,dy,dz,range) {
       if (id !== 'ascent') return legacy.hitDistance(id,x,y,z,dx,dy,dz,range);

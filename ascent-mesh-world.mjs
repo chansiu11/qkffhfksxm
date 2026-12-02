@@ -238,6 +238,16 @@ function hitDistance(origin, direction, limit) {
   });
   return closest;
 }
+function supportBelow(x, z, top, bottom) {
+  let support = surfaceBelow(x, z, top, bottom);
+  const reach = radius * .82;
+  for (let i = 0; i < 8; i++) {
+    const angle = i * Math.PI / 4;
+    support = Math.max(support, surfaceBelow(x + Math.cos(angle)*reach,
+      z + Math.sin(angle)*reach, top, bottom));
+  }
+  return support;
+}
 function resolveMovement(from, to, stepHeight = 0) {
   const position = from.clone();
   const steps = Math.max(1, Math.ceil(from.distanceTo(to) / (radius * .3)));
@@ -245,27 +255,32 @@ function resolveMovement(from, to, stepHeight = 0) {
   let floor = false, wall = false, ceiling = false;
   for (let i = 0; i < steps; i++) {
     const before = position.clone();
-    position.add(increment);
-    const hit = resolve(position);
-    if (stepHeight && hit.wall && Math.abs(increment.y) < .0001) {
-      const raised = before.clone();
-      raised.y = from.y + stepHeight + .002;
-      if (!resolve(raised).overlap) {
-        raised.add(increment);
-        if (!resolve(raised).overlap) {
-          const surface = surfaceBelow(raised.x, raised.z, raised.y, before.y+.002);
-          if (Number.isFinite(surface) && surface <= from.y + stepHeight) {
-            raised.y = surface + .0002;
-            if (!resolve(raised).overlap) position.copy(raised);
-          }
+    const target = position.clone().add(increment);
+    const walking = stepHeight > 0 && Math.abs(increment.y) < .0001 &&
+      Math.hypot(increment.x,increment.z) > .0001;
+    if (walking) {
+      const top = from.y + stepHeight;
+      const support = supportBelow(target.x,target.z,top,before.y-.18);
+      if (Number.isFinite(support)) {
+        const raised = target.clone();
+        raised.y = support+.0004;
+        const hit = resolve(raised);
+        if (!hit.wall && !hit.ceiling && raised.y <= top+.001 &&
+            Math.hypot(raised.x-target.x,raised.z-target.z)<.02) {
+          position.copy(raised);
+          floor = true;
+          continue;
         }
       }
     }
+    position.copy(target);
+    const hit = resolve(position);
+    if (walking && position.y > from.y + stepHeight+.001) position.copy(before);
     floor ||= hit.floor;
     wall ||= hit.wall;
     ceiling ||= hit.ceiling;
   }
   return { position, floor, wall, ceiling };
 }
-return { hitDistance, resolveMovement, collisionMeshCount: entries.length, resolve, surfaceBelow, visuals: render ? renderBatches(entries) : null };
+return { hitDistance, resolveMovement, collisionMeshCount: entries.length, resolve, surfaceBelow, supportBelow, visuals: render ? renderBatches(entries) : null };
 }

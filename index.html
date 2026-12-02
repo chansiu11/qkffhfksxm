@@ -35,7 +35,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&family=Rajdhani:wght@600;700&family=Teko:wght@600;700&display=swap" rel="stylesheet">
   <script src="match-plans.js?v=map-barrier-layout5"></script>
   <script src="config.js?v=effect-sync2"></script>
-  <script src="firebase-peer.js?v=ascent-doors-v1"></script>
+  <script src="firebase-peer.js?v=ascent-stairs-v2"></script>
   <script src="host-transport.js?v=ascent-model-v1"></script>
   <script src="movement-physics.js?v=move25"></script>
   <script src="multiplayer-client.js?v=ascent-model-v1"></script>
@@ -2168,7 +2168,7 @@ window.setModeMaps=function(mode,select,wanted){
 
       function getSurfaceSupport(x, z, currentFootY) {
         let bestY = activeMap === 'ascent' && testMeshWorld
-          ? testMeshWorld.surfaceBelow(x,z,currentFootY+.025,currentFootY-2)
+          ? testMeshWorld.supportBelow(x,z,currentFootY+.025,currentFootY-2)
           : Math.max(gameGround.height(activeMap,x,z),gameGround.stairHeight(activeMap,x,z,currentFootY));
         if (!Number.isFinite(bestY)) bestY = -5;
         let bestCallout = activeMap.toUpperCase(), nearest=Infinity;
@@ -5849,7 +5849,7 @@ window.setModeMaps=function(mode,select,wanted){
             if (activeMap === 'ascent' && testMeshWorld) {
               const y=player.footY;
               const { position }=testMeshWorld.resolveMovement(new THREE.Vector3(oldX,y,oldZ),
-                new THREE.Vector3(player.pos.x,y,player.pos.z), wasGrounded ? ascentStepHeight : 0);
+                new THREE.Vector3(player.pos.x,y,player.pos.z), groundContact && player.vel.y <= 0 ? ascentStepHeight : 0);
               player.pos.x=position.x;player.pos.z=position.z;
               player.footY=position.y;
               resolveCollisions3D(player.pos, player.footY, .38, false, roomState.playerSide);
