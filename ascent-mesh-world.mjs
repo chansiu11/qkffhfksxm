@@ -217,6 +217,7 @@ model.updateMatrixWorld(true);
 const entries = [];
 model.traverseVisible(mesh => {
   if (!mesh.isMesh || !mesh.geometry.attributes.position) return;
+  if (/^(shared_SkyDome|Skybox_|Vista_|LightBlocker_|Sunray_|SM_Pitt_Water_|SM_Pitt_Dome_Glass)/i.test(mesh.name)) return;
   const { geometry, matrixWorld } = mesh;
   if (!geometry.boundingBox) geometry.computeBoundingBox();
   if (geometry.boundingBox.isEmpty() || !matrixWorld.determinant()) return;
