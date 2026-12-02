@@ -295,7 +295,7 @@ window.createFirebasePeer=function(mp){
     document.addEventListener('visibilitychange',visible);
     cleanups.push(()=>{window.removeEventListener('online',refresh);window.removeEventListener('pageshow',refresh);document.removeEventListener('visibilitychange',visible);});
     lease=setInterval(refresh,30000);
-    const hostRuntime = new URL('host-runtime.js?standalone=1&v=ascent-model-v1', document.baseURI);
+    const hostRuntime = new URL('host-runtime.js?standalone=1&v=ascent-lobby-fast1', document.baseURI);
     hostRuntime.searchParams.set('ascent-mesh-test','1');
     worker=new Worker(hostRuntime);
     worker.onerror=()=>status('방장 경기 엔진 실행 실패');
@@ -309,7 +309,7 @@ window.createFirebasePeer=function(mp){
       else if(m.type==='snapshots')for(const group of m.groups)for(const id of group.ids)output(id,group.data);
     };
   }
-  function output(id,data){if(id===uid)mp.receive(data);else transmit(links.get(id),data);}
+  function output(id,data){if(id===uid&&data.type==='status')mp.status(data.message);else if(id===uid)mp.receive(data);else transmit(links.get(id),data);}
   function close(){
     closed=true;clearTimeout(retry);clearTimeout(admissionTimer);clearInterval(lease);
     const panel=document.getElementById('firebase-admission-panel');if(panel){panel.hidden=true;document.getElementById('firebase-admission-list')?.replaceChildren();}

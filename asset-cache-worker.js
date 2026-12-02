@@ -4,7 +4,7 @@ const scope = new URL(self.registration.scope);
 const cachePrefix = 'fps-media:' + scope.pathname + ':';
 const cacheName = cachePrefix + '1';
 const freshnessMs = 10 * 60 * 1000;
-const mediaPath = /^(?:assets\/.*\.(?:glb|gltf|bin|png|jpe?g|webp|ktx2)|refs\/classic\/.*\.zip|audio\/.*\.(?:mp3|ogg|wav))$/i;
+const mediaPath = /^(?:assets\/.*\.(?:glb|glbz|gltf|bin|png|jpe?g|webp|ktx2)|refs\/classic\/.*\.zip|audio\/.*\.(?:mp3|ogg|wav))$/i;
 
 self.addEventListener('install', event => {
   event.waitUntil(self.skipWaiting());

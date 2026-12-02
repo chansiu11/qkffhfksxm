@@ -9,12 +9,24 @@ delete self.module;
 const rooms=new Map(),peers=new Map();
 const standalone=new URL(self.location.href).searchParams.has('standalone');
 let core=null,room=null,timer=null;
+const useAscentMesh = new URL(self.location.href).searchParams.get('ascent-mesh-test') === '1';
+const ground = { ...AscentGround };
+let ascentReady, startingAscent = false;
+function prepareAscent() {
+  return ascentReady ??= loadTestGround().then(meshGround => {
+    Object.assign(ground, meshGround);
+    return true;
+  }).catch(error => {
+    ascentReady = null;
+    console.warn('Ascent geometry load failed',error);
+    return false;
+  });
+}
 const forbidden=new Set(['create','join','resume','leave','start','host_opt','host_signal','host_input','host_output','host_abort','host_finish']);
 function send(peer,data){if(!peer||peer.closed)return false;postMessage({type:'output',to:peer.id,data});return true;}
 function remove(peer){if(!peer||peer.closed)return;peer.closed=true;peers.delete(peer.id);room?.players.delete(peer.id);if(room)core.broadcastLobby(room);}
 fetch('server/weapons.json?v=armory20').then(r=>{if(!r.ok)throw Error('catalog unavailable');return r.json();}).then(async catalog=>{
-  const ground = new URL(self.location.href).searchParams.get('ascent-mesh-test') === '1'
-    ? await loadTestGround() : AscentGround;
+  if (useAscentMesh && !standalone && !await prepareAscent()) throw Error('Ascent unavailable');
   core=createRoomCore({rooms,send,close:standalone?detach:remove,crypto:{randomBytes(size){const bytes=self.crypto.getRandomValues(new Uint8Array(size));return {toString:()=>Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('')};}},catalog,ground,
     ShotgunPellets,ShootingSpread,MeleeRules,...registry,
     sendSnapshot(r,state,defenseState){
@@ -39,7 +51,23 @@ onmessage=ev=>{
     if(data.type==='resume'&&rooms.get(data.code)?.players.get(c.id)?.sessionToken!==data.token){
       send(c,{type:'resume_failed',message:'재접속 인증이 만료되었습니다.'});return;
     }
+    if (useAscentMesh && c.room?.map === 'ascent' && data.type === 'start' &&
+        c.room.host === c.id && !c.room.started && !ground.geometryVersion) {
+      if (startingAscent) return;
+      startingAscent = true;
+      const currentRoom = c.room;
+      send(c,{type:'status',message:'Firebase 연결 완료 · Ascent 3D 맵 준비 중…'});
+      void prepareAscent().then(ready => {
+        startingAscent = false;
+        if (c.closed || c.room !== currentRoom || currentRoom.host !== c.id || currentRoom.started) return;
+        if (ready || currentRoom.map !== 'ascent') core.receive(c,data);
+        else send(c,{type:'error',message:'Ascent 맵을 불러오지 못했습니다. 경기 시작을 다시 눌러 주세요.'});
+      });
+      return;
+    }
     core.receive(c,data);
+    if (useAscentMesh && data.type === 'create' && c.room?.map === 'ascent' && !ground.geometryVersion)
+      setTimeout(() => { void prepareAscent(); },0);
     if(c.room&&!timer)timer=setInterval(()=>{for(const r of rooms.values())if(r.started)core.step(r,Date.now());},50);
     return;
   }
