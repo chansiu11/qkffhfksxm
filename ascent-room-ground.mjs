@@ -1,31 +1,40 @@
 'use strict';
 const spawns = { 'Attacker Side Spawn': [-14,69,2.456], 'Defender Side Spawn': [4,-32,3] };
 const sites = { A: [48,-10,5], B: [-47,-2,1.5] };
-// [axis, line, start, end, team, floor elevation] in the translated 3D model.
+// [axis, start Z, start X, end X, team, floor, end Z].
 const buyGates = [
-  ['z',36.4,25.975,34.535,'attack',4],
-  ['z',46.95,2.975,24.025,'attack',4],
-  ['z',28,-39.035,-21.975,'attack',1],
-  ['z',26.5,-42.845,-38.985,'attack',1],
-  ['z',5.5,17.575,35.605,'defense',4],
-  ['z',5.8,-10.015,6.035,'defense',2],
-  ['z',3.8,-37.065,-18.975,'defense',1],
-  ['z',4,-42.025,-38.975,'defense',1]
+  ['z',36.4,25.84,34.675,'attack',4],
+  ['z',46.95,2.84,24.16,'attack',4],
+  ['z',28,-39.166,-21.84,'attack',1],
+  ['z',26.5,-43.009,-38.846,'attack',1],
+  ['z',4.892,17.902,35.74,'defense',4,6.14],
+  ['z',5.8,-10.152,6.168,'defense',2],
+  ['z',3.8,-37.195,-18.84,'defense',1],
+  ['z',4,-42.16,-38.84,'defense',1]
 ];
+const planes = buyGates.map(([,z,x,end,team,,endZ=z])=>{
+  const length=Math.hypot(end-x,endZ-z);
+  const tx=(end-x)/length, tz=(endZ-z)/length;
+  return {x,z,length,tx,tz,team};
+});
 function stopAtAscentGate(team, oldX, oldZ, position, radius) {
-  for (const [axis,line,start,end,side] of buyGates) {
+  for (const {x,z,length,tx,tz,team:side} of planes) {
     if (side !== team) continue;
-    const alongAxis = axis === 'z' ? 'x' : 'z';
-    const old = axis === 'z' ? oldZ : oldX;
-    const along = axis === 'z' ? oldX : oldZ;
-    const delta = position[axis]-old;
+    const nx=-tz, nz=tx;
+    const old=(oldX-x)*nx+(oldZ-z)*nz;
+    const next=(position.x-x)*nx+(position.z-z)*nz;
+    const delta=next-old;
     if (Math.abs(delta)<1e-8) continue;
-    const direction = Math.sign(delta);
-    const edge = line-direction*radius;
-    if ((line-old)*direction<0 || (position[axis]-edge)*direction<=0) continue;
-    const fraction = Math.max(0,(edge-old)/delta);
-    const crossing = along+(position[alongAxis]-along)*fraction;
-    if (crossing>=start-radius && crossing<=end+radius) position[axis]=edge;
+    const direction=Math.sign(delta);
+    const edge=-direction*radius;
+    if (old*direction>0 || (next-edge)*direction<=0) continue;
+    const fraction=Math.max(0,(edge-old)/delta);
+    const px=oldX+(position.x-oldX)*fraction;
+    const pz=oldZ+(position.z-oldZ)*fraction;
+    const along=(px-x)*tx+(pz-z)*tz;
+    if (along < -radius || along > length+radius) continue;
+    position.x-=(next-edge)*nx;
+    position.z-=(next-edge)*nz;
   }
 }
 const spikeStart = [-14,66,2.068];

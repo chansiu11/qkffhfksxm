@@ -2061,12 +2061,12 @@
         map: makeBuyBarrierTexture(), transparent:true, opacity:.86, side:THREE.DoubleSide
       });
       function buildRoundObjects(map) {
-        for (const [axis,line,start,end,side,floor] of gameGround.gates[map]) {
-          const mid=(start+end)/2;
-          const mesh=new THREE.Mesh(new THREE.PlaneGeometry(end-start,6),gateMaterial);
-          if (axis==='x') mesh.rotation.y=Math.PI/2;
-          const z=axis==='x'?mid:line;
-          mesh.position.set(axis==='x'?line:mid,3+(floor ?? gameGround.height(map,axis==='x'?line:mid,z)),z);
+        for (const [axis,line,start,end,side,floor,endLine=line] of gameGround.gates[map]) {
+          const [x1,z1,x2,z2] = axis==='x' ? [line,start,endLine,end] : [start,line,end,endLine];
+          const x=(x1+x2)/2,z=(z1+z2)/2;
+          const mesh=new THREE.Mesh(new THREE.PlaneGeometry(Math.hypot(x2-x1,z2-z1),6),gateMaterial);
+          mesh.rotation.y=-Math.atan2(z2-z1,x2-x1);
+          mesh.position.set(x,3+(floor ?? gameGround.height(map,x,z)),z);
           mesh.userData.buySide=side;
           barrierGroup.add(mesh);
         }
