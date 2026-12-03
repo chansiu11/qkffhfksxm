@@ -47,7 +47,7 @@ function geometryTree(geometry) {
 }
 const wiringMesh = /^(?:AScaffold_0_Wiring|oasis_electrical_wire|SwitchRoom_0_Wire|Wire_|wireShape)/i;
 // Match named prop families, never generic floor, stone, tile or wall meshes.
-const floorProps = /^(?:Puddle_|Bomb_Site_Outline|Rug_(?:FloorRectangle|Draped|Large|RubberMat)|Papers?_Ground|Paper_AssortedPictures|Plant_(?:Grass|GroundLeaves)|Grass_Small|Flower_Orange|Foliage_(?:Flowers|Shrubbery|SmallBush)|Rocks_GroundAlpha|TrashBag_LargeGround|Wires_CableCover|Decal_Card|BombsiteB_PlatformDecal)/i;
+const floorProps = /^(?:Puddle_|Bomb_Site_Outline|Rug_(?:FloorRectangle|Draped|Large|RubberMat)|Papers?_Ground|Paper_AssortedPictures|Plant_(?:Grass|GroundLeaves|Bush[AB]|CornerA|WallFillerA)|Grass_Small|Flower_Orange|Foliage_(?:Flowers|Shrubbery|SmallBush)|Rocks_(?:GroundAlpha|MediumChunk[AB])|TrashBag_LargeGround|Wires_CableCover|Decal_Card|BombsiteB_PlatformDecal)/i;
 const looseDebris = /^(?:A?Rubble_(?:BrokenTiles|Brick[AB](?:$|[0-9_.-])|ConcreteDebris|ConcreteSml|RoofDebris|StoneTile)|Floor_TowerDebris|Gravel_.*Pebbles|Debris_.*(?:Chip|Fragment)|Rock_BrokenRockChunky)/i;
 function isFloorDecoration(mesh,bounds) {
   // GLTFLoader puts multi-material primitives below the named prop node.
