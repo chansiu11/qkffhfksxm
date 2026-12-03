@@ -21,7 +21,11 @@ window.createFirebasePeer=function(mp){
     if(l?.dc?.readyState!=='open')return false;
     // Discard superseded periodic status snapshots under backpressure. Keep reliable control messages unchanged.
     if(data.type==='state'&&l.dc.bufferedAmount>=STATE_QUEUE_LIMIT)return false;
-    if(data.type==='move'&&l.dc.bufferedAmount>24576)return false;
+    if(data.type==='move'&&data.periodic&&l.motion?.readyState==='open'){
+      if(l.motion.bufferedAmount>2048)return false;
+      try{l.motion.send(JSON.stringify(data));return true;}catch{return false;}
+    }
+    if(data.type==='move'&&data.periodic&&l.dc.bufferedAmount>4096)return false;
     try{l.dc.send(JSON.stringify(data));return true;}catch{return false;}
   }
   async function sampleDiagnostics(){
@@ -41,7 +45,7 @@ window.createFirebasePeer=function(mp){
           }
           if(!pair)for(const r of stats.values())if(r.type==='candidate-pair'&&r.state==='succeeded'&&(r.selected||r.nominated)){pair=r;break;}
           const local=pair&&stats.get(pair.localCandidateId),remote=pair&&stats.get(pair.remoteCandidateId);
-          return {queued:l.dc.bufferedAmount,rtt:Number.isFinite(pair?.currentRoundTripTime)?Math.round(pair.currentRoundTripTime*1000):null,
+          return {queued:l.dc.bufferedAmount+(l.motion?.bufferedAmount||0),rtt:Number.isFinite(pair?.currentRoundTripTime)?Math.round(pair.currentRoundTripTime*1000):null,
             path:pair?(local?.candidateType==='relay'||remote?.candidateType==='relay'?'TURN':'ICE'):null};
         }catch{return null;}
       }));
@@ -72,6 +76,15 @@ window.createFirebasePeer=function(mp){
     else reconnect(reason);
   }
   function attach(l,dc){
+    if(dc.label==='motion'){
+      l.motion=dc;
+      dc.onmessage=e=>{
+        if(!host||links.get(l.id)!==l||typeof e.data!=='string'||e.data.length>8192)return;
+        let move;try{move=JSON.parse(e.data);}catch{return;}
+        if(move?.type==='move'&&Number.isSafeInteger(move.moveSeq))post(l.id,move);
+      };
+      return;
+    }
     l.dc=dc;
     dc.onopen=()=>{
       if(links.get(l.id)!==l)return;
@@ -79,13 +92,17 @@ window.createFirebasePeer=function(mp){
       if(!host){
         l.timeout=setTimeout(()=>lost(l,'방 참가 또는 재접속 응답 시간 초과'),Math.min(12000,Math.max(0,deadline-Date.now())));
         mp.status('직접 연결 완료 · 방 입장 응답 대기 중');
-        if(!transmit(l,mp.token?{type:'resume',code:request.code,token:mp.token}:request))lost(l,'방 참가 요청 전송 실패');
+        const join=mp.token?{type:'resume',code:request.code,token:mp.token}:request;
+        if(!transmit(l,{...join,motionChannel:true}))lost(l,'방 참가 요청 전송 실패');
       }
     };
     dc.onmessage=e=>{
       if(links.get(l.id)!==l||typeof e.data!=='string'||e.data.length>(host?8192:262144))return;
       let data;try{data=JSON.parse(e.data);}catch{return;}
       if(!data||typeof data.type!=='string')return;
+      if(host&&data.motionChannel===true&&['join','resume'].includes(data.type)&&!l.motion){
+        try{attach(l,l.pc.createDataChannel('motion',{ordered:false,maxRetransmits:0}));}catch{}
+      }
       if(host){if(!['create','host_signal','host_begin'].includes(data.type))post(l.id,data);}
       else {
         if(data.type==='joined'||data.type==='resumed'){
@@ -128,6 +145,7 @@ window.createFirebasePeer=function(mp){
     if(closed)return;
     if(deadline&&Date.now()>=deadline){reconnect('연결 시간 초과');return;}
     const id=random(),l=link('host'),path=api.child(signals,uid);
+    l.pc.ondatachannel=e=>{if(e.channel.label==='motion')attach(l,e.channel);};
     attach(l,l.pc.createDataChannel('match'));
     mp.status('P2P 참가 요청 준비 중');
     const sdp=await description(l,await l.pc.createOffer());

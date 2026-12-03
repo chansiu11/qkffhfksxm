@@ -575,8 +575,10 @@
       const newRound = this.lastRound !== state.round;
       const latestAt=Number.isFinite(state.serverAt)?state.serverAt:Date.now();
       const previousAt=previousState?.serverAt;
-      const canInterpolate=!newRound&&Number.isFinite(previousAt)&&latestAt>previousAt&&latestAt-previousAt<=200;
-      this.peerFrame={from:canInterpolate?previousAt:latestAt,to:latestAt,received:performance.now()};
+      const canInterpolate=!newRound&&Number.isFinite(previousAt)&&latestAt>=previousAt;
+      const from=canInterpolate?(this.renderedPeerAt??previousAt):latestAt;
+      const duration=canInterpolate?Math.min(140,Math.max(32,latestAt-previousAt)):0;
+      this.peerFrame={from,to:latestAt,duration,received:performance.now()};
       if(!canInterpolate)this.renderedPeerAt=latestAt;
       const respawned=dm&&this.lastLife!==me.life;
       a.roomState.playerSide = me.team;
@@ -720,16 +722,16 @@
         const usePrevious=canInterpolate&&b.targetPosition&&b.life===rp.life;
         b.previousPosition??=new THREE.Vector3();
         b.targetPosition??=new THREE.Vector3();
-        if(usePrevious)b.previousPosition.copy(b.targetPosition);
-        b.previousYaw=b.targetYaw;
-        b.previousCrouched=b.targetCrouched;
+        if(usePrevious)b.previousPosition.copy(b.group.position);
+        b.previousYaw=b.group.rotation.y;
+        b.previousCrouched=b.crouched;
         b.targetPosition.set(rp.x,rp.footY,rp.z);
         b.targetYaw=rp.yaw;
         b.targetCrouched=CharacterHitboxes.isCrouched(rp);
         if(!usePrevious){
           b.previousPosition.copy(b.targetPosition);
-          b.previousYaw=b.targetYaw;
-          b.previousCrouched=b.targetCrouched;
+          b.previousYaw=b.group.rotation.y;
+          b.previousCrouched=b.crouched;
           b.group.position.copy(b.targetPosition);
           b.group.rotation.y=b.targetYaw;
           b.group.scale.y=b.targetCrouched?CharacterHitboxes.crouchScale:1;
@@ -858,8 +860,8 @@
       const frame=this.peerFrame;
       const span=frame?frame.to-frame.from:0;
       const elapsed=frame?Math.max(0,performance.now()-frame.received):0;
-      const at=frame?Math.min(frame.to,Math.max(frame.from+elapsed,this.renderedPeerAt??frame.from)):0;
-      const progress=span>0?(at-frame.from)/span:1;
+      const progress=frame?.duration?Math.min(1,elapsed/frame.duration):1;
+      const at=frame?frame.from+span*progress:0;
       if(frame)this.renderedPeerAt=at;
       for (const b of this.peers.values()) {
         if (!b.targetPosition) continue;
@@ -894,7 +896,7 @@
       // Do not flood the room with identical stationary/aim-still packets.
       // A periodic 600ms refresh keeps server presence and hold state alive.
       const q=n=>Math.round(n*1000)/1000;
-      const move={type:'move',aiming:!!p.adsRequested,running:!!p.running,audioRunning:!!p.audioRunning,audioGrounded:!!p.audioGrounded,landSeq:p.audioLandingSeq||0,x:q(p.pos.x),y:q(p.pos.y),z:q(p.pos.z),
+      const move={type:'move',periodic:true,aiming:!!p.adsRequested,running:!!p.running,audioRunning:!!p.audioRunning,audioGrounded:!!p.audioGrounded,landSeq:p.audioLandingSeq||0,x:q(p.pos.x),y:q(p.pos.y),z:q(p.pos.z),
         footY:q(p.footY),yaw:q(p.yaw),pitch:q(p.lookPitch??p.pitch)};
       const key=`${move.aiming}|${move.x}|${move.y}|${move.z}|${move.footY}|${move.yaw}|${move.pitch}|${move.audioRunning}|${move.audioGrounded}|${move.landSeq}`;
       if (key !== this.lastMoveKey || now-this.lastSent >= 600) {
