@@ -3,14 +3,14 @@ const spawns = { 'Attacker Side Spawn': [-14,69,2.456], 'Defender Side Spawn': [
 const sites = {"A":[47.999,-6.997,5.505],"B":[-44.519,-12.758,-0.48]};
 // [normal axis, line, start along, end along, team, floor elevation].
 const buyGates = [
-  ["z",2,-27.15,-22.85,"defense",1],
-  ["z",1.75,-5.15,2.15,"defense",2.12],
-  ["z",11,19.85,23.15,"defense",4],
-  ["z",15,45.35,50.64,"defense",4],
-  ["z",17.75,-44.15,-40.76,"attack",1],
-  ["x",-22,20.85,25.15,"attack",2],
-  ["z",34,25.85,36.74,"attack",4],
-  ["x",14.75,39.85,47.16,"attack",4]
+  ["z",2,-27.3,-22.85,"defense",1,2],
+  ["z",0.9,-5.1,5.3,"defense",2.12,0.9],
+  ["z",10.1,19.5,24.5,"defense",4,10.1],
+  ["z",13.5,45.35,51.1,"defense",4,13.5],
+  ["z",17.5,-43.425,-33.97500000000001,"attack",1,17.5],
+  ["x",-19.1,17.5,27,"attack",2,-19.1],
+  ["z",22,25.85,36.74,"attack",4,21.8],
+  ["x",16.8,38.4,47.7,"attack",4,16.8]
 ];
 const planes = buyGates.map(([axis,line,start,end,team,,endLine=line])=>{
   const [x,z,ex,ez]=axis==='x' ? [line,start,endLine,end] : [start,line,end,endLine];
