@@ -239,12 +239,12 @@ function installEditor() {
   scene.add(floor);
   const panel = document.createElement('aside');
   panel.style.cssText='position:fixed;right:12px;top:12px;background:#101a22ed;border:1px solid #70858f;border-radius:10px;padding:12px;max-width:min(390px,calc(100vw - 24px));max-height:85vh;overflow:auto';
-  panel.innerHTML='<strong>Ascent 위치 편집</strong><p>지도를 드래그해 이동하고 + / − 또는 마우스 휠로 확대하세요.</p><p><button type="button" data-zoom-in>+</button> <button type="button" data-zoom-out>−</button> <button type="button" data-map-place aria-pressed="false">지도에서 점 배치</button></p><select aria-label="편집 대상"></select> <button type="button" data-next>다음 꼭짓점</button><p><button type="button" data-edit>선택 좌표 적용</button> <button type="button" data-save>JSON 저장</button> <button type="button" data-load>JSON 적용</button></p><div style="display:grid;gap:5px"><label>X <output data-x-value></output><input style="display:block;width:100%" aria-label="X 좌표" data-x type="range" min="-85" max="85" step="0.1"></label><label>Y <output data-y-value></output><input style="display:block;width:100%" aria-label="지도 Y 좌표" data-y type="range" min="-85" max="85" step="0.1"></label></div><textarea aria-label="편집 좌표 JSON" rows="5" style="width:100%"></textarea><p role="status"></p>';
+  panel.innerHTML='<strong>Ascent 위치 편집</strong><p>지도를 드래그해 이동하고 + / − 또는 마우스 휠로 확대하세요.</p><p><button type="button" data-zoom-in>+</button> <button type="button" data-zoom-out>−</button> <button type="button" data-map-place aria-pressed="false">지도에서 중심 배치</button></p><select aria-label="편집 대상"></select><p><button type="button" data-save>채팅용 텍스트 복사</button> <button type="button" data-load>JSON 적용</button></p><div style="display:grid;gap:5px"><label>X <output data-x-value></output><input style="display:block;width:100%" aria-label="X 좌표" data-x type="range" min="-85" max="85" step="0.1"></label><label>Y <output data-y-value></output><input style="display:block;width:100%" aria-label="지도 Y 좌표" data-y type="range" min="-85" max="85" step="0.1"></label><label>회전 <output data-angle-value></output><input style="width:100%" data-angle type="range" min="-180" max="180" step="1"></label><label data-length-label>방벽 길이 <output data-length-value></output><input style="width:100%" data-length type="range" min="0.1" max="100" step="0.1"></label></div><textarea aria-label="편집 좌표 JSON" rows="5" style="width:100%"></textarea><p role="status"></p>';
   document.body.append(panel);
   play.textContent='1인칭 비행 시작';
   const select=panel.querySelector('select'), area=panel.querySelector('textarea'), note=panel.querySelector('[role=status]');
   const defaults=getAscentLayout();
-  let data=defaults, point=0;
+  let data=defaults;
   const group=new T.Group();
   scene.add(group);
   function decode(layout) {
@@ -265,7 +265,6 @@ function installEditor() {
     const [axis,line,a,b,, ,end=line]=data.gates[gateIndex()];
     return axis==='x'?[[line,a],[end,b]]:[[a,line],[b,end]];
   };
-  const sliderX=panel.querySelector('[data-x]'), sliderY=panel.querySelector('[data-y]');
   function draw(){
     for(const obj of [...group.children]){group.remove(obj);obj.geometry.dispose();obj.material.dispose();}
     data.gates.forEach(([axis,line,a,b,team,y,end=line],k)=>{
@@ -279,48 +278,55 @@ function installEditor() {
       const color=select.value===name?0xffe270:0x65edcc;
       const outline=new T.LineLoop(new T.BufferGeometry().setFromPoints(verts.map(([x,z])=>v(x,y,z))),new T.LineBasicMaterial({color,depthTest:false})); outline.renderOrder=3;group.add(outline);
     }
-    const [x,z]=points()[point];
+    const {x,z,angle,length}=pose();
     const marker=new T.Mesh(new T.SphereGeometry(.23,12,8),new T.MeshBasicMaterial({color:0xfff0a0,depthTest:false}));
-    marker.position.set(x,(isGate()?data.gates[gateIndex()][5]:defaults.sites[select.value][2])+.2,z);marker.renderOrder=4;group.add(marker);
-    const y=isGate()?data.gates[gateIndex()][5]:null;
-    area.value=JSON.stringify(y===null?[x,z]:[x,z,y]);
-    for (const [slider,value,label] of [[sliderX,x,'x'],[sliderY,z,'y']]) {
-      slider.min=Math.min(-85,Math.floor(value));slider.max=Math.max(85,Math.ceil(value));
-      slider.value=value;
-      panel.querySelector('[data-'+label+'-value]').textContent=value.toFixed(2);
+    marker.position.set(x,.3,z); marker.renderOrder=4; group.add(marker);
+    for(const [key,value] of Object.entries({x,y:z,angle,length})){
+      if(value==null)continue;
+      const input=panel.querySelector('[data-'+key+']');
+      if(key==='x'||key==='y'){input.min=Math.min(-85,Math.floor(value));input.max=Math.max(85,Math.ceil(value));}
+      if(key==='length')input.max=Math.max(100,Math.ceil(value));
+      input.value=value;
+      panel.querySelector('[data-'+key+'-value]').textContent=value.toFixed(2);
     }
-    note.textContent='꼭짓점 '+(point+1)+' / '+points().length+' · 저장은 이 브라우저에 유지됩니다.';
+    panel.querySelector('[data-length-label]').hidden=!isGate();
   }
-  function applyPoint(value){
-    if(!Array.isArray(value)||value.length!==(isGate()?3:2)||!value.every(n=>Number.isFinite(n)&&Math.abs(n)<300)) throw Error(isGate()?'[X,Z,바닥 Y] 형식으로 입력하세요.':'[X,Z] 형식으로 입력하세요.');
+  const siteAngles={A:0,B:0};
+  function pose(){
+    const vertices=points();
+    const mean=axis=>vertices.reduce((sum,p)=>sum+p[axis],0)/vertices.length;
+    const x=mean(0),z=mean(1);
+    if(!isGate())return {x,z,angle:siteAngles[select.value]};
+    const dx=vertices[1][0]-vertices[0][0],dz=vertices[1][1]-vertices[0][1];
+    return {x,z,angle:Math.atan2(dz,dx)*180/Math.PI,length:Math.hypot(dx,dz)};
+  }
+  function updatePose(change){
+    const old=pose(), next={...old,...change};
     if(isGate()){
-      const i=gateIndex(), [a,b]=points().map((p,k)=>k===point?value.slice(0,2):p);
-      if(Math.hypot(a[0]-b[0],a[1]-b[1])<=.05)throw Error('방벽 끝점이 너무 가깝습니다.');
-      const [axis,,,,team]=data.gates[i];
-      data.gates[i]=axis==='x'?['x',a[0],a[1],b[1],team,value[2],b[0]]:['z',a[1],a[0],b[0],team,value[2],b[1]];
-    }else data.plant[select.value][point]=value;
+      const i=gateIndex(),[,,,,team,height]=data.gates[i],r=next.angle*Math.PI/180;
+      const dx=Math.cos(r)*next.length/2,dz=Math.sin(r)*next.length/2;
+      data.gates[i]=['z',next.z-dz,next.x-dx,next.x+dx,team,height,next.z+dz];
+    }else{
+      const name=select.value,r=(next.angle-old.angle)*Math.PI/180,c=Math.cos(r),n=Math.sin(r);
+      data.plant[name]=points().map(([x,z])=>[next.x+(x-old.x)*c-(z-old.z)*n,next.z+(x-old.x)*n+(z-old.z)*c]);
+      siteAngles[name]=next.angle;
+    }
     draw();
   }
-  select.onchange=()=>{point=0;draw();};
-  panel.querySelector('[data-next]').onclick=()=>{point=(point+1)%points().length;draw();};
+  select.onchange=draw;
   const guarded=fn=>{try{fn();}catch(error){note.textContent=error.message;}};
-  for(const [slider,axis] of [[sliderX,0],[sliderY,1]]) slider.oninput=()=>guarded(()=>{
-    const value=[...points()[point]];
-    value[axis]=Number(slider.value);
-    if(isGate())value.push(data.gates[gateIndex()][5]);
-    applyPoint(value);
-  });
-  panel.querySelector('[data-edit]').onclick=()=>guarded(()=>applyPoint(JSON.parse(area.value)));
-  panel.querySelector('[data-save]').onclick=()=>guarded(()=>{
-    const json=JSON.stringify(data,null,2);
-    localStorage.setItem('ascent-location-editor-v1',json);
+  for(const [key,field] of [['x','x'],['y','z'],['angle','angle'],['length','length']]){
+    const input=panel.querySelector('[data-'+key+']');
+    input.oninput=()=>guarded(()=>updatePose({[field]:Number(input.value)}));
+  }
+  panel.querySelector('[data-save]').onclick=async ()=>{
+    const json=JSON.stringify(data);
     area.value=json;
-    const url=URL.createObjectURL(new Blob([json],{type:'application/json'}));
-    const link=document.createElement('a');link.href=url;link.download='ascent-layout.json';link.click();
-    setTimeout(()=>URL.revokeObjectURL(url),1000);
-    note.textContent='저장 완료 · JSON을 공유하면 경기용 좌표로 반영할 수 있습니다.';
-  });
-  panel.querySelector('[data-load]').onclick=()=>guarded(()=>{data=decode(JSON.parse(area.value));point=0;draw();});
+    try{localStorage.setItem('ascent-location-editor-v1',json);}catch{}
+    try{await navigator.clipboard.writeText(json);note.textContent='복사 완료. 채팅에 붙여넣으세요.';}
+    catch{area.focus();area.select();note.textContent='선택된 텍스트를 복사해 채팅에 붙여넣으세요.';}
+  };
+  panel.querySelector('[data-load]').onclick=()=>guarded(()=>{data=decode(JSON.parse(area.value));siteAngles.A=siteAngles.B=0;draw();});
   const topCamera=new T.OrthographicCamera(-1,1,1,-1,.1,500);
   topCamera.up.set(0,0,-1);
   const center=new T.Vector2(0,20);
@@ -338,7 +344,7 @@ function installEditor() {
   function setPlacing(value){
     placing=value;
     placeButton.setAttribute('aria-pressed',String(value));
-    placeButton.textContent=value?'지도에서 위치 선택 중':'지도에서 점 배치';
+    placeButton.textContent=value?'지도에서 위치 선택 중':'지도에서 중심 배치';
   }
   placeButton.onclick=()=>setPlacing(!placing);
   panel.querySelector('[data-zoom-in]').onclick=()=>zoom(.75);
@@ -365,9 +371,7 @@ function installEditor() {
       const rect=canvas.getBoundingClientRect();
       const x=center.x+((e.clientX-rect.left)/rect.width-.5)*(topCamera.right-topCamera.left);
       const z=center.y+((e.clientY-rect.top)/rect.height-.5)*(topCamera.top-topCamera.bottom);
-      const value=[+x.toFixed(3),+z.toFixed(3)];
-      if(isGate()) value.push(data.gates[gateIndex()][5]);
-      applyPoint(value);
+      updatePose({x:+x.toFixed(3),z:+z.toFixed(3)});
       setPlacing(false);
     });
   });
