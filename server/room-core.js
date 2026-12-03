@@ -157,7 +157,7 @@ function resumeRoom(c, msg) {
 function resetRound(r) {
   r.objects=Object.fromEntries(Object.entries(ground.interactives[r.map]||{}).map(([id,item])=>[id,{hp:item.hp,closed:false}]));
   r.phase = 'buy';
-  r.until = Date.now() + 16000;
+  r.until = Date.now() + (r.round === 1 ? 21000 : 16000);
   r.spike = null;
   r.blast=null;r.blastVictims=[];
   r.drops=[]; r.dropSeq=0; r.defenderSpikeKey=null;

@@ -3744,7 +3744,7 @@ window.setModeMaps=function(mode,select,wanted){
         resetKillNotice();
         const dm=window.MP.active&&window.MP.room?.mode==='deathmatch';
         matchState.phase = dm?'combat':'buy';
-        matchState.timer = dm?540:16;
+        matchState.timer = dm ? 540 : (matchState.round === 1 ? 21 : 16);
         matchState.spikePlanted = false;
         matchState.plantProgress = 0;
         matchState.defuseProgress = 0;
