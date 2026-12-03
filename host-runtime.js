@@ -124,7 +124,7 @@ async function loadTestGround(map) {
   if (!self.THREE?.GLTFLoader) importScripts('vendor/ascent-gltf-r128.js');
   const [{ createAscentMeshWorld }, { withAscentGeometry, withHavenGeometry, HAVEN_MODEL_OFFSET, ASCENT_MODEL_OFFSET }, { ascentGeometryQueries }, response] =
     await Promise.all([import('./ascent-mesh-world.mjs'), import('./ascent-room-ground.mjs'),
-      import('./ascent-geometry-queries.mjs'), fetch('assets/maps/'+map+'-optimized-v1.glbz')]);
+      import('./ascent-geometry-queries.mjs'), fetch('assets/maps/'+map+'-optimized-v1.glbz'+(map==='haven'?'?v=debris2':''))]);
   if (!response.ok || !response.body) throw Error('Ascent model unavailable');
   const buffer = await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
   const { scene } = await new Promise((ok, fail) => new THREE.GLTFLoader().parse(buffer, '', ok, fail));
