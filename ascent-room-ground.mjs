@@ -174,3 +174,7 @@ export function withHavenGeometry(legacy, mesh) {
     }
   };
 }
+
+export function getHavenLayout() {
+  return {gates: [], plant:Object.fromEntries(Object.entries(havenPlant).map(([name,points])=>[name,points.map(point=>[...point])])), sites:Object.fromEntries(Object.entries(havenSites).map(([name,point])=>[name,[...point]]))};
+}
