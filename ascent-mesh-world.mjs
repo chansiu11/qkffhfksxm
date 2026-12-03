@@ -45,12 +45,24 @@ function geometryTree(geometry) {
   return tree;
 }
 const wiringMesh = /^(?:AScaffold_0_Wiring|oasis_electrical_wire|SwitchRoom_0_Wire|Wire_|wireShape)/i;
+// Match named prop families, never generic floor, stone, tile or wall meshes.
+const floorProps = /^(?:Puddle_|Bomb_Site_Outline|Rug_(?:FloorRectangle|Draped|Large|RubberMat)|Papers?_Ground|Paper_AssortedPictures|Plant_(?:Grass|GroundLeaves)|Grass_Small|Flower_Orange|Foliage_(?:Flowers|Shrubbery|SmallBush)|Rocks_GroundAlpha|TrashBag_LargeGround|Wires_CableCover|Decal_Card|BombsiteB_PlatformDecal)/i;
+const looseDebris = /^(?:A?Rubble_(?:BrokenTiles|Brick[AB](?:$|[0-9_.-])|ConcreteDebris|ConcreteSml|RoofDebris|StoneTile)|Floor_TowerDebris|Gravel_.*Pebbles|Debris_.*(?:Chip|Fragment)|Rock_BrokenRockChunky)/i;
+function isFloorDecoration(mesh,bounds) {
+  // GLTFLoader puts multi-material primitives below the named prop node.
+  for(let node=mesh;node && node!==model;node=node.parent){
+    const name=node.name.replace(/_\d+_/g,'_');
+    if(floorProps.test(name))return true;
+    if(looseDebris.test(name)&&bounds.max.y-bounds.min.y<=.42)return true;
+  }
+  return false;
+}
 const wiringMaterial = /^Wires(?:Dark)?_/i;
 function eachTriangle(worldBounds, accept, ignoreWiring = false) {
   visit(world, worldBounds, entry => {
     const localBounds = box().copy(worldBounds).applyMatrix4(entry.inverse);
     const { geometry, matrixWorld, material, name } = entry.mesh;
-    if (ignoreWiring && (wiringMesh.test(name) || entry.groundDebris)) return;
+    if (ignoreWiring && (wiringMesh.test(name) || entry.floorDecoration)) return;
     visit(geometryTree(geometry), localBounds, item => {
       if (ignoreWiring) {
         const group = Array.isArray(material) && geometry.groups.find(({start,count}) =>
@@ -241,9 +253,7 @@ model.traverseVisible(mesh => {
   if (!geometry.boundingBox) geometry.computeBoundingBox();
   if (geometry.boundingBox.isEmpty() || !matrixWorld.determinant()) return;
   const bounds = box().copy(geometry.boundingBox).applyMatrix4(matrixWorld);
-  const groundDebris = /Rubble.*BrokenTiles|^Gravel_.*Pebbles|^Debris_.*(?:Chip|Fragment)/i.test(mesh.name) &&
-    bounds.max.y - bounds.min.y <= .42;
-  entries.push({ mesh, bounds, groundDebris, center: bounds.getCenter(v()), inverse: matrixWorld.clone().invert() });
+  entries.push({ mesh, bounds, floorDecoration:isFloorDecoration(mesh,bounds), center: bounds.getCenter(v()), inverse: matrixWorld.clone().invert() });
 });
 if (!entries.length) throw new Error('Ascent has no collision meshes');
 world = build(entries);
