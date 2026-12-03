@@ -128,7 +128,7 @@ async function loadTestGround(map) {
   if (!response.ok || !response.body) throw Error('Ascent model unavailable');
   const buffer = await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
   const { scene } = await new Promise((ok, fail) => new THREE.GLTFLoader().parse(buffer, '', ok, fail));
-  const world = createAscentMeshWorld(THREE, scene, { offset: map==='haven'?HAVEN_MODEL_OFFSET:ASCENT_MODEL_OFFSET, render: false, radius: .38 });
+  const world = createAscentMeshWorld(THREE, scene, { map, offset: map==='haven'?HAVEN_MODEL_OFFSET:ASCENT_MODEL_OFFSET, render: false, radius: .38 });
   const queries=ascentGeometryQueries(THREE,world);
   return legacy => (map==='haven'?withHavenGeometry:withAscentGeometry)(legacy,queries);
 }

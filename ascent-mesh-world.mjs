@@ -1,5 +1,6 @@
+import {limitHavenStep} from './haven-walk-area.mjs';
 // Runtime for the optimized Ascent glTF geometry.
-export function createAscentMeshWorld(T, model, { radius = .32, height = 1.72, offset = [0, 0, 0], render = true } = {}) {
+export function createAscentMeshWorld(T, model, { radius = .32, height = 1.72, offset = [0, 0, 0], render = true, map } = {}) {
 const v = (x, y, z) => new T.Vector3(x, y, z);
 const box = () => new T.Box3();
 function build(items) {
@@ -320,6 +321,7 @@ function resolveMovement(from, to, stepHeight = 0) {
   for (let i = 0; i < steps; i++) {
     const before = position.clone();
     const target = position.clone().add(increment);
+    if(map==='haven')limitHavenStep(before,target);
     const walking = stepHeight > 0 && Math.abs(increment.y) < .0001 &&
       Math.hypot(increment.x,increment.z) > .0001;
     if (walking) {
@@ -331,6 +333,7 @@ function resolveMovement(from, to, stepHeight = 0) {
         const hit = resolve(raised);
         if (!hit.wall && !hit.ceiling && raised.y <= top+.001 &&
             Math.hypot(raised.x-target.x,raised.z-target.z)<.02) {
+          if(map==='haven')limitHavenStep(before,raised);
           position.copy(raised);
           floor = true;
           continue;
@@ -339,6 +342,7 @@ function resolveMovement(from, to, stepHeight = 0) {
     }
     position.copy(target);
     const hit = resolve(position);
+    if(map==='haven')limitHavenStep(before,position);
     if (walking && position.y > before.y+.001) {
       position.copy(before);
       hit.wall = true;

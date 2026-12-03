@@ -1661,7 +1661,7 @@
               import('./ascent-geometry-queries.mjs'), map==='haven'?fetch('./assets/maps/haven-optimized-v1.glbz?v=debris2').then(response=>{if(!response.ok)throw Error('Haven unavailable');return response.blob();}):window.AscentModelDownload()]);
           const decoded = await new Response(file.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
           const { scene } = await new Promise((ok, fail) => new THREE.GLTFLoader().parse(decoded, '', ok, fail));
-          const world = createAscentMeshWorld(THREE, scene, { offset: map==='haven'?HAVEN_MODEL_OFFSET:ASCENT_MODEL_OFFSET, radius: .38 });
+          const world = createAscentMeshWorld(THREE, scene, { map, offset: map==='haven'?HAVEN_MODEL_OFFSET:ASCENT_MODEL_OFFSET, radius: .38 });
           return { world, stepHeight: ASCENT_STEP_HEIGHT, ground: (map==='haven'?withHavenGeometry:withAscentGeometry)(window.AscentGround, ascentGeometryQueries(THREE, world)) };
         })().catch(error => { meshRequests.delete(map); throw error; }));
         const loaded = await meshRequests.get(map);
@@ -5730,12 +5730,8 @@ window.setModeMaps=function(mode,select,wanted){
         for(const [name,[x,z]] of Object.entries(plan?.sites||{}))rCtx.fillText(name,toRx(x),toRz(z));
 
         bots.forEach(b => {
-          if (!b.alive) return;
-          // Hide enemy dots during BUY phase, and during combat only show if spotted by an ally
-          if (b.team === 'enemy') {
-            if (matchState.phase === 'buy' || !b.spotted) return;
-          }
-          rCtx.fillStyle = b.team === 'ally' ? '#38e2c7' : '#ff4655';
+          if (!b.alive || b.team !== 'ally') return;
+          rCtx.fillStyle = '#38e2c7';
           rCtx.beginPath();
           rCtx.arc(toRx(b.group.position.x), toRz(b.group.position.z), 3.6, 0, Math.PI * 2);
           rCtx.fill();
