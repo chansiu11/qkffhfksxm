@@ -2179,7 +2179,7 @@ window.setModeMaps=function(mode,select,wanted){
         document.querySelector('[onclick^="window.teleportTo"]').parentElement.parentElement.hidden=next==='haven'||next==='pearl';
         if (activeMap === next && !force) return;
         activeMap = next;
-        camera.far = next === 'pearl' ? 320 : 230;
+        camera.far = next === 'pearl' ? 550 : 230;
         camera.updateProjectionMatrix();
         mapObjects.clear();
         if(ascentLandmarks)ascentGroup.remove(ascentLandmarks);
