@@ -44,11 +44,20 @@ function geometryTree(geometry) {
   geometryTrees.set(geometry, tree);
   return tree;
 }
-function eachTriangle(worldBounds, accept) {
+const wiringMesh = /^(?:AScaffold_0_Wiring|oasis_electrical_wire|SwitchRoom_0_Wire|Wire_|wireShape)/i;
+const wiringMaterial = /^Wires(?:Dark)?_/i;
+function eachTriangle(worldBounds, accept, ignoreWiring = false) {
   visit(world, worldBounds, entry => {
     const localBounds = box().copy(worldBounds).applyMatrix4(entry.inverse);
-    const { geometry, matrixWorld } = entry.mesh;
+    const { geometry, matrixWorld, material, name } = entry.mesh;
+    if (ignoreWiring && wiringMesh.test(name)) return;
     visit(geometryTree(geometry), localBounds, item => {
+      if (ignoreWiring) {
+        const group = Array.isArray(material) && geometry.groups.find(({start,count}) =>
+          item.offset >= start && item.offset < start + count);
+        const part = Array.isArray(material) ? material[group?.materialIndex] : material;
+        if (wiringMaterial.test(part?.name ?? '')) return;
+      }
       readTriangle(geometry, item.offset, triangle);
       triangle.a.applyMatrix4(matrixWorld);
       triangle.b.applyMatrix4(matrixWorld);
@@ -113,7 +122,7 @@ function resolve(position) {
     end.copy(position).addScaledVector(vertical, height - radius);
     bounds.set(start, end).expandByScalar(radius);
     sampledDepth = 0.0001;
-    eachTriangle(bounds, capsuleContact);
+    eachTriangle(bounds, capsuleContact, true);
     if (sampledDepth <= 0.0001) break;
     overlap = true;
     floor ||= hitNormal.y > .55;
@@ -132,7 +141,7 @@ function surfaceBelow(x, z, top, bottom) {
     if (ray.intersectTriangle(tri.a, tri.b, tri.c, false, point) && point.y >= bottom) {
       result = Math.max(result, point.y);
     }
-  });
+  }, true);
   return result;
 }
 
