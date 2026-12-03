@@ -28,6 +28,74 @@ window.createFirebasePeer=function(mp){
     if(data.type==='move'&&data.periodic&&l.dc.bufferedAmount>4096)return false;
     try{l.dc.send(encoded??JSON.stringify(data));return true;}catch{return false;}
   }
+  const poseKeys=['x','y','z','footY','yaw','pitch','moveAck','respawnIn','spikeAction'];
+  const poseSet=new Set(poseKeys);
+  function splitState(state){
+    const {players,serverAt,timer,...room}=state;
+    const rows=players.map(p=>Object.fromEntries(Object.entries(p).filter(([k,v])=>!poseSet.has(k)&&v!==undefined)));
+    // Store wire values so removed optional fields and nested inventory changes are both detected.
+    const metadata=[room,...rows].map(row=>Object.fromEntries(Object.entries(row)
+      .filter(([,v])=>v!==undefined).map(([k,v])=>[k,JSON.stringify(v)])));
+    return {metadata,poses:players.map(p=>poseKeys.map(k=>p[k])),
+      lifecycle:JSON.stringify([room.code,room.round,room.phase,rows.map(p=>[p.id,p.life,p.alive,p.team])])};
+  }
+  function sendState(l,state,parts){
+    const seq=(l.stateSeq||0)+1;
+    l.stateSeq=seq;
+    if(!l.sentState||l.sentState.lifecycle!==parts.lifecycle){
+      if(transmit(l,{type:'state_base',seq,state})){
+        l.sentState=parts;l.stateRevision=seq;
+      }
+      return;
+    }
+    const changes=[];
+    parts.metadata.forEach((row,i)=>{
+      const old=l.sentState.metadata[i];
+      for(const k of Object.keys(row))if(row[k]!==old[k])changes.push([i,k,row[k]]);
+      for(const k of Object.keys(old))if(!(k in row))changes.push([i,k]);
+    });
+    if(changes.length){
+      if(!transmit(l,{type:'state_changes',seq,changes}))return;
+      l.stateRevision=seq;l.sentState=parts;
+    }
+    if(l.motion.bufferedAmount>=STATE_QUEUE_LIMIT)return;
+    try{l.motion.send(JSON.stringify({type:'poses',seq,rev:l.stateRevision,at:state.serverAt,timer:state.timer,rows:parts.poses}));}catch{}
+  }
+  function receivePoses(l,f){
+    if(!Number.isSafeInteger(f.seq)||!Number.isSafeInteger(f.rev)||f.seq<=(l.seenState||0))return;
+    if(f.rev>(l.receivedRevision||0)){
+      if(!l.futurePose||f.seq>l.futurePose.seq)l.futurePose=f;
+      return;
+    }
+    const base=l.baseState;
+    if(f.rev!==l.receivedRevision||!base||!Array.isArray(f.rows)||f.rows.length!==base.players.length||
+      !Number.isFinite(f.at)||!Number.isFinite(f.timer)||!f.rows.every(row=>Array.isArray(row)&&row.length===poseKeys.length))return;
+    const players=base.players.map((p,i)=>{
+      const next={...p};
+      poseKeys.forEach((key,j)=>{next[key]=f.rows[i][j]??undefined;});
+      return next;
+    });
+    l.seenState=f.seq;
+    mp.receive({...base,serverAt:f.at,timer:f.timer,players});
+  }
+  function receiveControlState(l,data){
+    if(data.type==='state_base'){
+      l.baseState=data.state;l.seenState=data.seq;
+      mp.receive(data.state);
+    }else{
+      if(!l.baseState)return;
+      const next={...l.baseState,players:l.baseState.players.map(p=>({...p}))};
+      for(const [i,k,v] of data.changes){
+        const row=i===0?next:next.players[i-1];
+        if(v===undefined)delete row[k];else row[k]=JSON.parse(v);
+      }
+      l.baseState=next;
+    }
+    l.receivedRevision=data.seq;
+    if(l.futurePose&&l.futurePose.rev<=data.seq){
+      const pending=l.futurePose;l.futurePose=null;receivePoses(l,pending);
+    }
+  }
   async function sampleDiagnostics(){
     if(closed||readingDiagnostics||performance.now()-diagnosticsAt<1200)return;
     diagnosticsAt=performance.now();
@@ -79,8 +147,9 @@ window.createFirebasePeer=function(mp){
     if(dc.label==='motion'){
       l.motion=dc;
       dc.onmessage=e=>{
-        if(!host||links.get(l.id)!==l||typeof e.data!=='string'||e.data.length>8192)return;
+        if(links.get(l.id)!==l||typeof e.data!=='string'||e.data.length>(host?8192:262144))return;
         let move;try{move=JSON.parse(e.data);}catch{return;}
+        if(!host){if(move?.type==='poses')receivePoses(l,move);return;}
         if(move?.type==='move'&&Number.isSafeInteger(move.moveSeq))post(l.id,move);
       };
       return;
@@ -93,7 +162,7 @@ window.createFirebasePeer=function(mp){
         l.timeout=setTimeout(()=>lost(l,'방 참가 또는 재접속 응답 시간 초과'),Math.min(12000,Math.max(0,deadline-Date.now())));
         mp.status('직접 연결 완료 · 방 입장 응답 대기 중');
         const join=mp.token?{type:'resume',code:request.code,token:mp.token}:request;
-        if(!transmit(l,{...join,motionChannel:true}))lost(l,'방 참가 요청 전송 실패');
+        if(!transmit(l,{...join,motionChannel:true,compactState:1}))lost(l,'방 참가 요청 전송 실패');
       }
     };
     dc.onmessage=e=>{
@@ -101,13 +170,16 @@ window.createFirebasePeer=function(mp){
       let data;try{data=JSON.parse(e.data);}catch{return;}
       if(!data||typeof data.type!=='string')return;
       if(host&&data.motionChannel===true&&['join','resume'].includes(data.type)&&!l.motion){
+        l.compactState=data.compactState===1;
         try{attach(l,l.pc.createDataChannel('motion',{ordered:false,maxRetransmits:0}));}catch{}
       }
       if(host){if(!['create','host_signal','host_begin'].includes(data.type))post(l.id,data);}
       else {
+        if(data.type==='state_base'||data.type==='state_changes'){receiveControlState(l,data);return;}
         if(data.type==='joined'||data.type==='resumed'){
           clearTimeout(l.timeout);clearTimeout(retry);deadline=0;mp.reconnecting=false;
         }
+        if(data.type==='state'){l.baseState=null;l.futurePose=null;}
         mp.receive(data);
         if(data.type==='error'&&!mp.token){mp.disconnect();mp.status(data.message||'방 참가 실패',true);}
       }
@@ -328,11 +400,16 @@ window.createFirebasePeer=function(mp){
         // Send to guests before the host spends time updating its scene and HUD.
         let localState;
         for(const group of m.groups){
-          let encoded;
+          let encoded,parts;
           for(const id of group.ids){
             if(id===uid){localState=group.data;continue;}
             const peer=links.get(id);
-            if(peer?.dc?.readyState!=='open'||peer.dc.bufferedAmount>=STATE_QUEUE_LIMIT)continue;
+            if(peer?.dc?.readyState!=='open')continue;
+            if(peer.compactState&&peer.motion?.readyState==='open'){
+              parts??=splitState(group.data);sendState(peer,group.data,parts);continue;
+            }
+            if(peer.dc.bufferedAmount>=STATE_QUEUE_LIMIT)continue;
+            peer.sentState=null;
             encoded??=JSON.stringify(group.data);
             transmit(peer,group.data,encoded);
           }
@@ -341,7 +418,7 @@ window.createFirebasePeer=function(mp){
       }
     };
   }
-  function output(id,data){if(id===uid&&data.type==='status')mp.status(data.message);else if(id===uid)mp.receive(data);else transmit(links.get(id),data);}
+  function output(id,data){if(id===uid&&data.type==='status')mp.status(data.message);else if(id===uid)mp.receive(data);else {const l=links.get(id);if(l&&data.type==='state')l.sentState=null;transmit(l,data);}}
   function close(){
     closed=true;clearTimeout(retry);clearTimeout(admissionTimer);clearInterval(lease);
     const panel=document.getElementById('firebase-admission-panel');if(panel){panel.hidden=true;document.getElementById('firebase-admission-list')?.replaceChildren();}
