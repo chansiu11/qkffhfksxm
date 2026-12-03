@@ -313,6 +313,54 @@ function supportBelow(x, z, top, bottom) {
   }
   return support;
 }
+// Continue the top edges of Haven's architectural wall faces upward. Start
+// at the edge height so ground-level openings and passages remain usable.
+const upperWallCells=new Map();
+if(map==='haven'){
+  const seen=new Set();
+  for(const {mesh,bounds} of entries){
+    if(!/^(?:Wall_|RockCliff_|Shell_)/i.test(mesh.name)||bounds.max.y-bounds.min.y<1.6)continue;
+    const g=mesh.geometry,count=g.index?.count??g.attributes.position.count;
+    for(let offset=0;offset+2<count;offset+=3){
+      readTriangle(g,offset,triangle);
+      for(const vertex of [triangle.a,triangle.b,triangle.c])vertex.applyMatrix4(mesh.matrixWorld);
+      if(Math.abs(triangle.getNormal(normal).y)>.2)continue;
+      const vertices=[triangle.a,triangle.b,triangle.c].sort((a,b)=>b.y-a.y);
+      const [a,b,c]=vertices;
+      if(a.y-b.y>.15||b.y-c.y<.4||a.y<bounds.max.y-.3)continue;
+      const dx=b.x-a.x,dz=b.z-a.z,len=dx*dx+dz*dz;
+      if(len<.04)continue;
+      const key=[a,b].map(p=>[p.x,p.y,p.z].map(n=>Math.round(n*100)).join(',')).sort().join('/');
+      if(seen.has(key))continue;
+      seen.add(key);
+      const edge={x:a.x,z:a.z,y:Math.min(a.y,b.y),dx,dz,len};
+      for(let x=Math.floor((Math.min(a.x,b.x)-radius)/4);x<=Math.floor((Math.max(a.x,b.x)+radius)/4);x++)
+        for(let z=Math.floor((Math.min(a.z,b.z)-radius)/4);z<=Math.floor((Math.max(a.z,b.z)+radius)/4);z++){
+          const cell=x+','+z;
+          if(!upperWallCells.has(cell))upperWallCells.set(cell,[]);
+          upperWallCells.get(cell).push(edge);
+        }
+    }
+  }
+}
+function limitUpperWalls(before,next){
+  const edges=upperWallCells.get(Math.floor(next.x/4)+','+Math.floor(next.z/4));
+  if(!edges)return false;
+  let blocked=false;
+  for(const edge of edges){
+    if(next.y+height<=edge.y)continue;
+    const t=T.MathUtils.clamp(((next.x-edge.x)*edge.dx+(next.z-edge.z)*edge.dz)/edge.len,0,1);
+    const x=edge.x+t*edge.dx,z=edge.z+t*edge.dz;
+    const dx=next.x-x,dz=next.z-z,d=Math.hypot(dx,dz);
+    if(d>=radius)continue;
+    // Keep the capsule on its original side, including at an edge endpoint.
+    const ox=before.x-x,oz=before.z-z;
+    if(d<1e-7||dx*ox+dz*oz<0){next.x=before.x;next.z=before.z;}
+    else {next.x=x+dx*radius/d;next.z=z+dz*radius/d;}
+    blocked=true;
+  }
+  return blocked;
+}
 function resolveMovement(from, to, stepHeight = 0) {
   const position = from.clone();
   const steps = Math.max(1, Math.ceil(from.distanceTo(to) / (radius * .3)));
@@ -321,7 +369,7 @@ function resolveMovement(from, to, stepHeight = 0) {
   for (let i = 0; i < steps; i++) {
     const before = position.clone();
     const target = position.clone().add(increment);
-    if(map==='haven')limitHavenStep(before,target);
+    if(map==='haven'){wall=limitUpperWalls(before,target)||wall;limitHavenStep(before,target);}
     const walking = stepHeight > 0 && Math.abs(increment.y) < .0001 &&
       Math.hypot(increment.x,increment.z) > .0001;
     if (walking) {
@@ -333,7 +381,7 @@ function resolveMovement(from, to, stepHeight = 0) {
         const hit = resolve(raised);
         if (!hit.wall && !hit.ceiling && raised.y <= top+.001 &&
             Math.hypot(raised.x-target.x,raised.z-target.z)<.02) {
-          if(map==='haven')limitHavenStep(before,raised);
+          if(map==='haven'){wall=limitUpperWalls(before,raised)||wall;limitHavenStep(before,raised);}
           position.copy(raised);
           floor = true;
           continue;
@@ -342,7 +390,7 @@ function resolveMovement(from, to, stepHeight = 0) {
     }
     position.copy(target);
     const hit = resolve(position);
-    if(map==='haven')limitHavenStep(before,position);
+    if(map==='haven'){wall=limitUpperWalls(before,position)||wall;limitHavenStep(before,position);}
     if (walking && position.y > before.y+.001) {
       position.copy(before);
       hit.wall = true;
