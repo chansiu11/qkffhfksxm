@@ -58,6 +58,11 @@ function isFloorDecoration(mesh,bounds) {
     const name=node.name.replace(/_\d+_/g,'_');
     if(map==='ascent' && /^(?:Rubble_ConcreteDebris|AScaffold_WoodPanelBNoCollision)/i.test(name))return true;
     if(map==='pearl' && /^Grass_(?:Bundle|Chunk|Clump|Cracks)/i.test(name))return true;
+    if(map==='pearl' && /^Shell_AtkGroundAWaterLillie/i.test(name))return true;
+    // Loose pavers around the three plants in the attacker spawn mosaic.
+    if(map==='pearl' && /^Brick_StoneCinderBlock[AB]/i.test(name) &&
+      bounds.min.x>=-55 && bounds.max.x<=-32 && bounds.min.z>=-6 && bounds.max.z<=19 &&
+      bounds.min.y>=9.6 && bounds.max.y<=10.3)return true;
     if(softVegetation.test(name)||floorProps.test(name))return true;
     if(looseDebris.test(name)&&bounds.max.y-bounds.min.y<=.42)return true;
   }
