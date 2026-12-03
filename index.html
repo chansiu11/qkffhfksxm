@@ -4548,18 +4548,11 @@ window.setModeMaps=function(mode,select,wanted){
       const TRACER_FADE = .075;
       const TRACER_COLOR = 0xffe331;
       const TRACER_WIDTH_PIXEL_OFFSETS = [-1.08, 0, 1.08];
-      function spawnBulletTracer(startPos, endPos, _originalColor, delay = 0) {
-        const start = startPos.clone(), end = endPos.clone();
-        const distance = start.distanceTo(end);
-        if (!(distance > 0.05) || !Number.isFinite(distance)) return 0;
-        const eye = camera.getWorldPosition(new THREE.Vector3());
-        const forward = camera.getWorldDirection(new THREE.Vector3());
-        const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
-        const pixelScale = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)
-          / Math.max(1, gameViewport.height);
-        const widthAt = point => pixelScale * Math.max(camera.near, point.clone().sub(eye).dot(forward));
-        const startWidth = widthAt(start), endWidth = widthAt(end);
+      const spareTracers = [];
+      const tracerEye = new THREE.Vector3(), tracerForward = new THREE.Vector3(), tracerRight = new THREE.Vector3();
+      function createTracer() {
         const position = new THREE.BufferAttribute(new Float32Array(TRACER_WIDTH_PIXEL_OFFSETS.length * 6), 3);
+        position.setUsage(THREE.DynamicDrawUsage);
         const geometry = new THREE.BufferGeometry().setAttribute('position', position);
         const material = new THREE.LineBasicMaterial({
           color: TRACER_COLOR, transparent: true, opacity: .8,
@@ -4567,35 +4560,35 @@ window.setModeMaps=function(mode,select,wanted){
         });
         const line = new THREE.LineSegments(geometry, material);
         line.frustumCulled = false;
-        line.visible = false;
-        scene.add(line);
-        const tracer = {line, position, start, end, right, startWidth, endWidth, age:0, started:false};
-        updateTracer(tracer, 0);
+        return {line, position, age:0};
+      }
+      function spawnBulletTracer(start, end, _originalColor, delay = 0) {
+        const distance = start.distanceTo(end);
+        if (!(distance > .05) || !Number.isFinite(distance)) return 0;
+        const tracer = spareTracers.pop() || createTracer();
+        camera.getWorldPosition(tracerEye);
+        camera.getWorldDirection(tracerForward);
+        tracerRight.set(1,0,0).applyQuaternion(camera.quaternion);
+        const pixelScale = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) / Math.max(1,gameViewport.height);
+        const widthAt = p => pixelScale * Math.max(camera.near,
+          (p.x-tracerEye.x)*tracerForward.x+(p.y-tracerEye.y)*tracerForward.y+(p.z-tracerEye.z)*tracerForward.z);
+        const startWidth=widthAt(start), endWidth=widthAt(end);
+        TRACER_WIDTH_PIXEL_OFFSETS.forEach((offset,i)=>{
+          const a=offset*startWidth, b=offset*endWidth;
+          tracer.position.setXYZ(i*2,start.x+tracerRight.x*a,start.y+tracerRight.y*a,start.z+tracerRight.z*a);
+          tracer.position.setXYZ(i*2+1,end.x+tracerRight.x*b,end.y+tracerRight.y*b,end.z+tracerRight.z*b);
+        });
+        tracer.position.needsUpdate=true;
+        tracer.age=0;
+        tracer.line.material.opacity=.8;
+        scene.add(tracer.line);
         activeTracers.push(tracer);
         return 0;
       }
-
-      function updateTracer(tracer, dt) {
-        const {line, position, start, end, right, startWidth, endWidth} = tracer;
-        tracer.age += dt;
-        const fade = tracer.age / TRACER_FADE;
-        if (tracer.started && fade >= 1) return false;
-        tracer.started = true;
-        const head = 1;
-        const writePoint = (index, t, offset) => {
-          const width = (startWidth + (endWidth - startWidth) * t) * offset;
-          position.setXYZ(index,
-            start.x + (end.x - start.x) * t + right.x * width,
-            start.y + (end.y - start.y) * t + right.y * width,
-            start.z + (end.z - start.z) * t + right.z * width);
-        };
-        TRACER_WIDTH_PIXEL_OFFSETS.forEach((offset, i) => {
-          writePoint(i * 2, 0, offset);
-          writePoint(i * 2 + 1, head, offset);
-        });
-        position.needsUpdate = true;
-        line.visible = true;
-        line.material.opacity = .8 * (1 - Math.min(1, fade));
+      function updateTracer(tracer,dt) {
+        tracer.age+=dt;
+        if(tracer.age>=TRACER_FADE)return false;
+        tracer.line.material.opacity=.8*(1-tracer.age/TRACER_FADE);
         return true;
       }
 
@@ -4637,7 +4630,10 @@ window.setModeMaps=function(mode,select,wanted){
         const origin = player.pos.clone();
         const pelletDirections = spreadResult?.vectors || ShotgunPellets.directions(player.yaw, player.pitch,
           weapon.pellets || 1, weapon.spreadBase || 0, pelletRotation);
-        scene.updateMatrixWorld(true);
+        // Render already maintains world matrices. Refresh moving targets only.
+        for (const target of mapTargetMeshes) {
+          if(target.isMesh)target.updateWorldMatrix(true,false);
+        }
         for (const vector of pelletDirections) {
           const direction = new THREE.Vector3(...vector);
           const cast = new THREE.Raycaster(origin, direction, 0, maxDist);
@@ -6586,8 +6582,11 @@ window.setModeMaps=function(mode,select,wanted){
           const tracer = activeTracers[i];
           if (!updateTracer(tracer, dt)) {
             scene.remove(tracer.line);
-            tracer.line.geometry.dispose();
-            tracer.line.material.dispose();
+            if(spareTracers.length<64)spareTracers.push(tracer);
+            else {
+              tracer.line.geometry.dispose();
+              tracer.line.material.dispose();
+            }
             activeTracers.splice(i, 1);
           }
         }
