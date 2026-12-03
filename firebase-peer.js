@@ -17,7 +17,7 @@ window.createFirebasePeer=function(mp){
   function bounded(promise,ms,message){let timer;return Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error(message)),ms);})]).finally(()=>clearTimeout(timer));}
   const release=l=>{if(!l)return;connectionEpoch++;diagnostics=null;links.delete(l.id);clearTimeout(l.timeout);clearTimeout(l.disconnectTimer);l.unsubscribe?.();l.pc.close();};
   function post(from,data){worker?.postMessage({type:'packet',from,local:from===uid,data});}
-  function transmit(l,data){
+  function transmit(l,data,encoded){
     if(l?.dc?.readyState!=='open')return false;
     // Discard superseded periodic status snapshots under backpressure. Keep reliable control messages unchanged.
     if(data.type==='state'&&l.dc.bufferedAmount>=STATE_QUEUE_LIMIT)return false;
@@ -26,7 +26,7 @@ window.createFirebasePeer=function(mp){
       try{l.motion.send(JSON.stringify(data));return true;}catch{return false;}
     }
     if(data.type==='move'&&data.periodic&&l.dc.bufferedAmount>4096)return false;
-    try{l.dc.send(JSON.stringify(data));return true;}catch{return false;}
+    try{l.dc.send(encoded??JSON.stringify(data));return true;}catch{return false;}
   }
   async function sampleDiagnostics(){
     if(closed||readingDiagnostics||performance.now()-diagnosticsAt<1200)return;
@@ -324,7 +324,21 @@ window.createFirebasePeer=function(mp){
         cleanups.push(api.onChildAdded(signals,s=>answer(s).catch(fail),fail),api.onChildChanged(signals,s=>answer(s).catch(fail),fail),api.onValue(admissions,renderRequests,fail));
       }else if(m.type==='failed')status('방장 경기 데이터 로딩 실패');
       else if(m.type==='output')output(m.to,m.data);
-      else if(m.type==='snapshots')for(const group of m.groups)for(const id of group.ids)output(id,group.data);
+      else if(m.type==='snapshots'){
+        // Send to guests before the host spends time updating its scene and HUD.
+        let localState;
+        for(const group of m.groups){
+          let encoded;
+          for(const id of group.ids){
+            if(id===uid){localState=group.data;continue;}
+            const peer=links.get(id);
+            if(peer?.dc?.readyState!=='open'||peer.dc.bufferedAmount>=STATE_QUEUE_LIMIT)continue;
+            encoded??=JSON.stringify(group.data);
+            transmit(peer,group.data,encoded);
+          }
+        }
+        if(localState)mp.receive(localState);
+      }
     };
   }
   function output(id,data){if(id===uid&&data.type==='status')mp.status(data.message);else if(id===uid)mp.receive(data);else transmit(links.get(id),data);}
