@@ -12,12 +12,13 @@ const buyGates = [
   ["z",22,25.85,36.74,"attack",4,21.8],
   ["x",16.8,38.4,47.7,"attack",4,16.8]
 ];
-const planes = buyGates.map(([axis,line,start,end,team,,endLine=line])=>{
+const gatePlanes = gates => gates.map(([axis,line,start,end,team,,endLine=line])=>{
   const [x,z,ex,ez]=axis==='x' ? [line,start,endLine,end] : [start,line,end,endLine];
   const length=Math.hypot(ex-x,ez-z);
   return {x,z,length,tx:(ex-x)/length,tz:(ez-z)/length,team};
 });
-function stopAtAscentGate(team, oldX, oldZ, position, radius) {
+const planes = gatePlanes(buyGates);
+function stopAtMeshGate(planes, team, oldX, oldZ, position, radius) {
   for (const {x,z,length,tx,tz,team:side} of planes) {
     if (side !== team) continue;
     const nx=-tz, nz=tx;
@@ -95,7 +96,7 @@ export function withAscentGeometry(legacy, mesh) {
     spikeSpawnPoint: id => id === 'ascent' ? spikeStart : null,
     geometryVersion: id => id === 'ascent' ? 'ascent-model-v1' : undefined,
     stopAtGate(id,...args) {
-      if (id === 'ascent') return stopAtAscentGate(...args);
+      if (id === 'ascent') return stopAtMeshGate(planes,...args);
       return legacy.stopAtGate(id,...args);
     },
     resolve(id,position,y,radius) {
@@ -132,6 +133,8 @@ export const HAVEN_MODEL_OFFSET = [-15,0,68];
 const havenSites = {"A":[51.348,-27.347,3.002],"B":[4.009,-25.051,3.001],"C":[-41.902,-28.873,2]};
 const havenPlant = {"A":[[43.749,-20.917],[43.749,-33.776],[43.764,-33.88],[43.805,-33.943],[43.868,-33.984],[43.972,-33.999],[56.724,-33.999],[56.828,-33.984],[56.892,-33.943],[58.89,-31.895],[58.931,-31.831],[58.946,-31.726],[58.946,-20.918],[58.931,-20.814],[58.89,-20.751],[58.827,-20.71],[58.724,-20.695],[43.971,-20.695],[43.868,-20.71],[43.805,-20.751],[43.764,-20.814]],"B":[[11.255,-31.326],[11.255,-18.776],[11.248,-18.705],[11.23,-18.647],[11.199,-18.608],[11.159,-18.577],[11.102,-18.557],[11.032,-18.551],[-3.019,-18.551],[-3.09,-18.558],[-3.147,-18.577],[-3.187,-18.607],[-3.218,-18.648],[-3.237,-18.705],[-3.243,-18.775],[-3.243,-31.326],[-3.236,-31.397],[-3.218,-31.454],[-3.187,-31.494],[-3.147,-31.525],[-3.089,-31.545],[-3.019,-31.551],[11.032,-31.551],[11.102,-31.544],[11.16,-31.525],[11.199,-31.494],[11.23,-31.454],[11.25,-31.396]],"C":[[-51.61,-35.665],[-32.069,-35.665],[-32.069,-22.082],[-45.694,-22.082],[-45.694,-28.165],[-45.902,-28.332],[-50.61,-28.332],[-50.652,-29.915],[-50.86,-30.082],[-51.61,-30.082]]};
 const havenSpawns = {'Attacker Side Spawn':[0,43.5,2.7], 'Defender Side Spawn':[24.1,-59,3]};
+const havenGates = [["z",-7.82,-44.12,-38.88,"attack",1.76],["x",-31.53,17.85,24.12,"attack",1],["z",-9.15,-19.12,-7.88,"defense",1],["z",19.4,-12.05,-1.28,"attack",1],["x",6.43,9.44,14.12,"attack",3],["z",-14.19,0.87,5.13,"defense",3],["z",14.02,12.82,16.1,"attack",3],["x",35.6,-16.14,-11.86,"defense",2.15],["z",-7.82,49.88,55.13,"attack",1.18]];
+const havenGatePlanes = gatePlanes(havenGates);
 export function withHavenGeometry(legacy, mesh) {
   const id = 'haven';
   const isHaven = map => map === id;
@@ -142,10 +145,10 @@ export function withHavenGeometry(legacy, mesh) {
     ...legacy,
     maps: {...legacy.maps, haven:{...legacy.maps.haven,labels,sites:havenSites,plant:havenPlant,
       routes:{attack:routes('Attacker'),defense:routes('Defender')},outlines:[],blockers:[]}},
-    gates: {...legacy.gates,haven:[]},
+    gates: {...legacy.gates,haven:havenGates},
     interactives: {...legacy.interactives,haven:{}},
     geometryVersion: map => isHaven(map) ? 'haven-model-v1' : legacy.geometryVersion?.(map),
-    stopAtGate(map,...args){if(!isHaven(map))return legacy.stopAtGate(map,...args);},
+    stopAtGate(map,...args){return isHaven(map)?stopAtMeshGate(havenGatePlanes,...args):legacy.stopAtGate(map,...args);},
     height(map,x,z){if(!isHaven(map))return legacy.height(map,x,z);const y=ground(x,z);return Number.isFinite(y)?y:-5;},
     spawnPoint(map,team,slot=0){
       if(!isHaven(map))return legacy.spawnPoint?.(map,team,slot);
@@ -176,5 +179,5 @@ export function withHavenGeometry(legacy, mesh) {
 }
 
 export function getHavenLayout() {
-  return {gates: [], plant:Object.fromEntries(Object.entries(havenPlant).map(([name,points])=>[name,points.map(point=>[...point])])), sites:Object.fromEntries(Object.entries(havenSites).map(([name,point])=>[name,[...point]]))};
+  return {gates: havenGates.map(row=>[...row]), plant:Object.fromEntries(Object.entries(havenPlant).map(([name,points])=>[name,points.map(point=>[...point])])), sites:Object.fromEntries(Object.entries(havenSites).map(([name,point])=>[name,[...point]]))};
 }

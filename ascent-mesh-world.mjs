@@ -50,7 +50,7 @@ function eachTriangle(worldBounds, accept, ignoreWiring = false) {
   visit(world, worldBounds, entry => {
     const localBounds = box().copy(worldBounds).applyMatrix4(entry.inverse);
     const { geometry, matrixWorld, material, name } = entry.mesh;
-    if (ignoreWiring && wiringMesh.test(name)) return;
+    if (ignoreWiring && (wiringMesh.test(name) || entry.groundDebris)) return;
     visit(geometryTree(geometry), localBounds, item => {
       if (ignoreWiring) {
         const group = Array.isArray(material) && geometry.groups.find(({start,count}) =>
@@ -241,7 +241,9 @@ model.traverseVisible(mesh => {
   if (!geometry.boundingBox) geometry.computeBoundingBox();
   if (geometry.boundingBox.isEmpty() || !matrixWorld.determinant()) return;
   const bounds = box().copy(geometry.boundingBox).applyMatrix4(matrixWorld);
-  entries.push({ mesh, bounds, center: bounds.getCenter(v()), inverse: matrixWorld.clone().invert() });
+  const groundDebris = /Rubble.*BrokenTiles|^Gravel_.*Pebbles|^Debris_.*(?:Chip|Fragment)/i.test(mesh.name) &&
+    bounds.max.y - bounds.min.y <= .42;
+  entries.push({ mesh, bounds, groundDebris, center: bounds.getCenter(v()), inverse: matrixWorld.clone().invert() });
 });
 if (!entries.length) throw new Error('Ascent has no collision meshes');
 world = build(entries);
