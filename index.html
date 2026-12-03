@@ -35,10 +35,10 @@
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&family=Rajdhani:wght@600;700&family=Teko:wght@600;700&display=swap" rel="stylesheet">
   <script src="match-plans.js?v=map-barrier-layout5"></script>
   <script src="config.js?v=effect-sync2"></script>
-  <script src="firebase-peer.js?v=ascent-marked-gates1"></script>
+  <script src="firebase-peer.js?v=haven-model-v1"></script>
   <script src="host-transport.js?v=ascent-model-v1"></script>
   <script src="movement-physics.js?v=move25"></script>
-  <script src="multiplayer-client.js?v=ascent-model-v1"></script>
+  <script src="multiplayer-client.js?v=haven-model-v1"></script>
   <link rel="stylesheet" href="menu.css" />
   <!-- Three.js r128 -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -1651,28 +1651,30 @@
        * 4. AUTHENTIC ASCENT (어센트) GEOMETRY, INDOOR HALLS & MULTI-LAYER PHYSICS
        * ========================================================================= */
       let gameGround = window.AscentGround;
-      let testMeshPromise, testMeshWorld, ascentStepHeight;
+      const meshRequests=new Map();
+      let meshMap, testMeshWorld, ascentStepHeight;
 
-      async function prepareOnlineAscentMesh() {
-        if (!testMeshPromise) testMeshPromise = (async () => {
-          const [{ createAscentMeshWorld }, { withAscentGeometry, ASCENT_MODEL_OFFSET, ASCENT_STEP_HEIGHT }, { ascentGeometryQueries }, file] =
+      async function prepareOnlineAscentMesh(map='ascent') {
+        if (!meshRequests.has(map)) meshRequests.set(map,(async () => {
+          const [{ createAscentMeshWorld }, { withAscentGeometry, withHavenGeometry, HAVEN_MODEL_OFFSET, ASCENT_MODEL_OFFSET, ASCENT_STEP_HEIGHT }, { ascentGeometryQueries }, file] =
             await Promise.all([import('./ascent-mesh-world.mjs'), import('./ascent-room-ground.mjs'),
-              import('./ascent-geometry-queries.mjs'), window.AscentModelDownload()]);
+              import('./ascent-geometry-queries.mjs'), map==='haven'?fetch('./assets/maps/haven-optimized-v1.glbz').then(response=>{if(!response.ok)throw Error('Haven unavailable');return response.blob();}):window.AscentModelDownload()]);
           const decoded = await new Response(file.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
           const { scene } = await new Promise((ok, fail) => new THREE.GLTFLoader().parse(decoded, '', ok, fail));
-          const world = createAscentMeshWorld(THREE, scene, { offset: ASCENT_MODEL_OFFSET, radius: .38 });
-          return { world, stepHeight: ASCENT_STEP_HEIGHT, ground: withAscentGeometry(window.AscentGround, ascentGeometryQueries(THREE, world)) };
-        })().catch(error => { testMeshPromise = null; throw error; });
-        const loaded = await testMeshPromise;
+          const world = createAscentMeshWorld(THREE, scene, { offset: map==='haven'?HAVEN_MODEL_OFFSET:ASCENT_MODEL_OFFSET, radius: .38 });
+          return { world, stepHeight: ASCENT_STEP_HEIGHT, ground: (map==='haven'?withHavenGeometry:withAscentGeometry)(window.AscentGround, ascentGeometryQueries(THREE, world)) };
+        })().catch(error => { meshRequests.delete(map); throw error; }));
+        const loaded = await meshRequests.get(map);
         return () => {
           gameGround = loaded.ground;
+          meshMap=map;
           testMeshWorld = loaded.world;
           ascentStepHeight = loaded.stepHeight;
-          selectMap('ascent', true);
+          selectMap(map, true);
         };
       }
-      async function enableLocalAscentMesh() {
-        (await prepareOnlineAscentMesh())();
+      async function enableLocalAscentMesh(map) {
+        (await prepareOnlineAscentMesh(map))();
       }
       function disableLocalAscentMesh() {
         if (!testMeshWorld) return;
@@ -1958,13 +1960,13 @@
         ascentGroup.add(havenScenery);
       }
       function buildMatchMap(id) {
-        if (id === 'ascent' && testMeshWorld) {
+        if (id === meshMap && testMeshWorld) {
           ascentGroup.add(testMeshWorld.visuals);
           mapTargetMeshes.push(testMeshWorld.visuals);
           registerMapObjects(id);
           buildRoundObjects(id);
-          for (const [name, polygon] of Object.entries(gameGround.maps.ascent.plant)) {
-            const y = gameGround.maps.ascent.sites[name][2];
+          for (const [name, polygon] of Object.entries(gameGround.maps[id].plant)) {
+            const y = gameGround.maps[id].sites[name][2];
             const points = polygon.map(([x,z]) => new THREE.Vector3(x,y+.065,z));
             ascentGroup.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(points),plantMark));
           }
@@ -2168,7 +2170,7 @@ window.setModeMaps=function(mode,select,wanted){
       }
 
       function getSurfaceSupport(x, z, currentFootY) {
-        let bestY = activeMap === 'ascent' && testMeshWorld
+        let bestY = activeMap === meshMap && testMeshWorld
           ? testMeshWorld.supportBelow(x,z,currentFootY+.025,currentFootY-2)
           : Math.max(gameGround.height(activeMap,x,z),gameGround.stairHeight(activeMap,x,z,currentFootY));
         if (!Number.isFinite(bestY)) bestY = -5;
@@ -2200,7 +2202,7 @@ window.setModeMaps=function(mode,select,wanted){
       function resolveCollisions3D(pos, footY, radius, isBuyPhase, side) {
         pos.x = Math.max(-MAP_LIMIT + 1.6, Math.min(MAP_LIMIT - 1.6, pos.x));
         pos.z = Math.max(-MAP_LIMIT + 1.6, Math.min(MAP_LIMIT - 1.6, pos.z));
-        if (!(activeMap === 'ascent' && testMeshWorld)) gameGround.resolve(activeMap,pos,footY,radius);
+        if (!(activeMap === meshMap && testMeshWorld)) gameGround.resolve(activeMap,pos,footY,radius);
         const pMinY = footY + 0.15;
         const pMaxY = footY + 1.62;
         for (let i = 0; i < wallBoxes3D.length; i++) {
@@ -4021,14 +4023,14 @@ window.setModeMaps=function(mode,select,wanted){
         document.querySelectorAll('#buy-shop-overlay button[onclick*="buyItem"] > span:last-child').forEach(price=>{
           if(price.dataset.original!==undefined)price.textContent=price.dataset.original;
         });
-        if (map === 'ascent') {
+        if (['ascent','haven'].includes(map)) {
           if (preparingLocalAscent) return;
           preparingLocalAscent = true;
           try {
-            window.MP.status('Ascent 3D 맵을 준비하는 중…');
-            await enableLocalAscentMesh();
+            window.MP.status(map.toUpperCase()+' 3D 맵을 준비하는 중…');
+            await enableLocalAscentMesh(map);
           } catch (error) {
-            window.MP.status('Ascent 3D 맵을 열지 못했습니다. 다시 시도하세요.',true);
+            window.MP.status('3D 맵을 열지 못했습니다. 다시 시도하세요.',true);
             console.error(error);
             return;
           } finally { preparingLocalAscent = false; }
@@ -5850,7 +5852,7 @@ window.setModeMaps=function(mode,select,wanted){
             player.pos.z += dz;
 
             if (isBuy) gameGround.stopAtGate(activeMap,roomState.playerSide,oldX,oldZ,player.pos,.62);
-            if (activeMap === 'ascent' && testMeshWorld) {
+            if (activeMap === meshMap && testMeshWorld) {
               const y=player.footY;
               const { position }=testMeshWorld.resolveMovement(new THREE.Vector3(oldX,y,oldZ),
                 new THREE.Vector3(player.pos.x,y,player.pos.z), groundContact && player.vel.y <= 0 ? ascentStepHeight : 0);
@@ -5868,7 +5870,7 @@ window.setModeMaps=function(mode,select,wanted){
             const oldFootY=player.footY;
             player.vel.y -= 21.0 * dt;
             player.footY += player.vel.y * dt;
-            if (activeMap === 'ascent' && testMeshWorld && player.vel.y > 0) {
+            if (activeMap === meshMap && testMeshWorld && player.vel.y > 0) {
               const { ceiling, position } = testMeshWorld.resolveMovement(
                 new THREE.Vector3(player.pos.x,oldFootY,player.pos.z),
                 new THREE.Vector3(player.pos.x,player.footY,player.pos.z));
@@ -5901,7 +5903,7 @@ window.setModeMaps=function(mode,select,wanted){
 
           deathView=null;
           camera.position.copy(player.pos);
-          if (activeMap === 'ascent' && testMeshWorld && player.onGround) {
+          if (activeMap === meshMap && testMeshWorld && player.onGround) {
             if (Number.isFinite(ascentEyeY) && Math.abs(player.pos.y-ascentEyeY) <= .42) {
               ascentEyeY += (player.pos.y-ascentEyeY) * (1-Math.exp(-dt*28));
               camera.position.y = ascentEyeY;

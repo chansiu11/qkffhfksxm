@@ -512,7 +512,7 @@
       a.updateHUD();
     },
     stageGeometryState(state) {
-      if (state.mapGeometry !== 'ascent-model-v1') {
+      if (!['ascent-model-v1','haven-model-v1'].includes(state.mapGeometry)) {
         this.status('지원하지 않는 3D 맵 버전입니다. 새로고침한 뒤 다시 연결하세요.', true);
         return;
       }
@@ -524,7 +524,7 @@
       const pending = { code: state.code, state };
       this.pendingGeometry = pending;
       this.status('Ascent 3D 맵을 준비하는 중…');
-      this.api.prepareOnlineAscentMesh().then(apply => {
+      this.api.prepareOnlineAscentMesh(state.mapGeometry==='haven-model-v1'?'haven':'ascent').then(apply => {
         if (this.pendingGeometry !== pending || this.roomCode !== pending.code || !this.active) return;
         apply();
         this.meshGeometryReady = true;
@@ -551,7 +551,7 @@
         this.stageGeometryState(state);
         return;
       }
-      if (state.mapGeometry && state.mapGeometry !== 'ascent-model-v1') return;
+      if (state.mapGeometry && !['ascent-model-v1','haven-model-v1'].includes(state.mapGeometry)) return;
       if (!state.mapGeometry && this.meshGeometryReady) {
         this.meshGeometryReady = false;
         this.api.disableAscentMesh();

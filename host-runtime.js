@@ -12,9 +12,10 @@ let core=null,room=null,timer=null;
 const useAscentMesh = new URL(self.location.href).searchParams.get('ascent-mesh-test') === '1';
 const ground = { ...AscentGround };
 let ascentReady, startingAscent = false;
+const modelMaps = ['ascent','haven'];
 function prepareAscent() {
-  return ascentReady ??= loadTestGround().then(meshGround => {
-    Object.assign(ground, meshGround);
+  return ascentReady ??= loadTestGround('ascent').then(attach => {
+    Object.assign(ground,attach({...ground}));
     return true;
   }).catch(error => {
     ascentReady = null;
@@ -22,6 +23,18 @@ function prepareAscent() {
     return false;
   });
 }
+let havenReady;
+function prepareHaven() {
+  return havenReady ??= loadTestGround('haven').then(attach => {
+    Object.assign(ground,attach({...ground}));
+    return true;
+  }).catch(error => {
+    havenReady=null;
+    console.warn('Haven geometry load failed',error);
+    return false;
+  });
+}
+function prepareMap(map){return map==='haven'?prepareHaven():prepareAscent();}
 const forbidden=new Set(['create','join','resume','leave','start','host_opt','host_signal','host_input','host_output','host_abort','host_finish']);
 function send(peer,data){if(!peer||peer.closed)return false;postMessage({type:'output',to:peer.id,data});return true;}
 function remove(peer){if(!peer||peer.closed)return;peer.closed=true;peers.delete(peer.id);room?.players.delete(peer.id);if(room)core.broadcastLobby(room);}
@@ -51,17 +64,19 @@ onmessage=ev=>{
     if(data.type==='resume'&&rooms.get(data.code)?.players.get(c.id)?.sessionToken!==data.token){
       send(c,{type:'resume_failed',message:'재접속 인증이 만료되었습니다.'});return;
     }
-    if (useAscentMesh && c.room?.map === 'ascent' && data.type === 'start' &&
-        c.room.host === c.id && !c.room.started && !ground.geometryVersion) {
+    if (useAscentMesh && modelMaps.includes(c.room?.map) && data.type === 'start' &&
+        c.room.host === c.id && !c.room.started && !ground.geometryVersion?.(c.room.map)) {
       if (startingAscent) return;
       startingAscent = true;
       const currentRoom = c.room;
-      send(c,{type:'status',message:'Firebase 연결 완료 · Ascent 3D 맵 준비 중…'});
-      void prepareAscent().then(ready => {
+      send(c,{type:'status',message:'Firebase 연결 완료 · 3D 맵 준비 중…'});
+      const requestedMap=currentRoom.map;
+      void prepareMap(requestedMap).then(ready => {
         startingAscent = false;
         if (c.closed || c.room !== currentRoom || currentRoom.host !== c.id || currentRoom.started) return;
-        if (ready || currentRoom.map !== 'ascent') core.receive(c,data);
-        else send(c,{type:'error',message:'Ascent 맵을 불러오지 못했습니다. 경기 시작을 다시 눌러 주세요.'});
+        if (currentRoom.map !== requestedMap) return;
+        if (ready) core.receive(c,data);
+        else send(c,{type:'error',message:'3D 맵을 불러오지 못했습니다. 경기 시작을 다시 눌러 주세요.'});
       });
       return;
     }
@@ -105,14 +120,15 @@ function detach(c,immediate){
   else {p.rejoinTimer=setTimeout(expire,120000);core.broadcastLobby(r);}
 }
 
-async function loadTestGround() {
-  importScripts('vendor/ascent-gltf-r128.js');
-  const [{ createAscentMeshWorld }, { withAscentGeometry, ASCENT_MODEL_OFFSET }, { ascentGeometryQueries }, response] =
+async function loadTestGround(map) {
+  if (!self.THREE?.GLTFLoader) importScripts('vendor/ascent-gltf-r128.js');
+  const [{ createAscentMeshWorld }, { withAscentGeometry, withHavenGeometry, HAVEN_MODEL_OFFSET, ASCENT_MODEL_OFFSET }, { ascentGeometryQueries }, response] =
     await Promise.all([import('./ascent-mesh-world.mjs'), import('./ascent-room-ground.mjs'),
-      import('./ascent-geometry-queries.mjs'), fetch('assets/maps/ascent-optimized-v1.glbz')]);
+      import('./ascent-geometry-queries.mjs'), fetch('assets/maps/'+map+'-optimized-v1.glbz')]);
   if (!response.ok || !response.body) throw Error('Ascent model unavailable');
   const buffer = await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
   const { scene } = await new Promise((ok, fail) => new THREE.GLTFLoader().parse(buffer, '', ok, fail));
-  const world = createAscentMeshWorld(THREE, scene, { offset: ASCENT_MODEL_OFFSET, render: false, radius: .38 });
-  return withAscentGeometry(AscentGround, ascentGeometryQueries(THREE, world));
+  const world = createAscentMeshWorld(THREE, scene, { offset: map==='haven'?HAVEN_MODEL_OFFSET:ASCENT_MODEL_OFFSET, render: false, radius: .38 });
+  const queries=ascentGeometryQueries(THREE,world);
+  return legacy => (map==='haven'?withHavenGeometry:withAscentGeometry)(legacy,queries);
 }
