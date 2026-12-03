@@ -116,7 +116,10 @@ function createRoom(c, msg) {
     r = { code, map:msg.map==='haven'?'haven':'ascent', host: c.id, winRounds: msg.winRounds === 5 ? 5 : 13,
       players: new Map(), started: false, phase: 'waiting', round: 1,
       scores: { attack: 0, defense: 0 }, until: 0, spike: null, halfDefused: false };
-    r.normalRounds=r.winRounds;configure(r,msg.mode,msg.map);
+    r.normalRounds=r.winRounds;
+    configure(r,msg.mode,msg.map);
+    const candidates=mapsFor(r);
+    r.map=candidates[Math.floor(Math.random()*candidates.length)];
     rooms.set(code, r);
   }
   const team = roomUsers(r).filter(p => p.team === 'attack').length <= roomUsers(r).filter(p => p.team === 'defense').length ? 'attack' : 'defense';

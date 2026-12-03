@@ -258,7 +258,7 @@ function installEditor() {
     for(const name of siteNames) if(!Array.isArray(layout.plant[name])||layout.plant[name].length<3||layout.plant[name].length>64||!layout.plant[name].every(p=>Array.isArray(p)&&p.length===2&&p.every(number))) throw Error('설치 구역 꼭짓점을 확인하세요.');
     return {map:mapId,gates:layout.gates,plant:Object.fromEntries(siteNames.map(name=>[name,layout.plant[name]]))};
   }
-  const initial=()=>decode(getAscentLayout());
+  const initial=()=>decode(defaults);
   try {data=decode(JSON.parse(localStorage.getItem(storageKey)));} catch {data=initial();}
   const mapSelect=panel.querySelector('[data-map]');
   mapSelect.value=mapId;
