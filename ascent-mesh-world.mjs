@@ -207,7 +207,7 @@ function renderBatches(entries) {
         vec3 n = normalize(cross(dFdx(viewPosition), dFdy(viewPosition)));
         vec3 worldUp = vec3(viewMatrix * vec4(0.0, 1.0, 0.0, 0.0));
         float light = 1.0 + 0.32 * max(0.0, dot(worldUp, n));
-        float fog = smoothstep(${map === 'pearl' ? '160.0, 300.0' : '100.0, 185.0'}, -viewPosition.z);
+        float fog = smoothstep(${map === 'pearl' ? '300.0, 520.0' : '100.0, 185.0'}, -viewPosition.z);
         gl_FragColor = vec4(mix(pow(tint, vec3(0.62)) * light, sky, fog), 1.0);
         #include <encodings_fragment>
       }
