@@ -1,6 +1,6 @@
 'use strict';
 const spawns = { 'Attacker Side Spawn': [-14,69,2.456], 'Defender Side Spawn': [4,-32,3] };
-const sites = { A: [48,-10,5], B: [-47,-2,1.5] };
+const sites = {"A":[47.999,-6.997,5.505],"B":[-44.519,-12.758,-0.48]};
 // [normal axis, line, start along, end along, team, floor elevation].
 const buyGates = [
   ["z",2,-27.15,-22.85,"defense",1],
@@ -38,11 +38,8 @@ function stopAtAscentGate(team, oldX, oldZ, position, radius) {
   }
 }
 const spikeStart = [-14,66,2.068];
-// Photo marks registered separately to each site's walkable floor.
-const plant = {
-  A: [[38.5,-15.5],[56,-15.5],[56,-13.7],[58,-13.7],[58,-3.5],[38.5,-3.5]],
-  B: [[-55.5,-11],[-38.5,-11],[-38.5,7.5],[-55.5,7.5]]
-};
+// Inner edges of the placed Bomb_Site_Outline meshes, projected onto X/Z.
+const plant = {"A":[[38.219,-12.777],[57.779,-12.777],[57.779,-1.217],[38.219,-1.217]],"B":[[-52.779,-21.798],[-36.259,-21.798],[-36.259,-3.738],[-52.779,-3.738]]};
 function inside(polygon,x,z) {
   let odd=false;
   for(let i=0,j=polygon.length-1;i<polygon.length;j=i++){
