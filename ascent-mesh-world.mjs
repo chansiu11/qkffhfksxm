@@ -53,6 +53,7 @@ function isFloorDecoration(mesh,bounds) {
   // GLTFLoader puts multi-material primitives below the named prop node.
   for(let node=mesh;node && node!==model;node=node.parent){
     const name=node.name.replace(/_\d+_/g,'_');
+    if(map==='ascent' && /^(?:Rubble_ConcreteDebris|AScaffold_WoodPanelBNoCollision)/i.test(name))return true;
     if(floorProps.test(name))return true;
     if(looseDebris.test(name)&&bounds.max.y-bounds.min.y<=.42)return true;
   }
@@ -75,7 +76,7 @@ function eachTriangle(worldBounds, accept, ignoreWiring = false) {
       triangle.a.applyMatrix4(matrixWorld);
       triangle.b.applyMatrix4(matrixWorld);
       triangle.c.applyMatrix4(matrixWorld);
-      accept(triangle);
+      accept(triangle,entry);
     });
   });
 }
@@ -84,15 +85,23 @@ const start = v(), end = v(), normal = v(), point = v(), near = v(), axisPoint =
 const hitNormal = v(), delta = v(), planeHit = v();
 const vertical = v(0, 1, 0);
 let world, sampledDepth;
-function capsuleContact(tri) {
+function capsuleContact(tri,entry) {
   tri.getNormal(normal);
   if (!normal.lengthSq()) return;
+  // On the walking surface, resolve shallow plank seams upward. Keep the
+  // ordinary side and underside contacts when approaching from below.
+  const onDeck=entry.deck && start.y-radius>=entry.bounds.max.y-.14;
   // Closest pair for a vertical segment and triangle: face crossing, endpoint,
   // or triangle edge. Testing both sides also covers thin, reversed faces.
   function candidate(onAxis, onTriangle) {
     delta.subVectors(onAxis, onTriangle);
     const distance = delta.length();
     if (radius - distance <= sampledDepth) return;
+    if(onDeck && delta.y>0){
+      const lift=onTriangle.y+Math.sqrt(Math.max(0,radius*radius-delta.x*delta.x-delta.z*delta.z))-onAxis.y;
+      if(lift>sampledDepth){sampledDepth=lift;hitNormal.copy(vertical);}
+      return;
+    }
     sampledDepth = radius - distance;
     if (distance > 1e-7) hitNormal.copy(delta).multiplyScalar(1 / distance);
     else {
@@ -254,7 +263,9 @@ model.traverseVisible(mesh => {
   if (!geometry.boundingBox) geometry.computeBoundingBox();
   if (geometry.boundingBox.isEmpty() || !matrixWorld.determinant()) return;
   const bounds = box().copy(geometry.boundingBox).applyMatrix4(matrixWorld);
-  entries.push({ mesh, bounds, floorDecoration:isFloorDecoration(mesh,bounds), center: bounds.getCenter(v()), inverse: matrixWorld.clone().invert() });
+  const deck=map==='ascent' && /^AScaffold_\d+_(?:Planks|PlatformBase|FloorRectangle)/i.test(mesh.name)
+    && bounds.max.y-bounds.min.y<=.45 && Math.min(bounds.max.x-bounds.min.x,bounds.max.z-bounds.min.z)>.5;
+  entries.push({ mesh, bounds, deck, floorDecoration:isFloorDecoration(mesh,bounds), center: bounds.getCenter(v()), inverse: matrixWorld.clone().invert() });
 });
 if (!entries.length) throw new Error('Ascent has no collision meshes');
 world = build(entries);
