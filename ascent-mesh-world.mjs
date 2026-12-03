@@ -257,6 +257,66 @@ function renderBatches(entries) {
 
 // Use the measured tread heights and centres to build a continuous walking
 // surface. Keep the visible geometry and bullet intersections on the source mesh.
+// Pair coincident tread edges in plan view, even across mesh/material seams.
+// At each riser the two tread edges meet at their average height.
+function staircaseSurfaces(entries){
+  const edges=new Map(), links=[], marked=new Map(), vertexY=new Map();
+  const pointKey=p=>Math.round(p.x*100)+','+Math.round(p.z*100);
+  const levelKey=(p,y)=>pointKey(p)+':'+Math.round(y*100);
+  const tri=new T.Triangle(),n=v();
+  for(const entry of entries){
+    if(entry.floorDecoration)continue;
+    const {mesh}=entry,g=mesh.geometry;
+    const named=/stair|step|stp_/i.test(mesh.name+' '+mesh.parent?.name);
+    // Include architecture and floor pieces with unnamed stairs, but exclude
+    // props such as stacked crates whose tops are meant to remain flat.
+    if(!named&&!/floor|ground|shell|walkway|platform|pavement|path|deck/i.test(mesh.name+' '+mesh.parent?.name))continue;
+    const count=g.index?.count??g.attributes.position.count;
+    for(let i=0;i+2<count;i+=3){
+      readTriangle(g,i,tri);
+      const pts=[tri.a,tri.b,tri.c];
+      for(const p of pts)p.applyMatrix4(mesh.matrixWorld);
+      if(tri.getNormal(n).y<.99||Math.max(...pts.map(p=>p.y))-Math.min(...pts.map(p=>p.y))>.025)continue;
+      for(let j=0;j<3;j++){
+        const p=pts[j],q=pts[(j+1)%3],other=pts[(j+2)%3];
+        const dx=q.x-p.x,dz=q.z-p.z,len=Math.hypot(dx,dz);
+        if(len<.38||len>18)continue;
+        const pk=pointKey(p),qk=pointKey(q),key=pk<qk?pk+'/'+qk:qk+'/'+pk;
+        const side=(dx*(other.z-p.z)-dz*(other.x-p.x))*(pk<qk?1:-1);
+        const edge={entry,p:p.clone(),q:q.clone(),y:(p.y+q.y)/2,side,named};
+        const list=edges.get(key)||[];
+        for(const e of list){
+          const rise=Math.abs(e.y-edge.y);
+          if(rise<.045||rise>.46||e.side*side>=0)continue;
+          links.push([e,edge]);
+          for(const x of [e,edge]){
+            let heights=marked.get(x.entry);if(!heights)marked.set(x.entry,heights=new Set());
+            heights.add(Math.round(x.y*30));
+          }
+        }
+        list.push(edge);edges.set(key,list);
+      }
+    }
+  }
+  const touched=new Set();
+  for(const [a,b] of links){
+    if(!a.named&&!b.named&&Math.max(marked.get(a.entry).size,marked.get(b.entry).size)<3)continue;
+    for(const e of [a,b]){
+      touched.add(e.entry);
+      for(const p of [e.p,e.q])vertexY.set(levelKey(p,p.y),(a.y+b.y)/2);
+    }
+  }
+  for(const e of touched){
+    const copy=e.stairs??e.mesh.geometry.clone(),pos=copy.attributes.position,p=v();
+    const original=e.mesh.geometry.attributes.position;
+    for(let i=0;i<pos.count;i++){
+      p.fromBufferAttribute(original,i).applyMatrix4(e.mesh.matrixWorld);
+      const y=vertexY.get(levelKey(p,p.y));if(y===undefined)continue;
+      p.y=y;p.applyMatrix4(e.inverse);pos.setXYZ(i,p.x,p.y,p.z);
+    }
+    copy.computeBoundingBox();e.stairs=copy;e.bounds.union(box().copy(copy.boundingBox).applyMatrix4(e.mesh.matrixWorld));
+  }
+}
 function stairCollision(mesh){
   if(!/stair|steps/i.test(mesh.name))return null;
   const g=mesh.geometry, levels=new Map(),tri=new T.Triangle();
@@ -308,6 +368,7 @@ model.traverseVisible(mesh => {
   entries.push({ mesh, bounds, stairs, deck, floorDecoration:isFloorDecoration(mesh,bounds), center: bounds.getCenter(v()), inverse: matrixWorld.clone().invert() });
 });
 if (!entries.length) throw new Error('Ascent has no collision meshes');
+staircaseSurfaces(entries);
 world = build(entries);
 const scene = { background: new T.Color(0x91a8bb).convertSRGBToLinear() };
 // Visit only bounds crossed by the ray, nearest first. A nearby wall can
