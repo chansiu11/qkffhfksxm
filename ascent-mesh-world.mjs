@@ -176,7 +176,7 @@ function renderBatches(entries) {
         vec3 worldUp = vec3(viewMatrix * vec4(0.0, 1.0, 0.0, 0.0));
         float light = 1.0 + 0.32 * max(0.0, dot(worldUp, n));
         float fog = smoothstep(100.0, 185.0, -viewPosition.z);
-        gl_FragColor = vec4(mix(pow(tint, vec3(0.76)) * light, sky, fog), 1.0);
+        gl_FragColor = vec4(mix(pow(tint, vec3(0.62)) * light, sky, fog), 1.0);
         #include <encodings_fragment>
       }
     `,
@@ -196,7 +196,17 @@ function renderBatches(entries) {
     for (const mesh of meshes) {
       const source = mesh.geometry.attributes.position;
       const index = mesh.geometry.index;
-      const tint = mesh.material.color ?? new T.Color(.42, .40, .37);
+      const baseTint = mesh.material.color ?? new T.Color(.42, .40, .37);
+      const brightest = Math.max(baseTint.r, baseTint.g, baseTint.b);
+      const darkest = Math.min(baseTint.r, baseTint.g, baseTint.b);
+      const siteOutline = /^Bomb_Site_Outline/i.test(mesh.name);
+      let tint = baseTint;
+      if (/^Kingdom_0_LowerPowerUnit_6(?:_|$)/i.test(mesh.name) &&
+          mesh.material.name === 'Kingdom_0_M0_LowerPowerUnit_MI_NV') {
+        tint = new T.Color(.24, .24, .24);
+      } else if (!siteOutline && darkest >= .78 && brightest - darkest < .08) {
+        tint = new T.Color(.49, .50, .51);
+      }
       for (let i = 0; i < source.count; i++) {
         worldVertex.fromBufferAttribute(source, i).applyMatrix4(mesh.matrixWorld);
         const offset = (vertexOffset + i) * 3;
