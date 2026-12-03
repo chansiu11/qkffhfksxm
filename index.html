@@ -2067,9 +2067,31 @@
         for (const [axis,line,start,end,side,floor,endLine=line] of gameGround.gates[map]) {
           const [x1,z1,x2,z2] = axis==='x' ? [line,start,endLine,end] : [start,line,end,endLine];
           const x=(x1+x2)/2,z=(z1+z2)/2;
-          const mesh=new THREE.Mesh(new THREE.PlaneGeometry(Math.hypot(x2-x1,z2-z1),6),gateMaterial);
+          const length=Math.hypot(x2-x1,z2-z1);
+          const onModel=testMeshWorld && map===meshMap && length>0;
+          const segments=onModel?Math.max(1,Math.ceil(length/.45)):1;
+          const geometry=new THREE.PlaneGeometry(length,6,segments,1);
+          const base=floor ?? gameGround.height(map,x,z);
+          if(onModel){
+            const positions=geometry.attributes.position;
+            for(let i=0;i<=segments;i++){
+              const t=i/segments, px=x1+(x2-x1)*t, pz=z1+(z2-z1)*t;
+              const samples=[];
+              for(const offset of [-.35,0,.35]){
+                const sx=px-offset*(z2-z1)/length, sz=pz+offset*(x2-x1)/length;
+                const y=testMeshWorld.surfaceBelow(sx,sz,base+1.8,base-20);
+                if(Number.isFinite(y))samples.push(y);
+              }
+              samples.sort((a,b)=>a-b);
+              const ground=samples.length?samples[Math.floor((samples.length-1)/2)]:base;
+              positions.setY(i,3+ground-base);
+              positions.setY(i+segments+1,-3+ground-base-.03);
+            }
+            geometry.computeBoundingSphere();
+          }
+          const mesh=new THREE.Mesh(geometry,gateMaterial);
           mesh.rotation.y=-Math.atan2(z2-z1,x2-x1);
-          mesh.position.set(x,3+(floor ?? gameGround.height(map,x,z)),z);
+          mesh.position.set(x,3+base,z);
           mesh.userData.buySide=side;
           barrierGroup.add(mesh);
         }
