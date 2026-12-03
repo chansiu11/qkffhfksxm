@@ -14,7 +14,7 @@ const deathmatch=r=>r.mode==='deathmatch';
 const DEATHMATCH_KILL_GOAL=40;
 const DEATHMATCH_DURATION_MS=9*60*1000;
 const RESPAWN_DELAY_MS=1500;
-const mapsFor=r=>duel(r)?['arenaA','arenaB','arenaC']:['ascent','haven'];
+const mapsFor=r=>duel(r)?['arenaA','arenaB','arenaC']:['ascent','haven','pearl'];
 function configure(r,mode,map){
   r.mode=modes.includes(mode)?mode:'normal';
   r.map=mapsFor(r).includes(map)?map:mapsFor(r)[0];
@@ -693,7 +693,7 @@ function snapshot(r) {
   const now=Date.now();
   // Quantize positions to centimetres, enough for FPS interpolation and smaller packets.
   const q=n=>Math.round(n*100)/100;
-  return {type:'state',mode:r.mode,mapGeometry:ground.geometryVersion?.(r.map),objects:r.objects,serverAt:now,code:r.code,round:r.round,phase:r.phase,timer:q(Math.max(0,(r.until-now)/1000)),
+  return {type:'state',mode:r.mode,mapGeometry:ground.geometryVersion?.(r.map),pearlLayout:r.map==='pearl'?r.pearlLayout:undefined,objects:r.objects,serverAt:now,code:r.code,round:r.round,phase:r.phase,timer:q(Math.max(0,(r.until-now)/1000)),
     scores:r.scores,host:r.host,winRounds:r.winRounds,spike:r.spike,blast:r.blast||null,carrier:r.carrier,drops:r.drops,
     players:roomUsers(r).map(p=>({id:p.id,kills:r.mode==='deathmatch'?p.kills:undefined,deaths:r.mode==='deathmatch'?p.deaths:undefined,life:p.life,respawnIn:p.respawnAt&&!p.alive?q(Math.max(0,(p.respawnAt-now)/1000)):undefined,name:p.name,team:p.team,moveAck:p.moveAck,x:q(p.x),y:q(p.y),z:q(p.z),footY:q(p.footY),yaw:q(p.yaw),pitch:q(p.pitch),spikeSelected:!!p.spikeSelected,aiming:!!p.aiming,hp:p.hp,armor:p.armor,alive:p.alive,credits:p.credits,inventory:p.inventory,weapon:p.weapon,mag:p.mag,reserve:p.reserve,reloading:p.reloading,reloadWeapon:p.reloadWeapon,spikeAction:spikeAction(r,p,now)}))};
 }

@@ -144,25 +144,39 @@ const havenGates = [
   ["x",35.6,-16.14,-11.86,"defense",2.15],
   ["z",-7.82,49.88,55.13,"attack",1.18]
 ];
-const havenGatePlanes = gatePlanes(havenGates);
-export function withHavenGeometry(legacy, mesh) {
-  const id = 'haven';
-  const isHaven = map => map === id;
-  const labels = {...havenSpawns,...havenSites};
-  const routes = team => Object.values(havenSites).map(site=>[havenSpawns[team+' Side Spawn'],site]);
+export const PEARL_MODEL_OFFSET=[-48,0,0];
+export function getPearlLayout(){
+  return {map:'pearl',sites:{A:[29.6,48.4,3],B:[18.3,-38.1,2.5]},
+    plant:{A:[[21.21,40.53],[37.96,40.53],[37.96,49.52],[35.09,52.29],[25.28,52.29],[25.28,56.24],[21.21,56.24]],B:[[10.61,-44.05],[25.89,-44.05],[25.89,-32.19],[12.86,-32.19],[12.86,-34.48],[10.61,-34.48]]},
+    spawns:{attack:[-46,7,10],defense:[48,8,4]},
+    gates:[['x',-38,-3,19,'attack',10],['x',38,-6,23,'defense',4]]};
+}
+export function withPearlGeometry(legacy,mesh,layout=getPearlLayout()){
+  const {sites}=getPearlLayout();
+  const spawns={'Attacker Side Spawn':layout.spawns.attack,'Defender Side Spawn':layout.spawns.defense};
+  return withSiteGeometry(legacy,mesh,'pearl',sites,layout.plant,spawns,layout.gates);
+}
+export function withHavenGeometry(legacy,mesh){
+  return withSiteGeometry(legacy,mesh,'haven',havenSites,havenPlant,havenSpawns,havenGates);
+}
+function withSiteGeometry(legacy,mesh,id,sites,plant,spawns,gates) {
+  const planes=gatePlanes(gates);
+  const matches = map => map === id;
+  const labels = {...spawns,...sites};
+  const routes = team => Object.values(sites).map(site=>[spawns[team+' Side Spawn'],site]);
   const ground = (x,z,top=11,bottom=-6) => mesh.surfaceBelow(x,z,top,bottom);
   return {
     ...legacy,
-    maps: {...legacy.maps, haven:{...legacy.maps.haven,labels,sites:havenSites,plant:havenPlant,
+    maps: {...legacy.maps, [id]:{...legacy.maps[id],labels,sites:sites,plant:plant,
       routes:{attack:routes('Attacker'),defense:routes('Defender')},outlines:[],blockers:[]}},
-    gates: {...legacy.gates,haven:havenGates},
-    interactives: {...legacy.interactives,haven:{}},
-    geometryVersion: map => isHaven(map) ? 'haven-model-v1' : legacy.geometryVersion?.(map),
-    stopAtGate(map,...args){return isHaven(map)?stopAtMeshGate(havenGatePlanes,...args):legacy.stopAtGate(map,...args);},
-    height(map,x,z){if(!isHaven(map))return legacy.height(map,x,z);const y=ground(x,z);return Number.isFinite(y)?y:-5;},
+    gates: {...legacy.gates,[id]:gates},
+    interactives: {...legacy.interactives,[id]:{}},
+    geometryVersion: map => matches(map) ? id+'-model-v1' : legacy.geometryVersion?.(map),
+    stopAtGate(map,...args){return matches(map)?stopAtMeshGate(planes,...args):legacy.stopAtGate(map,...args);},
+    height(map,x,z){if(!matches(map))return legacy.height(map,x,z);const y=ground(x,z);return Number.isFinite(y)?y:-5;},
     spawnPoint(map,team,slot=0){
-      if(!isHaven(map))return legacy.spawnPoint?.(map,team,slot);
-      const [x,z,y]=havenSpawns[team==='attack'?'Attacker Side Spawn':'Defender Side Spawn'];
+      if(!matches(map))return legacy.spawnPoint?.(map,team,slot);
+      const [x,z,y]=spawns[team==='attack'?'Attacker Side Spawn':'Defender Side Spawn'];
       const dx=[0,-.95,.95,-1.9,1.9][slot%5];
       for(const [px,pz] of [[x+dx,z],[x+dx,z-1],[x+dx,z+1],[x,z]]){
         const floor=ground(px,pz,y+1.3,y-1.3);
@@ -173,16 +187,16 @@ export function withHavenGeometry(legacy, mesh) {
       return null;
     },
     resolve(map,pos,y,radius){
-      if(!isHaven(map))return legacy.resolve(map,pos,y,radius);
+      if(!matches(map))return legacy.resolve(map,pos,y,radius);
       const p={x:pos.x,y,z:pos.z},hit=mesh.move(p,p);
       pos.x=hit.position.x;pos.z=hit.position.z;
     },
-    moveBetween(map,from,to){return isHaven(map)?mesh.move(from,to,ASCENT_STEP_HEIGHT).position:legacy.moveBetween?.(map,from,to);},
-    hitDistance(map,x,y,z,dx,dy,dz,range){return isHaven(map)?mesh.hitDistance({x,y,z},{x:dx,y:dy,z:dz},range):legacy.hitDistance(map,x,y,z,dx,dy,dz,range);},
+    moveBetween(map,from,to){return matches(map)?mesh.move(from,to,ASCENT_STEP_HEIGHT).position:legacy.moveBetween?.(map,from,to);},
+    hitDistance(map,x,y,z,dx,dy,dz,range){return matches(map)?mesh.hitDistance({x,y,z},{x:dx,y:dy,z:dz},range):legacy.hitDistance(map,x,y,z,dx,dy,dz,range);},
     siteAt(map,x,z,y){
-      if(!isHaven(map))return legacy.siteAt(map,x,z,y);
-      for(const [name,[,,floor]] of Object.entries(havenSites))
-        if(Math.abs(y-floor)<.8&&inside(havenPlant[name],x,z)&&Number.isFinite(ground(x,z,y+.08,y-.18)))return name;
+      if(!matches(map))return legacy.siteAt(map,x,z,y);
+      for(const [name,[,,floor]] of Object.entries(sites))
+        if(Math.abs(y-floor)<.8&&inside(plant[name],x,z)&&Number.isFinite(ground(x,z,y+.08,y-.18)))return name;
       return null;
     }
   };

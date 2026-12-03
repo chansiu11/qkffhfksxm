@@ -546,6 +546,10 @@ if (typeof window !== "undefined") window.GAME_SERVER_URL = 'https://qkffhfksxm-
       if((pos[axis]-edge)*direction>0) pos[axis]=edge;
     }
   }
+  // Lobby/spawn metadata before the Pearl model is ready.
+  maps.pearl={parts:[],stairs:[],grid:new Float32Array(count*count),outlines:[],sites:{A:[29.6,48.4,3],B:[18.3,-38.1,2.5]},plant:{},routes:{attack:[],defense:[]},
+    labels:{'Attacker Side Spawn':[-46,7,10],'Defender Side Spawn':[48,8,4]},maxHeight:20};
+  gates.pearl=[];interactives.pearl={};
   const CELL=8, INDEX_MARGIN=1.5;
   const cellKey=(x,z)=>Math.floor(x/CELL)+','+Math.floor(z/CELL);
   for(const map of Object.values(maps)){

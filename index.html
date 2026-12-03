@@ -34,11 +34,11 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&family=Rajdhani:wght@600;700&family=Teko:wght@600;700&display=swap" rel="stylesheet">
   <script src="match-plans.js?v=map-barrier-layout5"></script>
-  <script src="config.js?v=effect-sync2"></script>
-  <script src="firebase-peer.js?v=motion-jitter1"></script>
+  <script src="config.js?v=pearl-map1"></script>
+  <script src="firebase-peer.js?v=pearl-map1"></script>
   <script src="host-transport.js?v=ascent-model-v1"></script>
   <script src="movement-physics.js?v=move25"></script>
-  <script src="multiplayer-client.js?v=motion-jitter1"></script>
+  <script src="multiplayer-client.js?v=pearl-map1"></script>
   <link rel="stylesheet" href="menu.css" />
   <!-- Three.js r128 -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -914,7 +914,7 @@
                   class="mt-2 mb-3 px-4 py-2 text-sm font-bold border border-[#38e2c7]/60 text-[#38e2c7] hover:bg-[#38e2c7]/10 cursor-pointer">닉네임 · 감도 · 조준점 설정</button>
 
           <div class="menu-feature-row"><span>◈ &nbsp; REALTIME 5 VS 5</span><span>◈ &nbsp; CUSTOM ROOMS</span><span>◈ &nbsp; CROSS PLATFORM</span></div>
-          <label class="menu-setting">게임 모드 <select id="mode-choice" style="color:white;background:#182530;padding:6px" onchange="const map=document.getElementById('map-choice');setModeMaps(this.value,map,map.value);map.onchange();document.getElementById('normal-win-target').hidden=this.value!=='normal'"><option value="normal">일반전</option><option value="swift">신속플레이</option><option value="deathmatch">데스매치</option><option value="duel">난투</option></select></label><label class="menu-setting">온라인 경기 맵 <select id="map-choice" onchange="document.querySelector('.menu-hero-title em').textContent=this.value.toUpperCase()" style="color:white;background:#182530;padding:6px"><option value="ascent">어센트</option><option value="haven">헤이븐</option></select></label>
+          <label class="menu-setting">게임 모드 <select id="mode-choice" style="color:white;background:#182530;padding:6px" onchange="const map=document.getElementById('map-choice');setModeMaps(this.value,map,map.value);map.onchange();document.getElementById('normal-win-target').hidden=this.value!=='normal'"><option value="normal">일반전</option><option value="swift">신속플레이</option><option value="deathmatch">데스매치</option><option value="duel">난투</option></select></label><label class="menu-setting">온라인 경기 맵 <select id="map-choice" onchange="document.querySelector('.menu-hero-title em').textContent=this.value.toUpperCase()" style="color:white;background:#182530;padding:6px"><option value="ascent">어센트</option><option value="pearl">펄</option><option value="haven">헤이븐</option></select></label>
           <button type="button" class="menu-practice-btn" onclick="window.quickStartMatch(event)"><span class="menu-practice-icon">↗</span><span><b>혼자 연습하기</b><small>OFFLINE · 사격 연습장</small></span><span class="menu-practice-arrow">→</span></button>
           <div class="menu-hero-foot"><a href="./ascent-3d-test.html">어센트 3D 테스트</a> · <a href="./ascent-3d-test.html?edit=1">맵 편집기</a><span>ASCENT / HAVEN</span><span>MOVE WITH PURPOSE.</span></div>
         </section>
@@ -958,7 +958,7 @@
         <div class="room-grid"><section class="room-teams" aria-label="참가자와 팀 선택"><div class="room-section-top"><div><h2 id="room-team-title">팀 선택</h2></div><span id="room-team-hint" class="room-team-hint">버튼을 눌러 팀 변경</span></div>
             <div id="room-team-controls" class="room-team-controls"><div class="room-team-control attack"><div><span class="room-team-num">01 / 공격</span><strong>공격팀</strong></div><button type="button" onclick="window.switchTeam('attack')" id="btn-team-attack">공격팀 선택 ↗</button></div><div class="room-team-control defense"><div><span class="room-team-num">02 / 수비</span><strong>수비팀</strong></div><button type="button" onclick="window.switchTeam('defense')" id="btn-team-defense">수비팀 선택 ↗</button></div></div>
             <section id="firebase-admission-panel" hidden style="border:1px solid #657684;padding:12px;margin:12px 0"><strong>참가 요청</strong><p style="font-size:12px">실제로 아는 친구인지 확인한 후 승인하세요.</p><div id="firebase-admission-list">참가 요청 없음</div></section><div id="online-roster" class="room-roster-grid" aria-live="polite"><div class="room-roster-list"><div class="room-roster-top">공격팀<span>0/5</span></div><div class="room-slot empty">플레이어를 기다리는 중</div></div><div class="room-roster-list"><div class="room-roster-top">수비팀<span>0/5</span></div><div class="room-slot empty">플레이어를 기다리는 중</div></div></div>
-          </section><aside class="room-info" aria-label="방 정보 및 게임 시작"><div class="room-map-card"><div class="room-map-card-head"><span>선택한 맵</span><span>01 / 01</span></div><div class="room-map-graphic" aria-hidden="true"><span class="room-map-a">A</span><span class="room-map-b">B</span><div class="room-map-lines"></div></div><h3>ASCENT</h3><p>전략적인 진입 · 스파이크 설치 · 폭파 저지</p></div><div class="room-match-rules"><div><small>대전 유형</small><b id="room-match-mode">일반전</b></div><div><small>팀 인원</small><b id="room-team-format">5 VS 5</b></div><div><small>승리 조건</small><b id="room-win-target">13라운드</b></div><div><small>서버</small><b id="host-transport-status">Firebase P2P 연결</b></div></div><label id="lobby-mode-control" hidden>게임 모드 <select id="lobby-mode" style="color:white;background:#182530;padding:6px" onchange="MP.send({type:'set_mode',mode:this.value})"><option value="normal">일반전</option><option value="swift">신속플레이</option><option value="deathmatch">데스매치</option><option value="duel">난투</option></select></label><label id="lobby-map-control" hidden>경기 맵 <select id="lobby-map-select" style="padding:6px;color:white;background:#182530" onchange="window.MP.send({type:'set_map',map:this.value})"><option value="ascent">어센트</option><option value="haven">헤이븐</option></select></label><button type="button" id="lobby-cheat-perm-btn" onclick="window.toggleHostCheatPermission(event)" class="room-cheat-btn">방장 치트: 꺼짐</button><label style="display:block;margin:8px 0;font-size:12px"><input type="checkbox" id="host-transport-opt" onchange="window.MP.hostTransport?.setEnabled(this.checked)"> <span id="host-transport-label">신뢰하는 방에서 직접 연결(P2P) 허용</span></label><section id="host-consent-invite" hidden aria-labelledby="host-consent-title" style="padding:12px;border:1px solid #74848e;margin:8px 0;font-size:12px"><strong id="host-consent-title">방장이 직접 연결을 요청했습니다.</strong><p style="margin:8px 0">직접 연결을 허용하면 신뢰하는 방장과 네트워크 주소가 공유될 수 있습니다. 연결이 끊기면 경기가 재시작될 수 있습니다. 동의하지 않아도 됩니다. 방장이 직접 연결 요청을 끄면 Render 방식으로 시작할 수 있습니다.</p><button type="button" style="padding:8px;min-height:44px" onclick="window.MP.hostTransport?.respondToInvitation(true)">동의</button> <button type="button" style="padding:8px;min-height:44px" onclick="window.MP.hostTransport?.respondToInvitation(false)">동의하지 않음</button></section><p id="host-consent-detail" aria-live="polite" style="font-size:12px;margin:4px 0"></p><button type="button" id="online-start-btn" onclick="window.startMatchFromLobby(event)" class="menu-action-btn room-start-btn">경기 시작하기 <span>→</span></button><div class="room-start-help">방장만 경기를 시작할 수 있습니다.</div></aside></div>
+          </section><aside class="room-info" aria-label="방 정보 및 게임 시작"><div class="room-map-card"><div class="room-map-card-head"><span>선택한 맵</span><span>01 / 01</span></div><div class="room-map-graphic" aria-hidden="true"><span class="room-map-a">A</span><span class="room-map-b">B</span><div class="room-map-lines"></div></div><h3>ASCENT</h3><p>전략적인 진입 · 스파이크 설치 · 폭파 저지</p></div><div class="room-match-rules"><div><small>대전 유형</small><b id="room-match-mode">일반전</b></div><div><small>팀 인원</small><b id="room-team-format">5 VS 5</b></div><div><small>승리 조건</small><b id="room-win-target">13라운드</b></div><div><small>서버</small><b id="host-transport-status">Firebase P2P 연결</b></div></div><label id="lobby-mode-control" hidden>게임 모드 <select id="lobby-mode" style="color:white;background:#182530;padding:6px" onchange="MP.send({type:'set_mode',mode:this.value})"><option value="normal">일반전</option><option value="swift">신속플레이</option><option value="deathmatch">데스매치</option><option value="duel">난투</option></select></label><label id="lobby-map-control" hidden>경기 맵 <select id="lobby-map-select" style="padding:6px;color:white;background:#182530" onchange="window.MP.send({type:'set_map',map:this.value})"><option value="ascent">어센트</option><option value="pearl">펄</option><option value="haven">헤이븐</option></select></label><button type="button" id="lobby-cheat-perm-btn" onclick="window.toggleHostCheatPermission(event)" class="room-cheat-btn">방장 치트: 꺼짐</button><label style="display:block;margin:8px 0;font-size:12px"><input type="checkbox" id="host-transport-opt" onchange="window.MP.hostTransport?.setEnabled(this.checked)"> <span id="host-transport-label">신뢰하는 방에서 직접 연결(P2P) 허용</span></label><section id="host-consent-invite" hidden aria-labelledby="host-consent-title" style="padding:12px;border:1px solid #74848e;margin:8px 0;font-size:12px"><strong id="host-consent-title">방장이 직접 연결을 요청했습니다.</strong><p style="margin:8px 0">직접 연결을 허용하면 신뢰하는 방장과 네트워크 주소가 공유될 수 있습니다. 연결이 끊기면 경기가 재시작될 수 있습니다. 동의하지 않아도 됩니다. 방장이 직접 연결 요청을 끄면 Render 방식으로 시작할 수 있습니다.</p><button type="button" style="padding:8px;min-height:44px" onclick="window.MP.hostTransport?.respondToInvitation(true)">동의</button> <button type="button" style="padding:8px;min-height:44px" onclick="window.MP.hostTransport?.respondToInvitation(false)">동의하지 않음</button></section><p id="host-consent-detail" aria-live="polite" style="font-size:12px;margin:4px 0"></p><button type="button" id="online-start-btn" onclick="window.startMatchFromLobby(event)" class="menu-action-btn room-start-btn">경기 시작하기 <span>→</span></button><div class="room-start-help">방장만 경기를 시작할 수 있습니다.</div></aside></div>
       </main><footer class="menu-footer"><span>TACTICAL FPS // CUSTOM MATCH</span><span>PLAY TOGETHER. STAY SHARP.</span></footer>
     </div>
   </div>
@@ -1654,19 +1654,19 @@
       const meshRequests=new Map();
       let meshMap, testMeshWorld, ascentStepHeight;
 
-      async function prepareOnlineAscentMesh(map='ascent') {
+      async function prepareOnlineAscentMesh(map='ascent',layout=null) {
         if (!meshRequests.has(map)) meshRequests.set(map,(async () => {
-          const [{ createAscentMeshWorld }, { withAscentGeometry, withHavenGeometry, HAVEN_MODEL_OFFSET, ASCENT_MODEL_OFFSET, ASCENT_STEP_HEIGHT }, { ascentGeometryQueries }, file] =
+          const [{ createAscentMeshWorld }, { withAscentGeometry, withPearlGeometry, PEARL_MODEL_OFFSET, withHavenGeometry, HAVEN_MODEL_OFFSET, ASCENT_MODEL_OFFSET, ASCENT_STEP_HEIGHT }, { ascentGeometryQueries }, file] =
             await Promise.all([import('./ascent-mesh-world.mjs'), import('./ascent-room-ground.mjs'),
-              import('./ascent-geometry-queries.mjs'), map==='haven'?fetch('./assets/maps/haven-optimized-v1.glbz?v=debris2').then(response=>{if(!response.ok)throw Error('Haven unavailable');return response.blob();}):window.AscentModelDownload()]);
+              import('./ascent-geometry-queries.mjs'), map!=='ascent'?fetch('./assets/maps/'+map+'-optimized-v1.glbz?v=debris2').then(response=>{if(!response.ok)throw Error(map+' unavailable');return response.blob();}):window.AscentModelDownload()]);
           const decoded = await new Response(file.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
           const { scene } = await new Promise((ok, fail) => new THREE.GLTFLoader().parse(decoded, '', ok, fail));
-          const world = createAscentMeshWorld(THREE, scene, { map, offset: map==='haven'?HAVEN_MODEL_OFFSET:ASCENT_MODEL_OFFSET, radius: .38 });
-          return { world, stepHeight: ASCENT_STEP_HEIGHT, ground: (map==='haven'?withHavenGeometry:withAscentGeometry)(window.AscentGround, ascentGeometryQueries(THREE, world)) };
+          const world = createAscentMeshWorld(THREE, scene, { map, offset: map==='pearl'?PEARL_MODEL_OFFSET:map==='haven'?HAVEN_MODEL_OFFSET:ASCENT_MODEL_OFFSET, radius: .38 });
+          return { world, stepHeight: ASCENT_STEP_HEIGHT, makeGround: layout=>(map==='pearl'?withPearlGeometry:map==='haven'?withHavenGeometry:withAscentGeometry)(window.AscentGround, ascentGeometryQueries(THREE, world),layout||undefined) };
         })().catch(error => { meshRequests.delete(map); throw error; }));
         const loaded = await meshRequests.get(map);
         return () => {
-          gameGround = loaded.ground;
+          gameGround = loaded.makeGround(layout);
           meshMap=map;
           testMeshWorld = loaded.world;
           ascentStepHeight = loaded.stepHeight;
@@ -1674,7 +1674,8 @@
         };
       }
       async function enableLocalAscentMesh(map) {
-        (await prepareOnlineAscentMesh(map))();
+        const layout=map==='pearl'?JSON.parse(localStorage.getItem('pearl-location-editor-v1')):null;
+        (await prepareOnlineAscentMesh(map,layout))();
       }
       function disableLocalAscentMesh() {
         if (!testMeshWorld) return;
@@ -2140,20 +2141,20 @@
         }
       }
 window.setModeMaps=function(mode,select,wanted){
-  const list=mode==='duel'?[['arenaA','난투 A'],['arenaB','난투 B'],['arenaC','난투 C']]:[['ascent','어센트'],['haven','헤이븐']];
+  const list=mode==='duel'?[['arenaA','난투 A'],['arenaB','난투 B'],['arenaC','난투 C']]:[['ascent','어센트'],['haven','헤이븐'],['pearl','펄']];
   select.replaceChildren(...list.map(([value,label])=>new Option(label,value)));
   select.value=list.some(([v])=>v===wanted)?wanted:list[0][0];
 };
       let activeMap = 'ascent';
       buildMatchMap('ascent');
       function selectMap(id, force = false) {
-        const next = ['haven','range','arenaA','arenaB','arenaC'].includes(id) ? id : 'ascent';
+        const next = ['pearl','haven','range','arenaA','arenaB','arenaC'].includes(id) ? id : 'ascent';
         document.querySelector('.room-map-card h3').textContent = next.toUpperCase();
         const arenaDescription={arenaA:'세 갈래 진입로',arenaB:'넓은 측면 우회로',arenaC:'중앙 구조물을 둘러싼 순환 통로'};
-        document.querySelector('.room-map-card p').textContent = arenaDescription[next] || (next === 'haven' ? 'A · B · C 사이트 / 헤이븐' : 'A · B 사이트 / 어센트');
+        document.querySelector('.room-map-card p').textContent = arenaDescription[next] || (next === 'pearl' ? 'A · B 사이트 / 펄' : next === 'haven' ? 'A · B · C 사이트 / 헤이븐' : 'A · B 사이트 / 어센트');
         for(const id of ['radar-map-name','room-map-name']) document.getElementById(id).textContent=next.toUpperCase();
         document.querySelector('.room-map-graphic').hidden=next!=='ascent';
-        document.querySelector('[onclick^="window.teleportTo"]').parentElement.parentElement.hidden=next==='haven';
+        document.querySelector('[onclick^="window.teleportTo"]').parentElement.parentElement.hidden=next==='haven'||next==='pearl';
         if (activeMap === next && !force) return;
         activeMap = next;
         mapObjects.clear();
@@ -4012,8 +4013,8 @@ window.setModeMaps=function(mode,select,wanted){
         e?.stopPropagation();
         const mode=document.getElementById('mode-choice').value;
         const map=document.getElementById('map-choice').value;
-        if(mode!=='normal'||!['ascent','haven'].includes(map)){
-          window.MP.status('서버 없는 AI 게임은 일반전과 어센트/헤이븐을 선택하세요.',true);
+        if(mode!=='normal'||!['ascent','haven','pearl'].includes(map)){
+          window.MP.status('서버 없는 AI 게임은 일반전과 어센트/헤이븐/펄을 선택하세요.',true);
           return;
         }
         window.MP.disconnect();
@@ -4023,7 +4024,7 @@ window.setModeMaps=function(mode,select,wanted){
         document.querySelectorAll('#buy-shop-overlay button[onclick*="buyItem"] > span:last-child').forEach(price=>{
           if(price.dataset.original!==undefined)price.textContent=price.dataset.original;
         });
-        if (['ascent','haven'].includes(map)) {
+        if (['ascent','haven','pearl'].includes(map)) {
           if (preparingLocalAscent) return;
           preparingLocalAscent = true;
           try {

@@ -53,6 +53,7 @@ function isFloorDecoration(mesh,bounds) {
   for(let node=mesh;node && node!==model;node=node.parent){
     const name=node.name.replace(/_\d+_/g,'_');
     if(map==='ascent' && /^(?:Rubble_ConcreteDebris|AScaffold_WoodPanelBNoCollision)/i.test(name))return true;
+    if(map==='pearl' && /^Grass_(?:Bundle|Chunk|Clump|Cracks)/i.test(name))return true;
     if(floorProps.test(name))return true;
     if(looseDebris.test(name)&&bounds.max.y-bounds.min.y<=.42)return true;
   }
@@ -62,7 +63,8 @@ const wiringMaterial = /^Wires(?:Dark)?_/i;
 function eachTriangle(worldBounds, accept, ignoreWiring = false) {
   visit(world, worldBounds, entry => {
     const localBounds = box().copy(worldBounds).applyMatrix4(entry.inverse);
-    const { geometry, matrixWorld, material, name } = entry.mesh;
+    const { matrixWorld, material, name } = entry.mesh;
+    const geometry=entry.stairs??entry.mesh.geometry;
     if (ignoreWiring && (wiringMesh.test(name) || entry.floorDecoration)) return;
     visit(geometryTree(geometry), localBounds, item => {
       if (ignoreWiring) {
@@ -252,6 +254,42 @@ function renderBatches(entries) {
 }
 
 
+// Use the measured tread heights and centres to build a continuous walking
+// surface. Keep the visible geometry and bullet intersections on the source mesh.
+function stairCollision(mesh){
+  if(!/stair|steps/i.test(mesh.name))return null;
+  const g=mesh.geometry, levels=new Map(),tri=new T.Triangle();
+  const count=g.index?.count??g.attributes.position.count;
+  for(let i=0;i+2<count;i+=3){
+    readTriangle(g,i,tri);
+    for(const p of [tri.a,tri.b,tri.c])p.applyMatrix4(mesh.matrixWorld);
+    if(Math.max(tri.a.y,tri.b.y,tri.c.y)-Math.min(tri.a.y,tri.b.y,tri.c.y)>.018)continue;
+    const area=tri.getArea();if(area<.002)continue;
+    const mid=tri.getMidpoint(v()),key=Math.round(mid.y*50);
+    const level=levels.get(key)||{x:0,y:0,z:0,area:0};
+    level.x+=mid.x*area;level.y+=mid.y*area;level.z+=mid.z*area;level.area+=area;levels.set(key,level);
+  }
+  const ordered=[...levels.values()].sort((a,b)=>a.y/a.area-b.y/b.area);
+  for(const q of ordered){q.x/=q.area;q.y/=q.area;q.z/=q.area;}
+  for(let i=1;i<ordered.length;i++){
+    const a=ordered[i-1],b=ordered[i],dx=b.x-a.x,dz=b.z-a.z,dy=b.y-a.y,d2=dx*dx+dz*dz;
+    if(dy<.045||dy>.42||d2<.025||d2>2.25)continue;
+    const slope={x:dy*dx/d2,z:dy*dz/d2,rise:dy};
+    a.slope=slope;b.slope=slope;
+  }
+  if(!ordered.some(q=>q.slope))return null;
+  const copy=g.clone(),pos=copy.attributes.position,inv=mesh.matrixWorld.clone().invert(),p=v();
+  for(let i=0;i<pos.count;i++){
+    p.fromBufferAttribute(pos,i).applyMatrix4(mesh.matrixWorld);
+    const q=levels.get(Math.round(p.y*50));if(!q?.slope)continue;
+    const h=q.slope;
+    p.y+=T.MathUtils.clamp((p.x-q.x)*h.x+(p.z-q.z)*h.z,-h.rise/2,h.rise/2);
+    p.applyMatrix4(inv);pos.setXYZ(i,p.x,p.y,p.z);
+  }
+  copy.computeBoundingBox();
+  return copy;
+}
+
 model.position.add(v(...offset));
 model.updateMatrixWorld(true);
 const entries = [];
@@ -264,7 +302,9 @@ model.traverseVisible(mesh => {
   const bounds = box().copy(geometry.boundingBox).applyMatrix4(matrixWorld);
   const deck=map==='ascent' && /^AScaffold_\d+_(?:Planks|PlatformBase|FloorRectangle)/i.test(mesh.name)
     && bounds.max.y-bounds.min.y<=.45 && Math.min(bounds.max.x-bounds.min.x,bounds.max.z-bounds.min.z)>.5;
-  entries.push({ mesh, bounds, deck, floorDecoration:isFloorDecoration(mesh,bounds), center: bounds.getCenter(v()), inverse: matrixWorld.clone().invert() });
+  const stairs=stairCollision(mesh);
+  if(stairs)bounds.union(box().copy(stairs.boundingBox).applyMatrix4(matrixWorld));
+  entries.push({ mesh, bounds, stairs, deck, floorDecoration:isFloorDecoration(mesh,bounds), center: bounds.getCenter(v()), inverse: matrixWorld.clone().invert() });
 });
 if (!entries.length) throw new Error('Ascent has no collision meshes');
 world = build(entries);
