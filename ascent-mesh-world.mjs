@@ -248,14 +248,47 @@ model.traverseVisible(mesh => {
 if (!entries.length) throw new Error('Ascent has no collision meshes');
 world = build(entries);
 const scene = { background: new T.Color(0x91a8bb).convertSRGBToLinear() };
+// Visit only bounds crossed by the ray, nearest first. A nearby wall can
+// eliminate entire branches before their triangle geometry is touched.
+function rayEntry(ray, bounds) {
+  if (bounds.containsPoint(ray.origin)) return 0;
+  return ray.intersectBox(bounds, point) ? point.distanceTo(ray.origin) : Infinity;
+}
+function visitRay(node, ray, limit, accept) {
+  if (rayEntry(ray, node.bounds) > limit()) return;
+  if (node.items) {
+    for (const item of node.items) {
+      if (rayEntry(ray, item.bounds) <= limit()) accept(item);
+    }
+    return;
+  }
+  const [a,b] = node.children;
+  const first = rayEntry(ray,a.bounds) <= rayEntry(ray,b.bounds) ? a : b;
+  visitRay(first,ray,limit,accept);
+  visitRay(first === a ? b : a,ray,limit,accept);
+}
 function hitDistance(origin, direction, limit) {
   const ray = new T.Ray(origin, direction);
-  const finish = ray.at(limit, v());
-  const bounds = box().setFromPoints([origin, finish]).expandByScalar(.0001);
+  const localRay = new T.Ray();
   let closest = limit;
-  eachTriangle(bounds, tri => {
-    if (!ray.intersectTriangle(tri.a, tri.b, tri.c, false, point)) return;
-    closest = Math.min(closest, origin.distanceTo(point));
+  visitRay(world,ray,()=>closest,entry=>{
+    localRay.copy(ray).applyMatrix4(entry.inverse);
+    const localScale = ray.at(1,near).applyMatrix4(entry.inverse).distanceTo(localRay.origin);
+    const geometry = entry.mesh.geometry;
+    function test(offset) {
+      readTriangle(geometry,offset,triangle);
+      if (localRay.intersectTriangle(triangle.a,triangle.b,triangle.c,false,point)) {
+        closest = Math.min(closest,point.distanceTo(localRay.origin)/localScale);
+      }
+    }
+    const tree = geometryTrees.get(geometry);
+    if (tree) visitRay(tree,localRay,()=>closest*localScale,item=>test(item.offset));
+    else {
+      // Movement builds shared collision trees on demand. Avoid building an
+      // entire tree synchronously during the first shot across the map.
+      const count = geometry.index?.count ?? geometry.attributes.position.count;
+      for (let offset=0;offset+2<count;offset+=3) test(offset);
+    }
   });
   return closest;
 }
