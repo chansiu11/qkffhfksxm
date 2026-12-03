@@ -241,6 +241,15 @@ function installEditor() {
   floor.frustumCulled=false;
   scene.background.setHex(0x101923);
   scene.add(floor);
+  if(mapId==='pearl'){
+    for(const [name,[x,z]] of Object.entries(defaults.sites)){
+      const label=document.createElement('canvas');label.width=label.height=64;
+      const ctx=label.getContext('2d');ctx.font='bold 50px sans-serif';
+      ctx.textAlign='center';ctx.fillStyle='#ffde80';ctx.fillText(name,32,50);
+      const pin=new T.Sprite(new T.SpriteMaterial({map:new T.CanvasTexture(label),depthTest:false}));
+      pin.position.set(x,2,z);pin.scale.set(4,4,1);pin.renderOrder=5;scene.add(pin);
+    }
+  }
   const panel = document.createElement('aside');
   panel.style.cssText='position:fixed;right:12px;top:12px;background:#101a22ed;border:1px solid #70858f;border-radius:10px;padding:12px;max-width:min(390px,calc(100vw - 24px));max-height:85vh;overflow:auto';
   panel.innerHTML='<strong>맵 편집기</strong><p><label>맵 <select data-map aria-label="맵"><option value="ascent">Ascent</option><option value="haven">Haven</option><option value="pearl">Pearl</option></select></label></p><p>지도를 드래그해 이동하고 + / − 또는 마우스 휠로 확대하세요.</p><p><button type="button" data-zoom-in>+</button> <button type="button" data-zoom-out>−</button> <button type="button" data-map-place aria-pressed="false">지도에서 중심 배치</button></p><select data-target aria-label="편집 대상"></select> <button type="button" data-add>방벽 추가</button> <button type="button" data-remove>방벽 삭제</button><p data-gate-fields><label>팀 <select data-team><option value="attack">공격</option><option value="defense">수비</option></select></label> <label>바닥 높이 <input data-height type="number" min="-20" max="40" step="0.1" style="width:5em"></label></p><p><button type="button" data-save>채팅용 텍스트 복사</button> <button type="button" data-load>JSON 적용</button></p><div style="display:grid;gap:5px"><label>X <output data-x-value></output><input style="display:block;width:100%" aria-label="X 좌표" data-x type="range" min="-85" max="85" step="0.1"></label><label>Y <output data-y-value></output><input style="display:block;width:100%" aria-label="지도 Y 좌표" data-y type="range" min="-85" max="85" step="0.1"></label><label>회전 <output data-angle-value></output><input style="width:100%" data-angle type="range" min="-180" max="180" step="1"></label><label data-length-label>방벽 길이 <output data-length-value></output><input style="width:100%" data-length type="range" min="0.1" max="100" step="0.1"></label></div><textarea aria-label="편집 좌표 JSON" rows="5" style="width:100%"></textarea><p role="status"></p>';
@@ -378,7 +387,8 @@ function installEditor() {
   };
   panel.querySelector('[data-load]').onclick=()=>guarded(()=>{data=decode(JSON.parse(area.value));for(const name of siteNames)siteAngles[name]=0;targets();persist();draw();});
   const topCamera=new T.OrthographicCamera(-1,1,1,-1,.1,500);
-  topCamera.up.set(0,0,-1);
+  const pearlView=mapId==='pearl';
+  topCamera.up.set(pearlView?1:0,0,pearlView?0:-1);
   const center=new T.Vector2(0,mapId==='ascent'?20:0);
   let span=156, placing=false, drag=null;
   function frame(){
@@ -409,8 +419,10 @@ function installEditor() {
     if(drag?.id!==e.pointerId)return;
     drag.moved ||= Math.hypot(e.clientX-drag.startX,e.clientY-drag.startY)>5;
     if(!drag.moved)return;
-    center.x-=(e.clientX-drag.x)*(topCamera.right-topCamera.left)/canvas.clientWidth;
-    center.y-=(e.clientY-drag.y)*(topCamera.top-topCamera.bottom)/canvas.clientHeight;
+    const dx=(e.clientX-drag.x)*(topCamera.right-topCamera.left)/canvas.clientWidth;
+    const dy=(e.clientY-drag.y)*(topCamera.top-topCamera.bottom)/canvas.clientHeight;
+    center.x+=pearlView?dy:-dx;
+    center.y-=pearlView?dx:dy;
     drag.x=e.clientX;drag.y=e.clientY;frame();
   });
   canvas.addEventListener('pointerup',e=>{
@@ -419,8 +431,9 @@ function installEditor() {
     if(!click||!placing)return;
     guarded(()=>{
       const rect=canvas.getBoundingClientRect();
-      const x=center.x+((e.clientX-rect.left)/rect.width-.5)*(topCamera.right-topCamera.left);
-      const z=center.y+((e.clientY-rect.top)/rect.height-.5)*(topCamera.top-topCamera.bottom);
+      const dx=((e.clientX-rect.left)/rect.width-.5)*(topCamera.right-topCamera.left);
+      const dy=((e.clientY-rect.top)/rect.height-.5)*(topCamera.top-topCamera.bottom);
+      const x=center.x+(pearlView?-dy:dx),z=center.y+(pearlView?dx:dy);
       updatePose({x:+x.toFixed(3),z:+z.toFixed(3)});
       setPlacing(false);
     });
