@@ -49,13 +49,16 @@ const wiringMesh = /^(?:AScaffold_0_Wiring|oasis_electrical_wire|SwitchRoom_0_Wi
 // Match named prop families, never generic floor, stone, tile or wall meshes.
 const floorProps = /^(?:Puddle_|Bomb_Site_Outline|Rug_(?:FloorRectangle|Draped|Large|RubberMat)|Papers?_Ground|Paper_AssortedPictures|Plant_(?:Grass|GroundLeaves|Bush[AB]|CornerA|WallFillerA)|Grass_Small|Flower_Orange|Foliage_(?:Flowers|Shrubbery|SmallBush)|Rocks_(?:GroundAlpha|MediumChunk[AB])|TrashBag_LargeGround|Wires_CableCover|Decal_Card|BombsiteB_PlatformDecal)/i;
 const looseDebris = /^(?:A?Rubble_(?:BrokenTiles|Brick[AB](?:$|[0-9_.-])|ConcreteDebris|ConcreteSml|RoofDebris|StoneTile)|Floor_TowerDebris|Gravel_.*Pebbles|Debris_.*(?:Chip|Fragment)|Rock_BrokenRockChunky)/i;
+const softVegetation = /^(?:Foliage_(?:Bush|MapleLeaf)|Kingdom_HedgeShrub|Pitt_AtkSpawnShrub|Plant_(?:BeachCabba+ge|HangingVine|CornerB|DesertPlant)|Flowers_|Tree_(?:ArborvitaeLeaves|BeechCanopyFoliage|CanopyFoliage)|Shell_TerrisAFoliage)/i;
+const isLeafMaterial = name => leafMaterial.test((name ?? "").replace(/_\d+_/g,"_").replace(/_M\d+_/g,"_M_"));
+const leafMaterial = /^(?:Pot_M_PlantAlpha_|Grass_M_Cards|Grass_Clump_M_|Foliage_M_|Plant_M_(?:BeachCabbage|DeadFlowers)|Flowers_M_)/i;
 function isFloorDecoration(mesh,bounds) {
   // GLTFLoader puts multi-material primitives below the named prop node.
   for(let node=mesh;node && node!==model;node=node.parent){
     const name=node.name.replace(/_\d+_/g,'_');
     if(map==='ascent' && /^(?:Rubble_ConcreteDebris|AScaffold_WoodPanelBNoCollision)/i.test(name))return true;
     if(map==='pearl' && /^Grass_(?:Bundle|Chunk|Clump|Cracks)/i.test(name))return true;
-    if(floorProps.test(name))return true;
+    if(softVegetation.test(name)||floorProps.test(name))return true;
     if(looseDebris.test(name)&&bounds.max.y-bounds.min.y<=.42)return true;
   }
   return false;
@@ -72,7 +75,7 @@ function eachTriangle(worldBounds, accept, ignoreWiring = false) {
         const group = Array.isArray(material) && geometry.groups.find(({start,count}) =>
           item.offset >= start && item.offset < start + count);
         const part = Array.isArray(material) ? material[group?.materialIndex] : material;
-        if (wiringMaterial.test(part?.name ?? '')) return;
+        if (wiringMaterial.test(part?.name ?? '') || isLeafMaterial(part?.name)) return;
       }
       readTriangle(geometry, item.offset, triangle);
       triangle.a.applyMatrix4(matrixWorld);
