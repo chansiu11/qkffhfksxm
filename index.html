@@ -6518,7 +6518,10 @@ window.setModeMaps=function(mode,select,wanted){
 
       const matchAnnouncer=window.MatchAnnouncer.create({
         load:async path=>{
-          const response=await fetch(path.split('/').map(encodeURIComponent).join('/'));
+          const url=path.split('/').map(encodeURIComponent).join('/');
+          // Version only the newly uploaded result clips; keep the other cached media intact.
+          const version=/\[cut_(?:9|10)sec\]\.mp3$/i.test(path)?'?v=final-result-audio-1':'';
+          const response=await fetch(url+version);
           if(!response.ok)return null;
           return sfx.ctx.decodeAudioData(await response.arrayBuffer());
         },
