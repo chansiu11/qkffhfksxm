@@ -713,7 +713,8 @@
           a.viewmodel.remoteModel(displayId).then(model=>{
             if(!model||b.displayWeapon!==displayId||this.peers.get(b.id)!==b)return;
             const pistol=b.weapon.slot==='secondary';
-            model.scale.multiplyScalar(displayId.startsWith('spike') ? .44 : displayId==='knife' ? .86 : pistol ? .66 : 1.45);
+            if(displayId.startsWith('spike'))model.scale.multiplyScalar(.44);
+            else if(displayId==='knife')model.scale.multiplyScalar(.86);
             model.position.z=pistol?-.09:-.21;
             b.hold.add(model);
           }).catch(()=>{});

@@ -1027,6 +1027,12 @@
       if(!asset)return null;
       const clone=asset.clone(true);
       // Object3D.clone serializes userData; preserve vector types for third-person IK.
+      const length=droppedLength[id];
+      if(length){
+        const bounds=new T.Box3().setFromObject(clone);
+        const span=bounds.max.z-bounds.min.z;
+        if(Number.isFinite(span)&&span>0)clone.scale.multiplyScalar(length/span);
+      }
       const source=asset.userData;
       for(const key of ['inspectGrip','muzzle']){
         if(source[key]?.isVector3)clone.userData[key]=source[key].clone();
