@@ -562,7 +562,8 @@ function receive(c,m) {
       }
       if(positionChanged)for(const [id,state] of Object.entries(r.objects||{})){
         const door=ground.interactives[r.map][id];
-        if(!door.lift||!state.closed||state.hp<=0)continue;
+        const lotusLink=r.map==='lotus'&&id==='LOTUS_A_LINK_WALL';
+        if(state.hp<=0||(!lotusLink&&(!door.lift||!state.closed)))continue;
         const [l,rgt,b,t,n,f]=door.box;
         if(footY>=t||footY+1.62<=b)continue;
         if(rayBox(p.x,footY+.1,p.z,next.x-p.x,0,next.z-p.z,[l-.38,rgt+.38,-100,100,n-.38,f+.38])<=1){
