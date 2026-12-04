@@ -3773,7 +3773,7 @@ window.setModeMaps=function(mode,select,wanted){
         timer.hidden=planted;
         icon.toggleAttribute('hidden',!planted);
         if(planted)return;
-        const seconds=Math.max(0,Math.ceil(matchState.timer));
+        const seconds=Math.max(0,Math.floor(matchState.timer));
         hudText(timer,matchState.phase==='post_match'?'END':
           `${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`);
       }
@@ -5621,7 +5621,8 @@ window.setModeMaps=function(mode,select,wanted){
         if(roundStartSource){try{roundStartSource.stop();}catch(_){}roundStartSource=null;}
       }
       function syncRoundStartAudio(){
-        if(!matchState.inMatch||matchState.phase!=='buy'||roundStartPlayed||matchState.timer>3||matchState.timer<=0)return;
+        // Match the displayed whole-second countdown; start on the first frame showing 0:02.
+        if(!matchState.inMatch||matchState.phase!=='buy'||roundStartPlayed||Math.floor(matchState.timer)>2||matchState.timer<=0)return;
         roundStartPlayed=true;
         const generation=roundStartGeneration,requested=performance.now(),offset=Math.max(0,3-matchState.timer);
         loadRoundStartAudio().then(buffer=>{
