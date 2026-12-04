@@ -37,7 +37,7 @@
   <script src="lotus-doors.js?v=rotation-audio3"></script>
   <script src="config.js?v=lotus-map2"></script>
   <script src="firebase-peer.js?v=lotus-interactives1"></script>
-  <script src="host-transport.js?v=lotus-interactives1"></script>
+  <script src="host-transport.js?v=round-end-6s1"></script>
   <script src="movement-physics.js?v=move25"></script>
   <script src="multiplayer-client.js?v=match-result-2"></script>
   <link rel="stylesheet" href="menu.css" />
@@ -3893,7 +3893,7 @@ window.setModeMaps=function(mode,select,wanted){
         timer.hidden=planted;
         icon.toggleAttribute('hidden',!planted);
         if(planted)return;
-        const seconds=Math.max(0,Math.floor(matchState.timer));
+        const seconds=Math.max(0,matchState.phase==='round_end'?Math.round(matchState.timer):Math.floor(matchState.timer));
         hudText(timer,matchState.phase==='post_match'?'END':
           `${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`);
       }
@@ -4715,8 +4715,8 @@ window.setModeMaps=function(mode,select,wanted){
         try{spikeRoundResult(reasonText);}catch(error){console.warn('Optional result audio:',error);}
         announceRoundResult(winnerTeam==='ally'?roomState.playerSide:(roomState.playerSide==='attack'?'defense':'attack'),reasonText);
         matchState.phase = 'round_end';
-        roundTransitionDeadline=performance.now()+3500;
-        matchState.timer = 3.5;
+        roundTransitionDeadline=performance.now()+6000;
+        matchState.timer = 6;
 
         if (winnerTeam === 'ally') {
           matchState.allyScore++;
@@ -4750,7 +4750,7 @@ window.setModeMaps=function(mode,select,wanted){
             }
           }
           startNewRound();
-        }, 3500);
+        }, 6000);
       }
 
       /* =========================================================================
