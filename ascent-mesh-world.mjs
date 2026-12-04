@@ -359,12 +359,69 @@ function stairCollision(mesh){
   return copy;
 }
 
+// Split the B entrance facade at the jambs so only the doorway recedes.
+function recessPearlDoor(mesh) {
+  const door = mesh.name === 'Prop_0_DoorA002';
+  if (!door && !/^Shell_0_BSiteK2BldgEntry(?:_\d+)?$/.test(mesh.name)) return;
+  const g=mesh.geometry, inverse=mesh.matrixWorld.clone().invert(), vertices=[];
+  const tri=new T.Triangle(), count=g.index?.count ?? g.attributes.position.count;
+  let changed=false;
+  for(let i=0;i<count;i+=3){
+    readTriangle(g,i,tri);
+    const face=[tri.a,tri.b,tri.c].map(p=>p.clone().applyMatrix4(mesh.matrixWorld));
+    let polygons=[face];
+    const facade=face.every(p=>Math.abs(p.z+47.5)<.08)
+      && Math.min(...face.map(p=>p.x))<33.35 && Math.max(...face.map(p=>p.x))>30.65
+      && Math.min(...face.map(p=>p.y))<5.7 && Math.max(...face.map(p=>p.y))>2.48;
+    if(facade&&!door){
+      for(const [axis,cut] of [['x',30.65],['x',30.9],['x',33.1],['x',33.35],['y',2.48],['y',2.55],['y',5.45],['y',5.7]]){
+        polygons=polygons.flatMap(poly=>{
+          if(!poly.some(p=>p[axis]<cut)||!poly.some(p=>p[axis]>cut))return [poly];
+          const low=[],high=[];
+          poly.forEach((p,j)=>{
+            const q=poly[(j+1)%poly.length];
+            if(p[axis]<=cut)low.push(p);
+            if(p[axis]>=cut)high.push(p);
+            if((p[axis]-cut)*(q[axis]-cut)<0){
+              const edge=p.clone().lerp(q,(cut-p[axis])/(q[axis]-p[axis]));
+              low.push(edge);high.push(edge);
+            }
+          });
+          return [low,high];
+        });
+      }
+    }
+    for(const poly of polygons){
+      const points=poly.map(p=>{
+        const q=p.clone();
+        if(door||facade){
+          const inset=door?1:T.MathUtils.clamp(Math.min((p.x-30.65)/.25,(33.35-p.x)/.25,(p.y-2.48)/.07,(5.7-p.y)/.25),0,1);
+          q.z-=.4*inset;
+          if(inset>0)changed=true;
+        }
+        return q.applyMatrix4(inverse);
+      });
+      for(let j=1;j+1<points.length;j++)for(const p of [points[0],points[j],points[j+1]])vertices.push(p.x,p.y,p.z);
+    }
+  }
+  if(changed){
+    const adjusted=new T.BufferGeometry();
+    adjusted.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
+    mesh.geometry=adjusted;
+  }
+}
+
 model.position.add(v(...offset));
 model.updateMatrixWorld(true);
 const entries = [];
 model.traverseVisible(mesh => {
   if (!mesh.isMesh || !mesh.geometry.attributes.position) return;
   if (/^(shared_SkyDome|Skybox_|ABombsite_0_KingdomDoorRollUp|Vista_|LightBlocker_|Sunray_|SM_Pitt_Water_|SM_Pitt_Dome_Glass)/i.test(mesh.name)) return;
+  if(map==='pearl'){
+    const glow=/^M_Pitt_(?:Conelight_SpriteGlow|LampCluster_Glow|StringLights_Glow)/i.test(mesh.material?.name??'');
+    if(glow && box().setFromObject(mesh).distanceToPoint(v(29,4,48))<28)return;
+    recessPearlDoor(mesh);
+  }
   const { geometry, matrixWorld } = mesh;
   if (!geometry.boundingBox) geometry.computeBoundingBox();
   if (geometry.boundingBox.isEmpty() || !matrixWorld.determinant()) return;
