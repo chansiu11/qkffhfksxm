@@ -3176,7 +3176,9 @@ window.setModeMaps=function(mode,select,wanted){
       }
 
       function reachWeaponGrip(rig, hand, arm, palm, target) {
-        for (let pass=0;pass<4;pass++) {
+        for (let pass=0;pass<8;pass++) {
+          hand.updateWorldMatrix(true,false);
+          if(hand.localToWorld(rig.towardHand.copy(palm)).distanceToSquared(target)<.000025)break;
           for (const joint of arm) {
             if (!joint) continue;
             joint.getWorldPosition(rig.jointPoint);
@@ -3195,12 +3197,19 @@ window.setModeMaps=function(mode,select,wanted){
 
       function placeHeldCharacterWeapon(bot, rig, twoHanded, knife) {
         const weapon=bot.hold.children[0];
-        if (!weapon?.userData.inspectGrip || !rig.hand) return;
+        if (!weapon?.userData.inspectGrip || !rig.hand || !rig.mainArm[1]) return;
         const grip=weapon.userData.handAnchors?.hold || weapon.userData.inspectGrip;
         const aim=bot.aimBlend||0, slash=knife?Math.max(0,1-(performance.now()-(bot.knifeAt??-Infinity))/320):0;
-        bot.hold.rotation.set(knife?-.32+slash*.95:(bot.pitch||0)-.14*(1-aim),knife?slash*.60:0,knife?-.24-slash*.75:0);
-        rig.point.set(knife?.27-slash*.22:.15-.07*aim,knife?.85+.09*slash:1.03+.17*aim,knife?-.29:-.32-.07*aim);
-        rig.point.y+=(rig.hips.position.y-rig.restHipY)*rig.bodyScaleY;
+        const pitch=THREE.MathUtils.clamp(bot.pitch||0,-1.48,1.48);
+        bot.hold.rotation.set(knife?pitch-.32+slash*.95:pitch,knife?slash*.60:0,knife?-.24-slash*.75:0);
+        // Rotate the reach from the animated shoulder, in the same local frame as the camera.
+        rig.mainArm[1].getWorldPosition(rig.point);
+        bot.group.worldToLocal(rig.point);
+        const reach=knife?.29:.32+.05*aim;
+        const rise=knife?-.22:-.11+.07*aim;
+        rig.point.x+=knife?.02-slash*.18:-.07-.04*aim;
+        rig.point.y+=rise*Math.cos(pitch)+reach*Math.sin(pitch);
+        rig.point.z+=rise*Math.sin(pitch)-reach*Math.cos(pitch);
         rig.gripPoint.copy(grip).multiply(weapon.scale).applyQuaternion(weapon.quaternion)
           .add(weapon.position).applyQuaternion(bot.hold.quaternion);
         bot.hold.position.copy(rig.point).sub(rig.gripPoint);
@@ -3211,11 +3220,18 @@ window.setModeMaps=function(mode,select,wanted){
         rig.hand.localToWorld(rig.point.copy(rig.rightPalm));
         bot.hold.position.add(bot.group.worldToLocal(rig.point).sub(bot.group.worldToLocal(rig.target)));
         bot.hold.updateWorldMatrix(false,true);
-        if(!twoHanded || !rig.support || !weapon.userData.muzzle)return;
-        if(weapon.userData.handAnchors?.support)rig.target.copy(weapon.userData.handAnchors.support);
-        else rig.target.copy(grip).lerp(weapon.userData.muzzle,.39);
-        rig.target.y-=.024/weapon.scale.y;
+        if(!twoHanded || !rig.support)return;
+        const compact=bot.weapon?.slot==='secondary' && bot.weapon.id!=='shorty';
+        if(compact)rig.target.copy(grip);
+        else if(weapon.userData.handAnchors?.support)rig.target.copy(weapon.userData.handAnchors.support);
+        else if(weapon.userData.muzzle)rig.target.copy(grip).lerp(weapon.userData.muzzle,.39);
+        else rig.target.copy(grip);
         weapon.localToWorld(rig.target);
+        if(compact){
+          bot.hold.worldToLocal(rig.target);
+          rig.target.x-=.036;rig.target.y-=.018;rig.target.z-=.018;
+          bot.hold.localToWorld(rig.target);
+        }
         reachWeaponGrip(rig,rig.support,rig.supportArm,rig.leftPalm,rig.target);
       }
 
@@ -3233,7 +3249,7 @@ window.setModeMaps=function(mode,select,wanted){
           rig.speed += (Math.min(speed,8)-rig.speed)*Math.min(1,dt*15);
           const armed = !!(bot.hold?.children.length && !bot.displayWeapon?.startsWith('spike'));
           const knife = bot.weapon?.slot==='knife';
-          const twoHanded = armed && !knife && (bot.weapon?.slot !== 'secondary' || bot.weapon?.id==='shorty');
+          const twoHanded = armed && !knife;
           const facing = rig.onlineFacing ? 1 : -1;
           const yaw=group.rotation.y;
           const forward=(-Math.sin(yaw)*dx-Math.cos(yaw)*dz)*facing;
