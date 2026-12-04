@@ -782,7 +782,8 @@ function step(r,now){
     }
     else if(r.phase==='round_end') {
       if(Math.max(r.scores.attack,r.scores.defense)>=r.winRounds) {
-        r.started=false;r.phase='waiting';emitRoom(r,{type:'match_end',scores:r.scores});broadcastLobby(r);return;
+        const team=r.scores.attack>r.scores.defense?'attack':'defense';
+        r.started=false;r.phase='waiting';emitRoom(r,{type:'match_end',team,scores:{...r.scores}});broadcastLobby(r);return;
       }
       r.round++;
       if(!duel(r)&&r.round === r.winRounds) {
