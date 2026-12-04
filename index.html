@@ -1968,6 +1968,37 @@
         }
         ascentGroup.add(havenScenery);
       }
+      // Lotus ascender: coordinates derived from the existing map cable and its platform.
+      const lotusRope={x:27.40741,z:49.38257,bottom:3,top:6.75,speed:3.2};
+      let lotusRopeAttached=false;
+      function canUseLotusRope(){
+        return activeMap==='lotus'&&meshMap==='lotus'&&!!testMeshWorld&&matchState.inMatch&&player.alive&&['combat','planted','buy'].includes(matchState.phase)&&!planting()&&!defusing()&&!(roomState.allowCheats&&cheats.ghost)&&Math.hypot(player.pos.x-lotusRope.x,player.pos.z-lotusRope.z)<1.05&&player.footY>=lotusRope.bottom-.4&&player.footY<=lotusRope.top+.35;
+      }
+      function toggleLotusRope(){
+        if(lotusRopeAttached){lotusRopeAttached=false;return true;}
+        if(!canUseLotusRope())return false;
+        lotusRopeAttached=true;
+        player.pos.x=lotusRope.x;player.pos.z=lotusRope.z;
+        player.footY=THREE.MathUtils.clamp(player.footY,lotusRope.bottom,lotusRope.top);
+        player.pos.y=player.footY+EYE_HEIGHT;
+        player.vel.set(0,0,0);player.jumpQueuedUntil=0;player.onGround=false;
+        return true;
+      }
+      function advanceLotusRope(dt,moveF,moveR){
+        if(!lotusRopeAttached)return false;
+        if(!canUseLotusRope()||Math.hypot(player.pos.x-lotusRope.x,player.pos.z-lotusRope.z)>.45){lotusRopeAttached=false;return false;}
+        const r=lotusRope;
+        // At either endpoint, continued movement off the rope returns to normal walking.
+        if((player.footY>=r.top-.001&&(moveF>.15||Math.abs(moveR)>.15))||(player.footY<=r.bottom+.001&&(moveF<-.15||Math.abs(moveR)>.15))){
+          lotusRopeAttached=false;player.onGround=true;return false;
+        }
+        player.footY=THREE.MathUtils.clamp(player.footY+moveF*r.speed*dt,r.bottom,r.top);
+        player.pos.set(r.x,player.footY+EYE_HEIGHT,r.z);
+        player.vel.set(0,0,0);player.jumpQueuedUntil=0;player.onGround=false;player.running=false;
+        player.audioRunning=false;player.audioAirTime=0;player.audioJumped=false;player.audioPeak=player.footY;stepDistance=0;
+        player.callout=getSurfaceSupport(r.x,r.z,player.footY).callout;
+        return true;
+      }
       const lotusLeaves=[];
       let lotusTimes=[0,0],lotusClockOffset=0;
       function syncLotusDoors(times,serverAt){lotusTimes=times;lotusClockOffset=serverAt-Date.now();}
@@ -2255,6 +2286,7 @@ window.setModeMaps=function(mode,select,wanted){
         document.querySelector('[onclick^="window.teleportTo"]').parentElement.parentElement.hidden=['lotus','haven','pearl'].includes(next);
         if (activeMap === next && !force) return;
         activeMap = next;
+        lotusRopeAttached=false;
         camera.far = next === 'pearl' ? 550 : 230;
         camera.updateProjectionMatrix();
         lotusLeaves.length=0;lotusTimes=[0,0];lotusClockOffset=0;
@@ -3372,6 +3404,7 @@ window.setModeMaps=function(mode,select,wanted){
       }
 
       function spawnTeamsForRound() {
+        lotusRopeAttached=false;
         const map=gameGround.maps[activeMap]||gameGround.maps.ascent;
         const worldRoute=r=>r.map(([x,z])=>new THREE.Vector3(x,gameGround.height(activeMap,x,z),z));
         const attackRoutes=map.routes.attack.map(worldRoute);
@@ -5190,6 +5223,9 @@ window.setModeMaps=function(mode,select,wanted){
           player.pos.y += 2.2;
           return;
         }
+        if(lotusRopeAttached){
+          lotusRopeAttached=false;player.onGround=false;player.vel.y=2.4;player.jumpQueuedUntil=0;return;
+        }
         GameMovement.queueJump(player,performance.now());
       };
 
@@ -5377,7 +5413,7 @@ window.setModeMaps=function(mode,select,wanted){
         if (e.code === 'Digit2') window.switchWeaponSlot('secondary');
         if (e.code === 'Digit3') window.switchWeaponSlot('knife');
         if(e.code==='KeyG'&&!e.repeat)dropHeld();
-        if (e.code === 'KeyF' && !e.repeat && !pickupLoot() && !window.toggleAscentDoor()) isSpikeKeyHeld=true;
+        if (e.code === 'KeyF' && !e.repeat && !pickupLoot() && !toggleLotusRope() && !window.toggleAscentDoor()) isSpikeKeyHeld=true;
         if (e.code === 'Digit4'){
           if(ownsSpike()&&!e.repeat){window.switchWeaponSlot('knife');setSpikeHeld(true);window.MP.active&&window.MP.send({type:'select_spike'});}
           isSpikeKeyHeld=true;
@@ -5561,7 +5597,7 @@ window.setModeMaps=function(mode,select,wanted){
       bindInstantTouchButton('mob-inspect-btn', () => { if (player.alive && gameplayInputAllowed()) viewmodel.inspect(); });
       bindInstantTouchButton('mob-reload-btn', () => window.triggerReload());
       bindInstantTouchButton('mob-walk-btn', () => window.toggleWalkMobile());
-      bindInstantTouchButton('mob-door-btn', () => window.toggleAscentDoor());
+      bindInstantTouchButton('mob-door-btn', () => toggleLotusRope() || window.toggleAscentDoor());
 
       // Spike Hold + Tap Auto-Hold Toggle Buttons (Supports both holding and single-tap auto-plant/defuse on mobile)
       ['mob-spike-btn', 'slot-spike-bar-btn'].forEach(id => {
@@ -6058,7 +6094,9 @@ window.setModeMaps=function(mode,select,wanted){
           if(planting()||defusing())wishDir.set(0,0,0);
           if (wishDir.lengthSq() > 1) wishDir.normalize();
 
-          if (roomState.allowCheats && cheats.ghost) {
+          if (advanceLotusRope(dt,moveF,moveR)) {
+            // Ascender owns vertical movement while attached.
+          } else if (roomState.allowCheats && cheats.ghost) {
             const flySpeed = 21;
             player.pos.addScaledVector(wishDir, flySpeed * dt);
             if (keys['Space']) player.pos.y += 14 * dt;
@@ -6153,6 +6191,7 @@ window.setModeMaps=function(mode,select,wanted){
           hudText(hudElement('hud-elevation-badge'), `${elevSign}${player.footY.toFixed(1)}m`);
           hudText(hudElement('hud-map-coordinates'), `X: ${player.pos.x.toFixed(1)} / Z: ${player.pos.z.toFixed(1)}`);
         } else {
+          lotusRopeAttached=false;
           // PLAYER IS DEAD -> LIVE 1ST-PERSON TEAMMATE SPECTATOR CAMERA!
           const specAlly = getCurrentSpectatedAlly();
           if(!deathView){
