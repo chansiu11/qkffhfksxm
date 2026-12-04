@@ -2084,6 +2084,22 @@
               }
               samples.sort((a,b)=>a-b);
               const ground=samples.length?samples[Math.floor((samples.length-1)/2)]:base;
+              if(map==='pearl'){
+                // A buy gate blocks across every playable level along its segment.
+                // Include underpasses and raised paths, skipping the submerged backdrop.
+                let top=12, lower=Infinity, upper=-Infinity;
+                for(let layer=0;layer<24;layer++){
+                  const y=testMeshWorld.surfaceBelow(px,pz,top,-2);
+                  if(!Number.isFinite(y))break;
+                  lower=Math.min(lower,y); upper=Math.max(upper,y);
+                  top=y-.05;
+                }
+                if(Number.isFinite(lower)){
+                  positions.setY(i,3+upper-base);
+                  positions.setY(i+segments+1,-3+lower-base-.05);
+                  continue;
+                }
+              }
               positions.setY(i,3+ground-base);
               positions.setY(i+segments+1,-3+ground-base-.03);
             }
@@ -5743,9 +5759,9 @@ window.setModeMaps=function(mode,select,wanted){
           rCtx.strokeStyle = '#38e2c7';
           rCtx.lineWidth = 2;
           rCtx.beginPath();
-          for (const [axis,line,start,end,side] of gameGround.gates[activeMap]) {
+          for (const [axis,line,start,end,side,endFloor,endLine=line] of gameGround.gates[activeMap]) {
             rCtx.moveTo(toRx(axis==='x'?line:start),toRz(axis==='x'?start:line));
-            rCtx.lineTo(toRx(axis==='x'?line:end),toRz(axis==='x'?end:line));
+            rCtx.lineTo(toRx(axis==='x'?endLine:end),toRz(axis==='x'?end:endLine));
           }
           rCtx.stroke();
         }
