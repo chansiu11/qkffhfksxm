@@ -397,7 +397,7 @@ window.createFirebasePeer=function(mp){
       await requestAdmission();return;
     }
     signals=api.ref(db,'signals/'+request.code+'/'+invite);
-    const hostRuntime = new URL('host-runtime.js?standalone=1&v=lotus-rotation2', document.baseURI);
+    const hostRuntime = new URL('host-runtime.js?standalone=1&v=lotus-rotation3', document.baseURI);
     hostRuntime.searchParams.set('ascent-mesh-test','1');
     worker=new Worker(hostRuntime);
     worker.onerror=()=>status('방장 경기 엔진 실행 실패');
