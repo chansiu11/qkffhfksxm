@@ -39,14 +39,14 @@
   <script src="firebase-peer.js?v=fast-admission1"></script>
   <script src="host-transport.js?v=ascent-model-v1"></script>
   <script src="movement-physics.js?v=move25"></script>
-  <script src="multiplayer-client.js?v=avatar-size1"></script>
+  <script src="multiplayer-client.js?v=match-result-2"></script>
   <link rel="stylesheet" href="menu.css" />
   <!-- Three.js r128 -->
   <script src="./vendor/ascent-gltf-r128.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/utils/SkeletonUtils.js"></script>
   <script src="server/hit-registry.js?v=remote-pose-sync"></script>
   <script src="match-samples.js?v=equip-recording3"></script>
-  <script src="match-announcer.js?v=match-timer-audio-1"></script>
+  <script src="match-announcer.js?v=match-result-2"></script>
   <script src="melee-rules.js?v=equipment2"></script>
   <script src="shotgun-pellets.js"></script>
   <script src="shooting-spread.js?v=weapon-leg-values2"></script>
@@ -781,6 +781,15 @@
         <div id="round-banner-main" class="font-val text-3xl sm:text-5xl font-bold text-[#ece8e1] tracking-wider uppercase mt-0.5">
           ROUND START
         </div>
+      </div>
+    </div>
+
+    <div id="match-result-overlay" hidden style="position:fixed;inset:0;z-index:9999;pointer-events:auto;place-items:center;background:linear-gradient(90deg,rgba(9,18,27,.88),rgba(9,18,27,.48),rgba(9,18,27,.88));color:white;text-align:center;">
+      <div id="match-result-panel" style="width:min(90vw,760px);padding:clamp(22px,5vw,48px) 16px;border-block:2px solid currentColor;background:rgba(9,18,27,.78);">
+        <div style="font-size:13px;font-weight:800;letter-spacing:.45em;">MATCH COMPLETE</div>
+        <div id="match-result-title" role="status" aria-live="polite" style="font-size:clamp(64px,14vw,160px);font-weight:900;line-height:1.1;letter-spacing:.08em;">승리</div>
+        <div id="match-result-score" style="font-size:clamp(20px,5vw,38px);font-weight:800;font-variant-numeric:tabular-nums;"></div>
+        <div style="margin-top:20px;font-size:14px;color:#ece8e1;">음악이 끝나면 대기실로 돌아갑니다</div>
       </div>
     </div>
 
@@ -3679,7 +3688,19 @@ window.setModeMaps=function(mode,select,wanted){
           showGroundDisplay(b.id||b.name,b.primary?.id||b.secondary?.id||b.weapon?.id,b.group.position.x,b.footY,b.group.position.z,b.team);
         }
       }
-      function enterPostMatch(){
+      let matchResultActive=false,matchResultTimer=0,matchResultStarted=0,matchResultZoom=1;
+      function cancelMatchResultPresentation(){
+        clearTimeout(matchResultTimer);matchResultTimer=0;
+        if(!matchResultActive)return;
+        matchResultActive=false;
+        const overlay=document.getElementById("match-result-overlay");
+        overlay.hidden=true;overlay.style.display="none";
+        camera.zoom=matchResultZoom;camera.updateProjectionMatrix();
+        matchAnnouncer.reset();
+      }
+      function enterPostMatch(outcome="matchEnd"){
+        if(matchResultActive||!matchState.inMatch)return;
+        matchResultActive=true;matchResultStarted=performance.now();matchResultZoom=camera.zoom;
         showOfflineDisplays();
         matchState.phase='post_match';
         showRoundMarkers();
@@ -3689,11 +3710,26 @@ window.setModeMaps=function(mode,select,wanted){
         player.alive=true;
         resetADS();resetCameraEffects();GameMovement.reset(player);resetMovementAudio(player);
         isSpikeKeyHeld=false;isKeyboardFiring=false;isMouseFiring=false;isLeftTouchFiring=false;isRightTouchFiring=false;
-        document.getElementById('hud-phase-badge').textContent='대전 종료 · 자유 이동 / 대기실 버튼으로 종료';
+        document.getElementById('hud-phase-badge').textContent='대전 종료';
         document.getElementById('hud-context-prompt').classList.add('hidden');
         document.getElementById('spike-action-box').classList.add('hidden');
         document.getElementById('spectator-banner').classList.add('hidden');
         updateHUD();
+        document.getElementById('buy-shop-overlay').classList.add('hidden');
+        document.getElementById('cheat-modal').classList.add('hidden');
+        document.getElementById('crosshair-wrap').classList.add('hidden');
+        document.getElementById('mobile-controls').classList.add('hidden');
+        setScoreboard(false);
+        const overlay=document.getElementById('match-result-overlay');
+        const title=document.getElementById('match-result-title');
+        title.textContent=outcome==='matchWin'?'승리':outcome==='matchLoss'?'패배':'경기 종료';
+        overlay.style.color=outcome==='matchWin'?'#38e2c7':outcome==='matchLoss'?'#ff6672':'#ece8e1';
+        document.getElementById('match-result-score').textContent=matchState.allyScore+' : '+matchState.enemyScore;
+        overlay.hidden=false;overlay.style.display='grid';
+        const finish=()=>{if(matchResultActive)window.openWaitingLobby();};
+        const duration=matchAnnouncer.duration(outcome);
+        const playing=matchAnnouncer.play([outcome],finish);
+        if(matchResultActive)matchResultTimer=setTimeout(finish,playing?Math.max(3000,(duration+1.5)*1000):3000);
       }
       function addKillFeed(killer, victim, weaponName, isHead, ids) {
         recordScoreboard(killer,victim,ids);
@@ -3929,7 +3965,7 @@ window.setModeMaps=function(mode,select,wanted){
        * 7B. LOBBY, ROOM CODE, SHOP, CHEAT & INSTANT MATCH LAUNCH CONTROLLERS
        * ========================================================================= */
       function gameplayInputAllowed() {
-        return matchState.inMatch&&
+        return matchState.inMatch&&!matchResultActive&&
           document.getElementById('buy-shop-overlay').classList.contains('hidden')&&
           document.getElementById('cheat-modal').classList.contains('hidden')&&
           !window.isCrosshairSettingsOpen?.()&&!rangeOptions.open&&chatInput.hidden;
@@ -4095,6 +4131,7 @@ window.setModeMaps=function(mode,select,wanted){
       };
 
       window.openEntryScreen = function (e) {
+        cancelMatchResultPresentation();
         disableLocalAscentMesh();
         resetRoundStartAudio();
         clearTimeout(roundTransitionTimer);roundTransitionTimer=0;roundTransitionDeadline=0;
@@ -4128,6 +4165,7 @@ window.setModeMaps=function(mode,select,wanted){
       };
 
       window.openWaitingLobby = function (e) {
+        cancelMatchResultPresentation();
         disableLocalAscentMesh();
         resetRoundStartAudio();
         clearTimeout(roundTransitionTimer);roundTransitionTimer=0;roundTransitionDeadline=0;
@@ -4208,6 +4246,7 @@ window.setModeMaps=function(mode,select,wanted){
 
       function launchAscentMatchImmediate() {
         try {
+          cancelMatchResultPresentation();
           clearGroundDisplays();
           sfx.init();
           document.getElementById('entry-screen').classList.add('hidden');
@@ -4613,8 +4652,7 @@ window.setModeMaps=function(mode,select,wanted){
           if (matchState.allyScore >= roomState.winRounds || matchState.enemyScore >= roomState.winRounds) {
             const wonMatch = matchState.allyScore >= roomState.winRounds;
             showRoundBanner('대전 종료', wonMatch ? '대전 승리' : '대전 패배');
-            matchAnnouncer.play([wonMatch?'matchWin':'matchLoss']);
-            enterPostMatch();
+            enterPostMatch(wonMatch?'matchWin':'matchLoss');
             return;
           } else {
             matchState.round++;
@@ -6582,9 +6620,9 @@ window.setModeMaps=function(mode,select,wanted){
       function announceMatchResult(winner){
         const mp=window.MP, own=mp.state?.players?.find(p=>p.id===mp.myId);
         if(mp.state?.mode==='deathmatch')
-          matchAnnouncer.play([winner&&own?.name===winner?'matchWin':winner?'matchLoss':'matchEnd']);
-        else matchAnnouncer.play([winner===roomState.playerSide?'matchWin':
-          winner==='attack'||winner==='defense'?'matchLoss':'matchEnd']);
+          return winner&&own?.name===winner?'matchWin':winner?'matchLoss':'matchEnd';
+        return winner===roomState.playerSide?'matchWin':
+          winner==='attack'||winner==='defense'?'matchLoss':'matchEnd';
       }
       function syncMatchAnnouncer(){
         if(!matchState.inMatch||activeMap==='range'){
@@ -6692,6 +6730,16 @@ window.setModeMaps=function(mode,select,wanted){
           renderQuality.frames=0;renderQuality.lastAt=now;renderQuality.fastestFrame=100;
         }else updateRenderQuality(now,frameMs);
 
+        if(matchResultActive){
+          // Presentation-only slow motion; never advance match rules or network clocks.
+          updateCharacterVisuals(dt*.2);
+          const progress=Math.min(1,(now-matchResultStarted)/8000);
+          camera.zoom=matchResultZoom*(1+.06*(1-Math.pow(1-progress,2)));
+          camera.updateProjectionMatrix();
+          renderer.render(scene,camera);
+          previousRenderWasMatch=true;
+          return;
+        }
         const heldWeapon = matchState.inMatch && player.alive ? getActiveWeapon() : null;
         autoReloadEmpty(now, heldWeapon);
         const audibleReload = player.reloading && (!window.MP.active || player.reloadServerConfirmed);
