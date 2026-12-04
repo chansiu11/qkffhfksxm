@@ -36,8 +36,8 @@
   <script src="match-plans.js?v=map-barrier-layout5"></script>
   <script src="lotus-doors.js?v=rotation-audio3"></script>
   <script src="config.js?v=lotus-map2"></script>
-  <script src="firebase-peer.js?v=lotus-rotation3"></script>
-  <script src="host-transport.js?v=lotus-rotation3"></script>
+  <script src="firebase-peer.js?v=lotus-interactives1"></script>
+  <script src="host-transport.js?v=lotus-interactives1"></script>
   <script src="movement-physics.js?v=move25"></script>
   <script src="multiplayer-client.js?v=match-result-2"></script>
   <link rel="stylesheet" href="menu.css" />
@@ -1666,7 +1666,7 @@
       async function prepareOnlineAscentMesh(map='ascent',layout=null) {
         if (!meshRequests.has(map)) meshRequests.set(map,(async () => {
           const [{ createAscentMeshWorld }, { withAscentGeometry, withLotusGeometry, withPearlGeometry, PEARL_MODEL_OFFSET, withHavenGeometry, HAVEN_MODEL_OFFSET, ASCENT_MODEL_OFFSET, ASCENT_STEP_HEIGHT }, { ascentGeometryQueries }, decoded] =
-            await Promise.all([import('./ascent-mesh-world.mjs?v=lotus-tone1'), import('./ascent-room-ground.mjs?v=lotus2'),
+            await Promise.all([import('./ascent-mesh-world.mjs?v=lotus-interactives1'), import('./ascent-room-ground.mjs?v=lotus-interactives1'),
               import('./ascent-geometry-queries.mjs'), import('./map-model-loader.mjs?v=lotus-texture1').then(loader=>loader.loadMapBuffer(map,true))]);
           const { scene } = await new Promise((ok, fail) => new THREE.GLTFLoader().parse(decoded, '', ok, fail));
           const world = createAscentMeshWorld(THREE, scene, { map, offset: map==='lotus'?[-60,0,0]:map==='pearl'?PEARL_MODEL_OFFSET:map==='haven'?HAVEN_MODEL_OFFSET:ASCENT_MODEL_OFFSET, radius: .38 });
@@ -2209,7 +2209,7 @@ function buildDoor(index,x,y,z,angle){
           const [l,r,b,t,n,f]=item.box;
           const lift=item.lift||0;
           const part=addSolidBox3D((l+r)/2,(n+f)/2,r-l,f-n,b+lift,t+lift,
-            id.includes('GLASS')?matGlassRoof:lift?matDarkMetal:matGenerator);
+            item.kind==='stone'?new THREE.MeshStandardMaterial({color:0xb7a087,roughness:1}):id.includes('GLASS')?matGlassRoof:lift?matDarkMetal:matGenerator);
           part.item=item;part.id=id;part.hp=item.hp;
           part.mesh.userData.mapObject=id;
           if(lift){
