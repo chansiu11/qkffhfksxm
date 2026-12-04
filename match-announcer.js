@@ -3,6 +3,10 @@ window.MatchAnnouncer = (() => {
   // Each recording supplies a cue key, a settings label, and a bundled MP3 path.
   const recordingPrefix = "audio/announcer/YTDown.com_YouTube_Media_gk91SHnxFrs_발로란트-한국어-나레이션-효과음-모음_001_1080p_";
   const recordings = [
+    {key:"matchWin",label:"대전 승리 음악",path:"audio/2026-12-04 19-56-31_[cut_7sec].mp3"},
+    {key:"matchLoss",label:"대전 패배 음악",path:"audio/2026-12-04 19-58-52_[cut_7sec].mp3"},
+    {key:"thirty",label:"30초 남음",path:"audio/YTDown.com_YouTube_Media_gk91SHnxFrs_발로란트-한국어-나레이션-효과음-모음_001_1080p_[cut_2sec] (9).mp3"},
+    {key:"ten",label:"10초 남음",path:"audio/YTDown.com_YouTube_Media_gk91SHnxFrs_발로란트-한국어-나레이션-효과음-모음_001_1080p_[cut_2sec] (8).mp3"},
     {key:"sudden",label:"단판 승부전",path:recordingPrefix+"[cut_1sec].mp3"},
     {key:"flawless",label:"무결점",path:recordingPrefix+"[cut_1sec] (1).mp3"},
     {key:"teamAce",label:"팀 에이스",path:recordingPrefix+"[cut_1sec] (2).mp3"},
@@ -37,11 +41,12 @@ window.MatchAnnouncer = (() => {
     return awards;
   }
 
-  const priorities={matchWin:4,matchLoss:4,matchEnd:4,roundWin:3,roundLoss:3,attackWin:3,defenseWin:3,defused:3,planted:3,planterDown:3,carrierDown:3,combat:2,lastAlly:2,lastEnemy:2};
+  const priorities={matchWin:4,matchLoss:4,matchEnd:4,thirty:3,ten:3,roundWin:3,roundLoss:3,attackWin:3,defenseWin:3,defused:3,planted:3,planterDown:3,carrierDown:3,combat:2,lastAlly:2,lastEnemy:2};
   function create({load,start}, clips=recordings) {
     const files=clips.filter(({path})=>/\.mp3$/i.test(path));
     const buffers=new Map();
     let previous=null, current=null;
+    const firedTimeCues=new Set();
     function preloadJobs(){
       return files.map(({key,path})=>async()=>{
         if(buffers.has(key))return true;
@@ -81,11 +86,13 @@ window.MatchAnnouncer = (() => {
       previous=next;
       if(!next){
         if(last)stop();
+        firedTimeCues.clear();
         return [];
       }
       const events=[];
       const newRound=!last||next.round!==last.round||next.mode!==last.mode;
       const playing=next.phase==='combat'||next.phase==='planted';
+      if(newRound)firedTimeCues.clear();
       if(newRound&&next.mode==='deathmatch')events.push('deathmatch');
       else if(newRound&&next.phase==='buy'){
         if(last&&next.side!==last.side)events.push('swap');
@@ -106,14 +113,20 @@ window.MatchAnnouncer = (() => {
           if(last.enemies>1&&next.enemies===1)events.push('lastEnemy');
           if(next.side==='defense'&&next.drop&&next.dropKey!==last.dropKey&&next.phase==='combat')events.push(next.drop);
         }
-        const threshold=[10,30,60].find(n=>crossed(n,last.timer,next.timer));
-        if(threshold&&!events.length)events.push({10:'ten',30:'thirty',60:'sixty'}[threshold]);
+        // Use the same whole-second display as the HUD; avoid replay on clock jitter.
+        // The normal round clock is distinct from the post-plant countdown.
+        if(next.phase==='combat'){
+          const thresholds=[10,30].filter(n=>!firedTimeCues.has(n)&&
+            Math.floor(last.timer)>n&&Math.floor(next.timer)<=n&&next.timer>0);
+          for(const n of thresholds)firedTimeCues.add(n);
+          if(thresholds.length)events.unshift(thresholds[0]===10?'ten':'thirty');
+        }
       }
       if(!last&&next.online)events.unshift('found');
       play(events);
       return events;
     }
-    return {watch, play, preloadJobs, loadedRecordings, reset(){previous=null;stop();}};
+    return {watch, play, preloadJobs, loadedRecordings, reset(){previous=null;firedTimeCues.clear();stop();}};
   }
 
   return {create,roundAwards};
