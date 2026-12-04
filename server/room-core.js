@@ -438,7 +438,7 @@ function receive(c,m) {
   if (!r || !p) return;
   if (m.type==='use_door' && r.map==='lotus'){
     const i=LotusDoors.nearby(p),now=Date.now();
-    if(r.started&&p.alive&&['buy','combat','planted'].includes(r.phase)&&i>=0&&m.id===i&&now-(r.lotusDoors[i]||0)>=10000)r.lotusDoors[i]=now;
+    if(r.started&&p.alive&&['buy','combat','planted'].includes(r.phase)&&i>=0&&m.id===i&&LotusDoors.canStart(r.lotusDoors[i],now))r.lotusDoors[i]=LotusDoors.begin(r.lotusDoors[i],now);
     return;
   }
   if (m.type==='use_door') {
