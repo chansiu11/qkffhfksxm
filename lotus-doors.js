@@ -3,10 +3,17 @@ globalThis.LotusDoors=(()=>{
     {x:-4.525,z:52.06,y:3,w:6.05,angle:Math.PI/2,buttons:[[-7.47,55.11],[-1.25,49.02]]},
     {x:-11.946,z:-16.50,y:1.5,w:5.94,angle:0,buttons:[[-7.88,-15.5],[-16.98,-17.46]]}
   ];
-  function angle(i,started,now){
-    if(!started)return specs[i].angle;
-    const t=Math.max(0,Math.min(1,(now-started)/10000));
-    return specs[i].angle-Math.PI*t**3*(10+t*(-15+6*t));
+  const durationMs=11880;
+  function startedAt(state){return typeof state==='number'?state:Number(state?.started)||0;}
+  function turn(state){return typeof state==='object'&&state?Number(state.turn)||0:0;}
+  function canStart(state,now){const at=startedAt(state);return !at||now-at>=durationMs;}
+  function begin(state,now){return {started:now,turn:startedAt(state)?1-turn(state):0};}
+  function angle(i,state,now){
+    const at=startedAt(state);
+    if(!at)return specs[i].angle;
+    const t=Math.max(0,Math.min(1,(now-at)/durationMs));
+    const eased=t**3*(10+t*(-15+6*t));
+    return specs[i].angle-Math.PI*(turn(state)+eased);
   }
   function nearby(p){
     return specs.findIndex(d=>Math.abs(p.y-d.y-1.5)<2.5&&d.buttons.some(([x,z])=>Math.hypot(x-p.x,z-p.z)<3));
@@ -21,5 +28,5 @@ globalThis.LotusDoors=(()=>{
       p.x+=s*push;p.z+=c*push;
     });
   }
-  return {specs,angle,nearby,collide};
+  return {specs,angle,nearby,collide,durationMs,startedAt,canStart,begin};
 })();
