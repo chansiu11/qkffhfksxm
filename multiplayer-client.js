@@ -408,11 +408,11 @@
           a.showRoundBanner(data.reason, data.team === a.roomState.playerSide ? '라운드 WON' : '라운드 LOST');
           break;
         case 'match_end':
-          a.announceMatchResult(data.team||data.winner);
+          const outcome=a.announceMatchResult(data.team||data.winner);
           a.resetChat();
           a.showRoundBanner('대전 종료',data.winner?'데스매치 1위 · '+data.winner:'경기 종료');
           this.started = false; this.lastRound = 0;
-          a.enterPostMatch();
+          a.enterPostMatch(outcome);
           break;
       }
     },
