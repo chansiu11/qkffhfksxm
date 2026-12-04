@@ -39,7 +39,7 @@
   <script src="firebase-peer.js?v=fast-admission1"></script>
   <script src="host-transport.js?v=ascent-model-v1"></script>
   <script src="movement-physics.js?v=move25"></script>
-  <script src="multiplayer-client.js?v=lotus-map2"></script>
+  <script src="multiplayer-client.js?v=avatar-pose1"></script>
   <link rel="stylesheet" href="menu.css" />
   <!-- Three.js r128 -->
   <script src="./vendor/ascent-gltf-r128.js"></script>
@@ -53,7 +53,7 @@
   <script src="crosshair-profile.js?v=visibility3"></script>
   <script src="crosshair-ui.js?v=nickname1" defer></script>
   <script src="ads-system.js?v=armory20"></script>
-  <script src="weapon-viewmodels.js?v=pose-recovery-20261201"></script>
+  <script src="weapon-viewmodels.js?v=avatar-pose1"></script>
 
   <style>
     #hud-spike-timer { color: #d50028; width: 28px; height: 28px; margin: 2px 0; animation: spike-timer-pulse 1s ease-in-out infinite; }
@@ -2552,7 +2552,7 @@ window.setModeMaps=function(mode,select,wanted){
                   new THREE.Quaternion().fromArray(track.values,i).premultiply(drop).toArray(track.values,i);
                 }
               }
-              for (const name of ['Idle', 'Walk', 'Run', 'Strafe']) {
+              for (const name of ['Idle', 'Walk', 'Run', 'Strafe', 'Crouch']) {
                 clips.set(name+'Held',withoutArms(name,'Held',armTrack));
                 clips.set(name+'OneHand',withoutArms(name,'OneHand',mainArmTrack));
               }
@@ -3131,6 +3131,7 @@ window.setModeMaps=function(mode,select,wanted){
           const actions = new Map(Array.from(asset.clips, ([name, clip]) => [name, mixer.clipAction(clip)]));
           group.add(model);
           group.userData.character = {
+            hips:model.getObjectByName('Hips'),restHipY:model.getObjectByName('Hips').position.y,bodyScaleY:model.scale.y,
             mixer, actions, accents, outlines, motion: null, isEnemy: null,
             hand: model.getObjectByName('HandL'),
             support: model.getObjectByName('HandR'),
@@ -3195,10 +3196,11 @@ window.setModeMaps=function(mode,select,wanted){
       function placeHeldCharacterWeapon(bot, rig, twoHanded, knife) {
         const weapon=bot.hold.children[0];
         if (!weapon?.userData.inspectGrip || !rig.hand) return;
-        const grip=weapon.userData.inspectGrip;
+        const grip=weapon.userData.handAnchors?.hold || weapon.userData.inspectGrip;
         const aim=bot.aimBlend||0, slash=knife?Math.max(0,1-(performance.now()-(bot.knifeAt??-Infinity))/320):0;
         bot.hold.rotation.set(knife?-.32+slash*.95:(bot.pitch||0)-.14*(1-aim),knife?slash*.60:0,knife?-.24-slash*.75:0);
         rig.point.set(knife?.27-slash*.22:.15-.07*aim,knife?.85+.09*slash:1.03+.17*aim,knife?-.29:-.32-.07*aim);
+        rig.point.y+=(rig.hips.position.y-rig.restHipY)*rig.bodyScaleY;
         rig.gripPoint.copy(grip).multiply(weapon.scale).applyQuaternion(weapon.quaternion)
           .add(weapon.position).applyQuaternion(bot.hold.quaternion);
         bot.hold.position.copy(rig.point).sub(rig.gripPoint);
@@ -3210,7 +3212,8 @@ window.setModeMaps=function(mode,select,wanted){
         bot.hold.position.add(bot.group.worldToLocal(rig.point).sub(bot.group.worldToLocal(rig.target)));
         bot.hold.updateWorldMatrix(false,true);
         if(!twoHanded || !rig.support || !weapon.userData.muzzle)return;
-        rig.target.copy(grip).lerp(weapon.userData.muzzle,.39);
+        if(weapon.userData.handAnchors?.support)rig.target.copy(weapon.userData.handAnchors.support);
+        else rig.target.copy(grip).lerp(weapon.userData.muzzle,.39);
         rig.target.y-=.024/weapon.scale.y;
         weapon.localToWorld(rig.target);
         reachWeaponGrip(rig,rig.support,rig.supportArm,rig.leftPalm,rig.target);
@@ -3230,13 +3233,13 @@ window.setModeMaps=function(mode,select,wanted){
           rig.speed += (Math.min(speed,8)-rig.speed)*Math.min(1,dt*15);
           const armed = !!(bot.hold?.children.length && !bot.displayWeapon?.startsWith('spike'));
           const knife = bot.weapon?.slot==='knife';
-          const twoHanded = armed && !knife && bot.weapon?.slot !== 'secondary';
+          const twoHanded = armed && !knife && (bot.weapon?.slot !== 'secondary' || bot.weapon?.id==='shorty');
           const facing = rig.onlineFacing ? 1 : -1;
           const yaw=group.rotation.y;
           const forward=(-Math.sin(yaw)*dx-Math.cos(yaw)*dz)*facing;
           const side=(Math.cos(yaw)*dx-Math.sin(yaw)*dz)*facing;
           const sideways=distance>.002 && Math.abs(side)>Math.abs(forward)*(rig.motion?.startsWith('Strafe')?.85:1.35);
-          const pace = rig.speed < (rig.motion?.startsWith('Idle')?.42:.20) ? 'Idle' :
+          const pace = bot.crouched ? 'Crouch' : rig.speed < (rig.motion?.startsWith('Idle')?.42:.20) ? 'Idle' :
             sideways ? 'Strafe' : rig.speed > (rig.motion?.startsWith('Run')?3.4:4.05) ? 'Run' : 'Walk';
           const motion = pace + (twoHanded ? 'Held' : armed ? 'OneHand' : '');
           if (rig.motion !== motion) {
@@ -3303,7 +3306,8 @@ window.setModeMaps=function(mode,select,wanted){
         }
         group.userData.enemyOutlineParts = outlineParts;
         outlineParts.forEach(part => { part.visible = !isAlly; });
-        group.add(...hitMeshes);
+        const hitGroup=new THREE.Group();
+        hitGroup.add(...hitMeshes);group.add(hitGroup);group.userData.hitGroup=hitGroup;
         scene.add(group);
         group.userData.isEnemy = !isAlly;
         mountCharacterVisual(group, hitMeshes, onlineFacing);

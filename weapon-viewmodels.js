@@ -1024,7 +1024,20 @@
     api.remoteModel=async id=>{
       if(!hasHeldModel(id)&&id!=='spikeFolded'&&id!=='spikeOpen')return null;
       const asset=await getModel(id);
-      return asset?.clone(true);
+      if(!asset)return null;
+      const clone=asset.clone(true);
+      // Object3D.clone serializes userData; preserve vector types for third-person IK.
+      const source=asset.userData;
+      for(const key of ['inspectGrip','muzzle']){
+        if(source[key]?.isVector3)clone.userData[key]=source[key].clone();
+      }
+      if(source.handAnchors){
+        clone.userData.handAnchors={...source.handAnchors};
+        for(const [key,value] of Object.entries(source.handAnchors)){
+          if(value?.isVector3)clone.userData.handAnchors[key]=value.clone();
+        }
+      }
+      return clone;
     };
     api.preloadJobs=()=>[...Object.keys(files),...Object.keys(heldOnlyArchives)].map(id=>({id,load:()=>getModel(id)}));
     // Cosmetic scene props reuse existing resources and never affect simulation.

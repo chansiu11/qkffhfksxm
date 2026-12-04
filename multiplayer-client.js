@@ -735,7 +735,7 @@
           b.previousCrouched=b.crouched;
           b.group.position.copy(b.targetPosition);
           b.group.rotation.y=b.targetYaw;
-          b.group.scale.y=b.targetCrouched?CharacterHitboxes.crouchScale:1;
+          b.group.userData.hitGroup.scale.y=b.targetCrouched?CharacterHitboxes.crouchScale:1;
         }
         b.life=rp.life;
         b.group.visible = rp.alive && state.phase !== 'buy';
@@ -870,7 +870,7 @@
         b.group.position.copy(b.previousPosition).lerp(b.targetPosition,progress);
         b.group.rotation.y=progress<.5?b.previousYaw:b.targetYaw;
         b.crouched=progress<.5?b.previousCrouched:b.targetCrouched;
-        b.group.scale.y=b.crouched?CharacterHitboxes.crouchScale:1;
+        b.group.userData.hitGroup.scale.y=b.crouched?CharacterHitboxes.crouchScale:1;
         if(b.hold&&b.group.visible){
           const t=b.aimBlend=(b.aimBlend||0)+((b.peerAim?1:0)-(b.aimBlend||0))*alpha;
           b.hold.position.set(.23-.19*t,1.01+.32*t,-.34-.07*t);
