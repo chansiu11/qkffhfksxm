@@ -1,8 +1,16 @@
 /* Firebase carries descriptions only. All lobby and match packets use the worker or RTC. */
+let firebaseModules;
+function loadRoomModules(){
+  const base='https://www.gstatic.com/firebasejs/10.14.1/';
+  return firebaseModules??=Promise.all(['firebase-app.js','firebase-auth.js','firebase-database.js'].map(file=>import(base+file))).catch(error=>{firebaseModules=null;throw error;});
+}
+const warmRoomModules=()=>{loadRoomModules().catch(()=>{});};
+if(window.requestIdleCallback)window.requestIdleCallback(warmRoomModules,{timeout:3000});
+else setTimeout(warmRoomModules,1000);
 window.createFirebasePeer=function(mp){
   const links=new Map(), cleanups=[];
   let db,api,uid,request,host,invite,worker,closed=false,roomRef,signals,lease,retry,deadline=0,owned=false,disconnectOp,registration=null,admissions,ownAdmission,admissionTimer,admissionId,approved=false;
-  const base='https://www.gstatic.com/firebasejs/10.14.1/';
+
   let diagnostics=null,diagnosticsAt=0,readingDiagnostics=false,connectionEpoch=0;
   const STATE_QUEUE_LIMIT=8192;
   const random=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
@@ -190,10 +198,25 @@ window.createFirebasePeer=function(mp){
     };
     dc.onclose=()=>lost(l,'데이터 채널이 닫혔습니다');
   }
+  const prepared=new Map();
+  function makeConnection(){
+    const iceServers=[{urls:'stun:stun.l.google.com:19302'}];
+    try{return new RTCPeerConnection({iceServers,iceCandidatePoolSize:1});}
+    catch{return new RTCPeerConnection({iceServers});}
+  }
+  function discardPrepared(id){
+    const entry=prepared.get(id);
+    if(entry){clearTimeout(entry.timer);entry.pc.close();prepared.delete(id);}
+  }
+  function prepareConnection(id){
+    discardPrepared(id);
+    try{const pc=makeConnection();prepared.set(id,{pc,timer:setTimeout(()=>discardPrepared(id),120000)});}catch{}
+  }
   function link(id){
     const old=links.get(id);
     if(old){release(old);if(host)worker.postMessage({type:'offline',id});}
-    const pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});
+    const entry=prepared.get(id),pc=entry?.pc||makeConnection();
+    if(entry){clearTimeout(entry.timer);prepared.delete(id);}
     const l={id,pc};links.set(id,l);
     const limit=host?18000:Math.min(18000,Math.max(0,deadline-Date.now()));
     l.timeout=setTimeout(()=>lost(l,'ICE 연결 시간 초과 · 네트워크 연결을 확인하세요'),limit);
@@ -279,8 +302,9 @@ window.createFirebasePeer=function(mp){
         button.onclick=async()=>{
           if(yes&&!window.confirm('이 참가자가 실제로 아는 친구인지 확인했나요? 승인하면 상대방과 네트워크 주소가 공유될 수 있습니다.'))return;
           button.disabled=true;
+          if(yes)prepareConnection(child.key);
           try{await api.set(api.child(child.ref,'grant'),{id:r.id,invite:yes?invite:'denied'});}
-          catch(e){button.disabled=false;fail(e);}
+          catch(e){discardPrepared(child.key);button.disabled=false;fail(e);}
         };row.append(button);
       }
       list.append(row);
@@ -347,8 +371,9 @@ window.createFirebasePeer=function(mp){
     invite=host?random():null;
     if(!window.RTCPeerConnection||!window.Worker)throw Error('이 브라우저는 P2P 연결을 지원하지 않습니다.');
     if(!consent&&!confirm('신뢰하는 사람과만 직접 연결하세요. 상대방에게 네트워크 주소가 노출될 수 있습니다. 동의합니까?'))throw Error('직접 연결 동의를 취소했습니다.');
+    if(!host)prepareConnection('host');
     mp.status('Firebase 인증 및 방 연결 중…');
-    const [app,auth,database]=await Promise.all(['firebase-app.js','firebase-auth.js','firebase-database.js'].map(file=>import(base+file)));
+    const [app,auth,database]=await loadRoomModules();
     if(closed)return;
     const instance=app.getApps().length?app.getApp():app.initializeApp(window.GAME_FIREBASE_CONFIG);
     const session=auth.getAuth(instance);
@@ -372,8 +397,15 @@ window.createFirebasePeer=function(mp){
       await requestAdmission();return;
     }
     signals=api.ref(db,'signals/'+request.code+'/'+invite);
+    const hostRuntime = new URL('host-runtime.js?standalone=1&v=shop-replace1', document.baseURI);
+    hostRuntime.searchParams.set('ascent-mesh-test','1');
+    worker=new Worker(hostRuntime);
+    worker.onerror=()=>status('방장 경기 엔진 실행 실패');
+    // Queue worker events until room registration and the normal listener are ready.
+    const earlyEvents=[];
+    worker.onmessage=e=>earlyEvents.push(e);
     try{await bounded(registerRoom(),15000,'Firebase 방 생성 응답 시간 초과');}
-    catch(error){if(denied(error))throw Error('이미 사용 중이거나 이전 연결이 남은 방 번호입니다. 다른 두 자리 방 번호로 시도하세요.');throw error;}
+    catch(error){worker?.terminate();if(denied(error))throw Error('이미 사용 중이거나 이전 연결이 남은 방 번호입니다. 다른 두 자리 방 번호로 시도하세요.');throw error;}
     if(closed)return;
     // Refresh the room lease on reconnect and when returning from the background.
     let wasConnected=true;
@@ -389,10 +421,6 @@ window.createFirebasePeer=function(mp){
     document.addEventListener('visibilitychange',visible);
     cleanups.push(()=>{window.removeEventListener('online',refresh);window.removeEventListener('pageshow',refresh);document.removeEventListener('visibilitychange',visible);});
     lease=setInterval(refresh,30000);
-    const hostRuntime = new URL('host-runtime.js?standalone=1&v=shop-replace1', document.baseURI);
-    hostRuntime.searchParams.set('ascent-mesh-test','1');
-    worker=new Worker(hostRuntime);
-    worker.onerror=()=>status('방장 경기 엔진 실행 실패');
     worker.onmessage=e=>{
       const m=e.data;
       if(m.type==='ready'){
@@ -421,12 +449,14 @@ window.createFirebasePeer=function(mp){
         if(localState)mp.receive(localState);
       }
     };
+    for(const event of earlyEvents)worker.onmessage(event);
   }
   function output(id,data){if(id===uid&&data.type==='status')mp.status(data.message);else if(id===uid)mp.receive(data);else {const l=links.get(id);if(l&&data.type==='state')l.sentState=null;transmit(l,data);}}
   function close(){
     closed=true;clearTimeout(retry);clearTimeout(admissionTimer);clearInterval(lease);
     const panel=document.getElementById('firebase-admission-panel');if(panel){panel.hidden=true;document.getElementById('firebase-admission-list')?.replaceChildren();}
     if(!host)transmit(links.get('host'),{type:'leave'});
+    for(const id of prepared.keys())discardPrepared(id);
     for(const off of cleanups)off();
     for(const l of links.values())release(l);
     worker?.terminate();
