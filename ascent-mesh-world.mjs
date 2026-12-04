@@ -53,20 +53,22 @@ const looseDebris = /^(?:A?Rubble_(?:BrokenTiles|Brick[AB](?:$|[0-9_.-])|Concret
 const softVegetation = /^(?:Foliage_(?:Bush|MapleLeaf)|Kingdom_HedgeShrub|Pitt_AtkSpawnShrub|Plant_(?:BeachCabba+ge|HangingVine|CornerB|DesertPlant)|Flowers_|Tree_(?:ArborvitaeLeaves|BeechCanopyFoliage|CanopyFoliage)|Shell_TerrisAFoliage)/i;
 const isLeafMaterial = name => leafMaterial.test((name ?? "").replace(/_\d+_/g,"_").replace(/_M\d+_/g,"_M_"));
 const leafMaterial = /^(?:Pot_M_PlantAlpha_|Grass_M_Cards|Grass_Clump_M_|Foliage_M_|Plant_M_(?:BeachCabbage|DeadFlowers)|Flowers_M_)/i;
+const decorativeSurface=/^(?:Wires?_|Grass_(?:Small|Chunk|Clump|Cracks|Bundle)|AGRound_Grass|Gravel_Pebbles|Prop_(?:TileBroken|TileRubble|VinesTechCables|AtkPathARubble)|Shell_(?:AtlasCable|DefPathSewerGrass)|(?:Prop_|Decal_|GroundDetail_)?(?:SandPatch|SandScatter|SandDecal|LooseSand|SandPile)|Tech_RebelExposedCable)/i;
+const solidContainer=/crate|(?:^|_|[a-z])Box|container|sandbag/i;
 function isFloorDecoration(mesh,bounds) {
   // GLTFLoader puts multi-material primitives below the named prop node.
   for(let node=mesh;node && node!==model;node=node.parent){
     if(node.userData?.lotusMovement==='passThrough')return true;
     const name=node.name.replace(/_\d+_/g,'_');
     if(map==='ascent' && /^(?:Rubble_ConcreteDebris|AScaffold_WoodPanelBNoCollision)/i.test(name))return true;
-    if(map==='pearl' && /^Grass_(?:Bundle|Chunk|Clump|Cracks)/i.test(name))return true;
+    if(decorativeSurface.test(name)||wiringMesh.test(node.name))return true;
     if(map==='pearl' && /^Shell_AtkGroundAWaterLillie/i.test(name))return true;
     // Loose pavers around the three plants in the attacker spawn mosaic.
     if(map==='pearl' && /^Brick_StoneCinderBlock[AB]/i.test(name) &&
       bounds.min.x>=-55 && bounds.max.x<=-32 && bounds.min.z>=-6 && bounds.max.z<=19 &&
       bounds.min.y>=9.6 && bounds.max.y<=10.3)return true;
     if(softVegetation.test(name)||floorProps.test(name))return true;
-    if(looseDebris.test(name)&&bounds.max.y-bounds.min.y<=.42)return true;
+    if(looseDebris.test(name))return true;
   }
   return false;
 }
@@ -76,9 +78,9 @@ function eachTriangle(worldBounds, accept, ignoreWiring = false) {
     const localBounds = box().copy(worldBounds).applyMatrix4(entry.inverse);
     const { matrixWorld, material, name } = entry.mesh;
     const geometry=entry.stairs??entry.mesh.geometry;
-    if (ignoreWiring && (wiringMesh.test(name) || entry.floorDecoration)) return;
+    if (ignoreWiring && entry.floorDecoration) return;
     visit(geometryTree(geometry), localBounds, item => {
-      if (ignoreWiring) {
+      if (ignoreWiring && !entry.solidContainer) {
         const group = Array.isArray(material) && geometry.groups.find(({start,count}) =>
           item.offset >= start && item.offset < start + count);
         const part = Array.isArray(material) ? material[group?.materialIndex] : material;
@@ -432,9 +434,13 @@ model.traverseVisible(mesh => {
   const bounds = box().copy(geometry.boundingBox).applyMatrix4(matrixWorld);
   const deck=map==='ascent' && /^AScaffold_\d+_(?:Planks|PlatformBase|FloorRectangle)/i.test(mesh.name)
     && bounds.max.y-bounds.min.y<=.45 && Math.min(bounds.max.x-bounds.min.x,bounds.max.z-bounds.min.z)>.5;
+  let solid=false;
+  for(let node=mesh;node && node!==model;node=node.parent){
+    if(solidContainer.test(node.name)){solid=true;break;}
+  }
   const stairs=stairCollision(mesh);
   if(stairs)bounds.union(box().copy(stairs.boundingBox).applyMatrix4(matrixWorld));
-  entries.push({ mesh, bounds, stairs, deck, floorDecoration:isFloorDecoration(mesh,bounds), center: bounds.getCenter(v()), inverse: matrixWorld.clone().invert() });
+  entries.push({ mesh, bounds, stairs, deck, solidContainer:solid, floorDecoration:!solid&&isFloorDecoration(mesh,bounds), center: bounds.getCenter(v()), inverse: matrixWorld.clone().invert() });
 });
 if (!entries.length) throw new Error('Ascent has no collision meshes');
 staircaseSurfaces(entries);
