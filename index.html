@@ -1970,14 +1970,61 @@
       }
       // Lotus ascender: coordinates derived from the existing map cable and its platform.
       const lotusRope={x:27.40741,z:49.38257,bottom:3,top:6.75,speed:3.2};
-      let lotusRopeAttached=false;
+      let lotusRopeAttached=false, lotusRopeExitPoints=null;
+      // Find real upper-platform landing points around the cable, not empty space.
+      function findLotusRopeExitPoints(){
+        const r=lotusRope, world=testMeshWorld, exits=[];
+        if(!world)return exits;
+        for(const distance of [.5,.75,1,1.25,1.5]){
+          for(let i=0;i<16;i++){
+            const angle=i*Math.PI/8;
+            const x=r.x+Math.cos(angle)*distance,z=r.z+Math.sin(angle)*distance;
+            const y=world.surfaceBelow(x,z,r.top+.8,r.top-.22);
+            if(!Number.isFinite(y))continue;
+            const target=new THREE.Vector3(x,y+.035,z);
+            const checked=target.clone(),hit=world.resolve(checked);
+            if(hit.wall||hit.ceiling||checked.distanceTo(target)>.06)continue;
+            const start=new THREE.Vector3(r.x,Math.max(r.top,y)+.055,r.z);
+            const end=new THREE.Vector3(x,start.y,z);
+            const walked=world.resolveMovement(start,end);
+            if(walked.wall||walked.ceiling||walked.position.distanceTo(end)>.08)continue;
+            exits.push({x,y,z,distance});
+          }
+        }
+        return exits;
+      }
+      function leaveLotusRopeTop(moveF,moveR){
+        const r=lotusRope;
+        lotusRopeExitPoints??=findLotusRopeExitPoints();
+        const dx=-Math.sin(player.yaw)*moveF+Math.cos(player.yaw)*moveR;
+        const dz=-Math.cos(player.yaw)*moveF-Math.sin(player.yaw)*moveR;
+        const length=Math.hypot(dx,dz);
+        if(length<.15)return false;
+        let best=null,bestScore=-Infinity;
+        for(const exit of lotusRopeExitPoints){
+          const alignment=((exit.x-r.x)*dx+(exit.z-r.z)*dz)/(exit.distance*length);
+          // Up continues onto the closest valid platform even if looking away.
+          if(moveF<=.15&&alignment<.2)continue;
+          const score=alignment*.65-exit.distance*.5-Math.abs(exit.y-r.top);
+          if(score>bestScore){best=exit;bestScore=score;}
+        }
+        if(!best)return false; // Stay on the cable if there is no safe landing.
+        const footY=best.y+.001;
+        player.pos.set(best.x,footY+EYE_HEIGHT,best.z);
+        player.footY=footY;
+        player.vel.set(0,0,0);player.jumpQueuedUntil=0;
+        player.onGround=true;player.running=false;lotusRopeAttached=false;
+        player.audioRunning=false;player.audioAirTime=0;player.audioJumped=false;player.audioPeak=footY;stepDistance=0;
+        player.callout=getSurfaceSupport(best.x,best.z,footY).callout;
+        return true;
+      }
       function canUseLotusRope(){
         return activeMap==='lotus'&&meshMap==='lotus'&&!!testMeshWorld&&matchState.inMatch&&player.alive&&['combat','planted','buy'].includes(matchState.phase)&&!planting()&&!defusing()&&!(roomState.allowCheats&&cheats.ghost)&&Math.hypot(player.pos.x-lotusRope.x,player.pos.z-lotusRope.z)<1.05&&player.footY>=lotusRope.bottom-.4&&player.footY<=lotusRope.top+.35;
       }
       function toggleLotusRope(){
         if(lotusRopeAttached){lotusRopeAttached=false;return true;}
         if(!canUseLotusRope())return false;
-        lotusRopeAttached=true;
+        lotusRopeAttached=true;lotusRopeExitPoints=null;
         player.pos.x=lotusRope.x;player.pos.z=lotusRope.z;
         player.footY=THREE.MathUtils.clamp(player.footY,lotusRope.bottom,lotusRope.top);
         player.pos.y=player.footY+EYE_HEIGHT;
@@ -1988,8 +2035,12 @@
         if(!lotusRopeAttached)return false;
         if(!canUseLotusRope()||Math.hypot(player.pos.x-lotusRope.x,player.pos.z-lotusRope.z)>.45){lotusRopeAttached=false;return false;}
         const r=lotusRope;
-        // At either endpoint, continued movement off the rope returns to normal walking.
-        if((player.footY>=r.top-.001&&(moveF>.15||Math.abs(moveR)>.15))||(player.footY<=r.bottom+.001&&(moveF<-.15||Math.abs(moveR)>.15))){
+        // At the upper endpoint, transfer only to a verified platform.
+        // Consume this frame so ordinary gravity cannot pull the player back off.
+        if(player.footY>=r.top-.001&&(moveF>.15||Math.abs(moveR)>.15)){
+          if(leaveLotusRopeTop(moveF,moveR))return true;
+        }
+        if(player.footY<=r.bottom+.001&&(moveF<-.15||Math.abs(moveR)>.15)){
           lotusRopeAttached=false;player.onGround=true;return false;
         }
         player.footY=THREE.MathUtils.clamp(player.footY+moveF*r.speed*dt,r.bottom,r.top);
