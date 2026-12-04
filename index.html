@@ -35,15 +35,14 @@
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&family=Rajdhani:wght@600;700&family=Teko:wght@600;700&display=swap" rel="stylesheet">
   <script src="match-plans.js?v=map-barrier-layout5"></script>
   <script src="lotus-doors.js"></script>
-  <script src="config.js?v=lotus-map1"></script>
-  <script src="firebase-peer.js?v=lotus-map1"></script>
+  <script src="config.js?v=lotus-map2"></script>
+  <script src="firebase-peer.js?v=lotus-map2"></script>
   <script src="host-transport.js?v=ascent-model-v1"></script>
   <script src="movement-physics.js?v=move25"></script>
-  <script src="multiplayer-client.js?v=lotus-map1"></script>
+  <script src="multiplayer-client.js?v=lotus-map2"></script>
   <link rel="stylesheet" href="menu.css" />
   <!-- Three.js r128 -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+  <script src="./vendor/ascent-gltf-r128.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/utils/SkeletonUtils.js"></script>
   <script src="server/hit-registry.js?v=remote-pose-sync"></script>
   <script src="match-samples.js?v=equip-recording3"></script>
@@ -1657,10 +1656,9 @@
 
       async function prepareOnlineAscentMesh(map='ascent',layout=null) {
         if (!meshRequests.has(map)) meshRequests.set(map,(async () => {
-          const [{ createAscentMeshWorld }, { withAscentGeometry, withLotusGeometry, withPearlGeometry, PEARL_MODEL_OFFSET, withHavenGeometry, HAVEN_MODEL_OFFSET, ASCENT_MODEL_OFFSET, ASCENT_STEP_HEIGHT }, { ascentGeometryQueries }, file] =
-            await Promise.all([import('./ascent-mesh-world.mjs'), import('./ascent-room-ground.mjs'),
-              import('./ascent-geometry-queries.mjs'), map!=='ascent'?fetch('./assets/maps/'+map+'-optimized-v1.glbz?v=debris2').then(response=>{if(!response.ok)throw Error(map+' unavailable');return response.blob();}):window.AscentModelDownload()]);
-          const decoded = await new Response(file.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+          const [{ createAscentMeshWorld }, { withAscentGeometry, withLotusGeometry, withPearlGeometry, PEARL_MODEL_OFFSET, withHavenGeometry, HAVEN_MODEL_OFFSET, ASCENT_MODEL_OFFSET, ASCENT_STEP_HEIGHT }, { ascentGeometryQueries }, decoded] =
+            await Promise.all([import('./ascent-mesh-world.mjs?v=lotus2'), import('./ascent-room-ground.mjs?v=lotus2'),
+              import('./ascent-geometry-queries.mjs'), import('./map-model-loader.mjs').then(loader=>loader.loadMapBuffer(map))]);
           const { scene } = await new Promise((ok, fail) => new THREE.GLTFLoader().parse(decoded, '', ok, fail));
           const world = createAscentMeshWorld(THREE, scene, { map, offset: map==='lotus'?[-60,0,0]:map==='pearl'?PEARL_MODEL_OFFSET:map==='haven'?HAVEN_MODEL_OFFSET:ASCENT_MODEL_OFFSET, radius: .38 });
           return { world, stepHeight: ASCENT_STEP_HEIGHT, makeGround: layout=>(map==='lotus'?withLotusGeometry:map==='pearl'?withPearlGeometry:map==='haven'?withHavenGeometry:withAscentGeometry)(window.AscentGround, ascentGeometryQueries(THREE, world),layout||undefined) };
@@ -4127,7 +4125,7 @@ window.setModeMaps=function(mode,select,wanted){
             window.MP.status(map.toUpperCase()+' 3D 맵을 준비하는 중…');
             await enableLocalAscentMesh(map);
           } catch (error) {
-            window.MP.status('3D 맵을 열지 못했습니다. 다시 시도하세요.',true);
+            window.MP.status('3D 맵 준비 실패 · '+error.message,true);
             console.error(error);
             return;
           } finally { preparingLocalAscent = false; }

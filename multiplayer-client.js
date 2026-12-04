@@ -542,7 +542,7 @@
         if (this.pendingGeometry !== pending) return;
         this.pendingGeometry = null;
         this.failedGeometryRoom = state.code;
-        this.status('3D 맵을 열지 못했습니다. 다시 연결하세요.', true);
+        this.status('3D 맵 준비 실패 · '+error.message, true);
         console.error(error);
       });
     },
