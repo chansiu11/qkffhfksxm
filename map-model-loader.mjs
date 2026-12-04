@@ -1,6 +1,6 @@
 // Pages and intermediary caches can deliver either gzip bytes or a decoded GLB.
 export async function loadMapBuffer(map, textured=false) {
-  const url = new URL('./assets/maps/'+map+(map==='lotus' && textured ? '-textured-v1.glbz' : '-optimized-v1.glbz')+'?v=map-load2',import.meta.url);
+  const url = new URL('./assets/maps/'+map+(map==='lotus' && textured ? '-textured-v1.glbz' : '-optimized-v1.glbz')+(map==='haven'?'?v=haven-compact1':'?v=map-load2'),import.meta.url);
   for (let attempt=0;attempt<2;attempt++) {
     if (attempt) url.searchParams.set('retry',String(Date.now()));
     try {
