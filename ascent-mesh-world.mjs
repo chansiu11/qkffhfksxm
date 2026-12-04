@@ -1,3 +1,4 @@
+import './playable-maps.js';
 import {clipPearlExit} from './pearl-editor-floor.mjs';
 // Runtime for the optimized Ascent glTF geometry.
 export function createAscentMeshWorld(T, model, { radius = .32, height = 1.72, offset = [0, 0, 0], render = true, map } = {}) {
@@ -513,6 +514,7 @@ function resolveMovement(from, to, stepHeight = 0) {
         if (!hit.wall && !hit.ceiling && raised.y <= top+.001 &&
             Math.hypot(raised.x-target.x,raised.z-target.z)<.02) {
           if(map==='pearl')wall=clipPearlExit(before,raised)||wall;
+    wall=globalThis.playableMaps.clip(map,before,raised)||wall;
           position.copy(raised);
           floor = true;
           continue;
@@ -526,6 +528,7 @@ function resolveMovement(from, to, stepHeight = 0) {
       hit.wall = true;
     }
     if(map==='pearl')wall=clipPearlExit(before,position)||wall;
+    wall=globalThis.playableMaps.clip(map,before,position)||wall;
     floor ||= hit.floor;
     wall ||= hit.wall;
     ceiling ||= hit.ceiling;
