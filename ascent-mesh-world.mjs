@@ -55,6 +55,7 @@ const leafMaterial = /^(?:Pot_M_PlantAlpha_|Grass_M_Cards|Grass_Clump_M_|Foliage
 function isFloorDecoration(mesh,bounds) {
   // GLTFLoader puts multi-material primitives below the named prop node.
   for(let node=mesh;node && node!==model;node=node.parent){
+    if(node.userData?.lotusMovement==='passThrough')return true;
     const name=node.name.replace(/_\d+_/g,'_');
     if(map==='ascent' && /^(?:Rubble_ConcreteDebris|AScaffold_WoodPanelBNoCollision)/i.test(name))return true;
     if(map==='pearl' && /^Grass_(?:Bundle|Chunk|Clump|Cracks)/i.test(name))return true;
