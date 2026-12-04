@@ -34,10 +34,10 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&family=Rajdhani:wght@600;700&family=Teko:wght@600;700&display=swap" rel="stylesheet">
   <script src="match-plans.js?v=map-barrier-layout5"></script>
-  <script src="lotus-doors.js"></script>
+  <script src="lotus-doors.js?v=rotation-audio2"></script>
   <script src="config.js?v=lotus-map2"></script>
-  <script src="firebase-peer.js?v=fast-admission1"></script>
-  <script src="host-transport.js?v=ascent-model-v1"></script>
+  <script src="firebase-peer.js?v=lotus-rotation2"></script>
+  <script src="host-transport.js?v=lotus-rotation2"></script>
   <script src="movement-physics.js?v=move25"></script>
   <script src="multiplayer-client.js?v=match-result-2"></script>
   <link rel="stylesheet" href="menu.css" />
@@ -5196,8 +5196,8 @@ window.setModeMaps=function(mode,select,wanted){
       window.toggleAscentDoor = function () {
         if(activeMap==='lotus'){
           const i=LotusDoors.nearby(player.pos),now=Date.now()+lotusClockOffset;
-          if(i<0||now-lotusTimes[i]<10000)return false;
-          if(window.MP.active)window.MP.send({type:'use_door',id:i});else lotusTimes[i]=now;
+          if(i<0||!LotusDoors.canStart(lotusTimes[i],now))return false;
+          if(window.MP.active)window.MP.send({type:'use_door',id:i});else lotusTimes[i]=LotusDoors.begin(lotusTimes[i],now);
           return true;
         }
         let nearest = null;
@@ -5663,7 +5663,7 @@ window.setModeMaps=function(mode,select,wanted){
       function syncLotusDoorAudio(){
         const enabled=activeMap==='lotus'&&matchState.inMatch&&!matchResultActive;
         for(let i=0;i<LotusDoors.specs.length;i++){
-          const started=enabled?Number(lotusTimes?.[i])||0:0;
+          const started=enabled?LotusDoors.startedAt(lotusTimes?.[i]):0;
           if(!started){
             stopLotusDoorAudio(i);lotusDoorHeard[i]=0;continue;
           }
@@ -5671,10 +5671,10 @@ window.setModeMaps=function(mode,select,wanted){
           stopLotusDoorAudio(i);
           lotusDoorHeard[i]=started;
           const elapsed=(Date.now()+lotusClockOffset-started)/1000;
-          if(elapsed>=11.88)continue;
+          if(elapsed>=LotusDoors.durationMs/1000)continue;
           const voice={source:null,started};lotusDoorVoices.set(i,voice);
           loadLotusDoorAudio().then(buffer=>{
-            if(!buffer||lotusDoorVoices.get(i)!==voice||activeMap!=='lotus'||!matchState.inMatch||matchResultActive||Number(lotusTimes?.[i])!==started)return;
+            if(!buffer||lotusDoorVoices.get(i)!==voice||activeMap!=='lotus'||!matchState.inMatch||matchResultActive||LotusDoors.startedAt(lotusTimes?.[i])!==started)return;
             const ctx=sfx.ctx,offset=Math.max(0,(Date.now()+lotusClockOffset-started)/1000);
             if(!ctx||offset>=buffer.duration)return;
             const door=LotusDoors.specs[i],source=ctx.createBufferSource(),pan=ctx.createPanner(),gain=ctx.createGain();
