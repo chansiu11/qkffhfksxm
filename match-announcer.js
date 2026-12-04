@@ -3,8 +3,8 @@ window.MatchAnnouncer = (() => {
   // Each recording supplies a cue key, a settings label, and a bundled MP3 path.
   const recordingPrefix = "audio/announcer/YTDown.com_YouTube_Media_gk91SHnxFrs_발로란트-한국어-나레이션-효과음-모음_001_1080p_";
   const recordings = [
-    {key:"matchWin",label:"대전 승리 음악",path:"audio/2026-12-04 19-56-31_[cut_7sec].mp3"},
-    {key:"matchLoss",label:"대전 패배 음악",path:"audio/2026-12-04 19-58-52_[cut_7sec].mp3"},
+    {key:"matchWin",label:"대전 승리 음악",path:"audio/YTDown.com_YouTube_Media_gk91SHnxFrs_발로란트-한국어-나레이션-효과음-모음_001_1080p_[cut_9sec].mp3",fallbackPath:"audio/2026-12-04 19-56-31_[cut_7sec].mp3"},
+    {key:"matchLoss",label:"대전 패배 음악",path:"audio/YTDown.com_YouTube_Media_gk91SHnxFrs_발로란트-한국어-나레이션-효과음-모음_001_1080p_[cut_10sec].mp3",fallbackPath:"audio/2026-12-04 19-58-52_[cut_7sec].mp3"},
     {key:"thirty",label:"30초 남음",path:"audio/YTDown.com_YouTube_Media_gk91SHnxFrs_발로란트-한국어-나레이션-효과음-모음_001_1080p_[cut_2sec] (9).mp3"},
     {key:"ten",label:"10초 남음",path:"audio/YTDown.com_YouTube_Media_gk91SHnxFrs_발로란트-한국어-나레이션-효과음-모음_001_1080p_[cut_2sec] (8).mp3"},
     {key:"sudden",label:"단판 승부전",path:recordingPrefix+"[cut_1sec].mp3"},
@@ -48,9 +48,11 @@ window.MatchAnnouncer = (() => {
     let previous=null, current=null;
     const firedTimeCues=new Set();
     function preloadJobs(){
-      return files.map(({key,path})=>async()=>{
+      return files.map(({key,path,fallbackPath})=>async()=>{
         if(buffers.has(key))return true;
-        const buffer=await load(path);
+        let buffer=null;
+        try{buffer=await load(path);}catch(error){console.warn("Audio preload:",path,error);}
+        if(!buffer&&fallbackPath)buffer=await load(fallbackPath);
         if(buffer)buffers.set(key,buffer);
         return !!buffer;
       });
@@ -63,7 +65,7 @@ window.MatchAnnouncer = (() => {
       current=null;
       queue?.stop?.();
     }
-    function play(events) {
+    function play(events,onComplete) {
       const keys=events.filter(key=>buffers.has(key));
       if(!keys.length)return false;
       const priority=Math.max(...keys.map(key=>priorities[key]||1));
@@ -74,7 +76,7 @@ window.MatchAnnouncer = (() => {
       let index=0;
       const advance=()=>{
         if(current!==queue)return;
-        if(index>=keys.length){current=null;return;}
+        if(index>=keys.length){current=null;onComplete?.();return;}
         queue.stop=start(buffers.get(keys[index++]),advance);
         if(!queue.stop&&current===queue)current=null;
       };
@@ -126,7 +128,7 @@ window.MatchAnnouncer = (() => {
       play(events);
       return events;
     }
-    return {watch, play, preloadJobs, loadedRecordings, reset(){previous=null;firedTimeCues.clear();stop();}};
+    return {watch, play, preloadJobs, loadedRecordings, duration:key=>buffers.get(key)?.duration||0, reset(){previous=null;firedTimeCues.clear();stop();}};
   }
 
   return {create,roundAwards};
