@@ -664,7 +664,7 @@
       
       <!-- Top-Left: Circular Ascent Radar Minimap + Callout & Elevation -->
       <div class="flex flex-col items-start gap-1 pointer-events-auto">
-        <div class="relative w-24 h-24 sm:w-36 sm:h-36 rounded-full overflow-hidden border-2 border-[#ece8e1]/45 bg-[#0b131b]/95 shadow-2xl">
+        <div class="relative w-24 h-24 sm:w-36 sm:h-36 ">
           <canvas id="radar-canvas" width="180" height="180" class="w-full h-full block"></canvas>
           <div class="absolute top-1 left-1/2 -translate-x-1/2 text-[8px] font-num font-bold text-[#38e2c7] bg-[#0f1923]/90 px-1.5 uppercase tracking-widest">
             N // <span id="radar-map-name">ASCENT</span>
@@ -5718,19 +5718,20 @@ window.setModeMaps=function(mode,select,wanted){
       function drawAscentRadar() {
         const w = radarCanvas.width, h = radarCanvas.height;
         rCtx.clearRect(0, 0, w, h);
-        rCtx.fillStyle = '#091119';
-        rCtx.fillRect(0, 0, w, h);
+
 
         const toRx = (x) => ((x + MAP_LIMIT) / (MAP_LIMIT * 2)) * w;
         const toRz = (z) => ((z + MAP_LIMIT) / (MAP_LIMIT * 2)) * h;
 
+        const plan=gameGround.maps[activeMap];
+        if(!globalThis.playableMaps?.draw(rCtx,activeMap,MAP_LIMIT)){
         rCtx.fillStyle = '#344452';
         for (const wall of wallBoxes3D) {
           if (wall.minY > 0 || wall.maxY < 1) continue;
           rCtx.fillRect(toRx(wall.minX),toRz(wall.minZ),toRx(wall.maxX)-toRx(wall.minX),toRz(wall.maxZ)-toRz(wall.minZ));
         }
         rCtx.fillStyle = 'rgba(255, 70, 85, 0.24)';
-        const plan=gameGround.maps[activeMap];
+
         if(plan){
           const key=activeMap+':'+w+':'+h;
           let layer=radarStaticCache.get(key);
@@ -5749,6 +5750,7 @@ window.setModeMaps=function(mode,select,wanted){
             radarStaticCache.set(key,layer);
           }
           rCtx.drawImage(layer,0,0);
+        }
         }
         if(performance.now()<soundCircleUntil){
           rCtx.strokeStyle='rgba(255,255,255,.8)';rCtx.beginPath();
