@@ -36,7 +36,7 @@
   <script src="match-plans.js?v=map-barrier-layout5"></script>
   <script src="lotus-doors.js"></script>
   <script src="config.js?v=lotus-map2"></script>
-  <script src="firebase-peer.js?v=lotus-map2"></script>
+  <script src="firebase-peer.js?v=shop-replace1"></script>
   <script src="host-transport.js?v=ascent-model-v1"></script>
   <script src="movement-physics.js?v=move25"></script>
   <script src="multiplayer-client.js?v=lotus-map2"></script>
@@ -2466,7 +2466,7 @@ window.setModeMaps=function(mode,select,wanted){
         const x=player.pos.x-Math.sin(player.yaw)*1.3,z=player.pos.z-Math.cos(player.yaw)*1.3;
         putLoot({key:'local-'+(++dropSerial),id,x,z,y:gameGround.height(activeMap,x,z),saved:w,yaw:player.yaw});
         if(spikeInHand){offlineCarrier=false;setSpikeHeld(false);}
-        else{player[w.slot]=null;window.switchWeaponSlot(player.secondary?'secondary':player.primary?'primary':'knife');}
+        else{delete localShopReceipts[w.slot];player[w.slot]=null;window.switchWeaponSlot(player.secondary?'secondary':player.primary?'primary':'knife');}
       }
       function pickupLoot(spikeOnly=false){
         if(!player.alive || defusing() || !['buy','combat','planted','round_end'].includes(matchState.phase))return false;
@@ -4452,11 +4452,19 @@ window.setModeMaps=function(mode,select,wanted){
 
         const spec = WEAPON_CATALOG[itemId];
         if (!spec) return;
-        if (player.credits < spec.cost) {
+        const old=player[spec.slot],receipt=localShopReceipts[spec.slot];
+        const refundable=!!old && receipt?.id===old.id;
+        const refund=refundable?receipt.cost:0;
+        if (player.credits+refund < spec.cost) {
           if (fb) fb.textContent = '크레드가 부족합니다.';
           return;
         }
-        player.credits -= spec.cost;
+        if(old && old.id!=='classic' && !refundable){
+          const x=player.pos.x-Math.sin(player.yaw)*1.3,z=player.pos.z-Math.cos(player.yaw)*1.3;
+          putLoot({key:'local-'+(++dropSerial),id:old.id,x,z,y:gameGround.height(activeMap,x,z),yaw:player.yaw,saved:old});
+        }
+        delete localShopReceipts[spec.slot];
+        player.credits=Math.min(9000,player.credits+refund-spec.cost);
         if(matchState.phase==='buy'&&(spec.slot==='primary'||spec.slot==='secondary'))localShopReceipts[spec.slot]={id:itemId,cost:spec.cost};
         if (spec.slot === 'primary') {
           player.primary = cloneWeaponInstance(itemId);

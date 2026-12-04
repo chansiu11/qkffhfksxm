@@ -608,10 +608,20 @@ function receive(c,m) {
       p.armor=armor;p.credits-=cost;
     }else{
       const cost=duel(r)||r.mode==='deathmatch'?0:w?.cost;
-      if(!w||p.credits<cost||w.id==='knife')return notify(c,'구매할 수 없습니다.');
+      if(!w||!['primary','secondary'].includes(w.slot))return notify(c,'구매할 수 없습니다.');
+      const old=p.inventory[w.slot], receipt=p.shopReceipts?.[w.slot];
+      const refundable=!!old && receipt?.id===old;
+      const refund=refundable?receipt.cost:0;
+      if(p.credits+refund<cost)return notify(c,'크레드가 부족합니다.');
+      if(old && old!=='classic' && !refundable){
+        const x=p.x-Math.sin(p.yaw)*1.3,z=p.z-Math.cos(p.yaw)*1.3;
+        const ammo=old===p.weapon?p:p.ammo[old];
+        r.drops.push({key:'throw-'+(++r.dropSeq),id:old,x,z,y:ground.height(r.map,x,z),yaw:p.yaw,mag:ammo.mag,reserve:ammo.reserve});
+      }
+      if(old)delete p.ammo[old];
       cancelEquipmentReload(p);
       if(p.weapon!==id)p.equipUntil=now+w.equipTime*1000;
-      p.inventory[w.slot]=id; p.weapon=id; p.mag=w.magSize;p.reserve=w.resSize;p.credits-=cost;
+      p.inventory[w.slot]=id; p.weapon=id; p.mag=w.magSize;p.reserve=w.resSize;p.credits=Math.min(9000,p.credits+refund-cost);
       p.ammo[id]={mag:p.mag,reserve:p.reserve};
       if(w.slot==='primary'||w.slot==='secondary'){
         p.shopReceipts??={};
