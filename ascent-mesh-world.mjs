@@ -59,6 +59,7 @@ function isFloorDecoration(mesh,bounds) {
   // GLTFLoader puts multi-material primitives below the named prop node.
   for(let node=mesh;node && node!==model;node=node.parent){
     if(node.userData?.lotusMovement==='passThrough')return true;
+    if(map==='lotus' && /^Ascender_0_CableA(?:[._]|$)/i.test(node.name))return true;
     const name=node.name.replace(/_\d+_/g,'_');
     if(map==='ascent' && /^(?:Rubble_ConcreteDebris|AScaffold_WoodPanelBNoCollision)/i.test(name))return true;
     if(decorativeSurface.test(name)||wiringMesh.test(node.name))return true;
