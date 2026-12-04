@@ -549,6 +549,8 @@ if (typeof window !== "undefined") window.GAME_SERVER_URL = 'https://qkffhfksxm-
   // Lobby/spawn metadata before the Pearl model is ready.
   maps.pearl={parts:[],stairs:[],grid:new Float32Array(count*count),outlines:[],sites:{A:[29.6,48.4,3],B:[18.3,-38.1,2.5]},plant:{},routes:{attack:[],defense:[]},
     labels:{'Attacker Side Spawn':[-46,7,10],'Defender Side Spawn':[48,8,4]},maxHeight:20};
+  maps.lotus={...maps.pearl,sites:{"A": [25.79, 55.24, 3], "B": [7.11, -2.82, 2], "C": [2.33, -45.51, 2.64]},plant:{"A": [[28.81, 52.24], [28.79, 58.26], [22.77, 58.24], [22.79, 52.22]], "B": [[9.03, -4.73], [9.02, -0.9], [5.19, -0.91], [5.2, -4.74]], "C": [[5.07, -48.23], [5.06, -42.76], [-0.42, -42.78], [-0.4, -48.25]]},labels:{'Attacker Side Spawn':[-42,18,3.02],'Defender Side Spawn':[44,32,5.27]}};
+  gates.lotus=[];interactives.lotus={};
   gates.pearl=[];interactives.pearl={};
   const CELL=8, INDEX_MARGIN=1.5;
   const cellKey=(x,z)=>Math.floor(x/CELL)+','+Math.floor(z/CELL);

@@ -34,11 +34,12 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&family=Rajdhani:wght@600;700&family=Teko:wght@600;700&display=swap" rel="stylesheet">
   <script src="match-plans.js?v=map-barrier-layout5"></script>
-  <script src="config.js?v=pearl-map1"></script>
-  <script src="firebase-peer.js?v=pearl-map1"></script>
+  <script src="lotus-doors.js"></script>
+  <script src="config.js?v=lotus-map1"></script>
+  <script src="firebase-peer.js?v=lotus-map1"></script>
   <script src="host-transport.js?v=ascent-model-v1"></script>
   <script src="movement-physics.js?v=move25"></script>
-  <script src="multiplayer-client.js?v=pearl-map1"></script>
+  <script src="multiplayer-client.js?v=lotus-map1"></script>
   <link rel="stylesheet" href="menu.css" />
   <!-- Three.js r128 -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -914,7 +915,7 @@
                   class="mt-2 mb-3 px-4 py-2 text-sm font-bold border border-[#38e2c7]/60 text-[#38e2c7] hover:bg-[#38e2c7]/10 cursor-pointer">닉네임 · 감도 · 조준점 설정</button>
 
           <div class="menu-feature-row"><span>◈ &nbsp; REALTIME 5 VS 5</span><span>◈ &nbsp; CUSTOM ROOMS</span><span>◈ &nbsp; CROSS PLATFORM</span></div>
-          <label class="menu-setting">게임 모드 <select id="mode-choice" style="color:white;background:#182530;padding:6px" onchange="const map=document.getElementById('map-choice');setModeMaps(this.value,map,map.value);map.onchange();document.getElementById('normal-win-target').hidden=this.value!=='normal'"><option value="normal">일반전</option><option value="swift">신속플레이</option><option value="deathmatch">데스매치</option><option value="duel">난투</option></select></label><label class="menu-setting">온라인 경기 맵 <select id="map-choice" onchange="document.querySelector('.menu-hero-title em').textContent=this.value.toUpperCase()" style="color:white;background:#182530;padding:6px"><option value="ascent">어센트</option><option value="pearl">펄</option><option value="haven">헤이븐</option></select></label>
+          <label class="menu-setting">게임 모드 <select id="mode-choice" style="color:white;background:#182530;padding:6px" onchange="const map=document.getElementById('map-choice');setModeMaps(this.value,map,map.value);map.onchange();document.getElementById('normal-win-target').hidden=this.value!=='normal'"><option value="normal">일반전</option><option value="swift">신속플레이</option><option value="deathmatch">데스매치</option><option value="duel">난투</option></select></label><label class="menu-setting">온라인 경기 맵 <select id="map-choice" onchange="document.querySelector('.menu-hero-title em').textContent=this.value.toUpperCase()" style="color:white;background:#182530;padding:6px"><option value="ascent">어센트</option><option value="pearl">펄</option><option value="lotus">로터스</option><option value="haven">헤이븐</option></select></label>
           <button type="button" class="menu-practice-btn" onclick="window.quickStartMatch(event)"><span class="menu-practice-icon">↗</span><span><b>혼자 연습하기</b><small>OFFLINE · 사격 연습장</small></span><span class="menu-practice-arrow">→</span></button>
           <div class="menu-hero-foot"><a href="./ascent-3d-test.html">어센트 3D 테스트</a> · <a href="./ascent-3d-test.html?edit=1">맵 편집기</a><span>ASCENT / HAVEN</span><span>MOVE WITH PURPOSE.</span></div>
         </section>
@@ -958,7 +959,7 @@
         <div class="room-grid"><section class="room-teams" aria-label="참가자와 팀 선택"><div class="room-section-top"><div><h2 id="room-team-title">팀 선택</h2></div><span id="room-team-hint" class="room-team-hint">버튼을 눌러 팀 변경</span></div>
             <div id="room-team-controls" class="room-team-controls"><div class="room-team-control attack"><div><span class="room-team-num">01 / 공격</span><strong>공격팀</strong></div><button type="button" onclick="window.switchTeam('attack')" id="btn-team-attack">공격팀 선택 ↗</button></div><div class="room-team-control defense"><div><span class="room-team-num">02 / 수비</span><strong>수비팀</strong></div><button type="button" onclick="window.switchTeam('defense')" id="btn-team-defense">수비팀 선택 ↗</button></div></div>
             <section id="firebase-admission-panel" hidden style="border:1px solid #657684;padding:12px;margin:12px 0"><strong>참가 요청</strong><p style="font-size:12px">실제로 아는 친구인지 확인한 후 승인하세요.</p><div id="firebase-admission-list">참가 요청 없음</div></section><div id="online-roster" class="room-roster-grid" aria-live="polite"><div class="room-roster-list"><div class="room-roster-top">공격팀<span>0/5</span></div><div class="room-slot empty">플레이어를 기다리는 중</div></div><div class="room-roster-list"><div class="room-roster-top">수비팀<span>0/5</span></div><div class="room-slot empty">플레이어를 기다리는 중</div></div></div>
-          </section><aside class="room-info" aria-label="방 정보 및 게임 시작"><div class="room-map-card"><div class="room-map-card-head"><span>선택한 맵</span><span>01 / 01</span></div><div class="room-map-graphic" aria-hidden="true"><span class="room-map-a">A</span><span class="room-map-b">B</span><div class="room-map-lines"></div></div><h3>ASCENT</h3><p>전략적인 진입 · 스파이크 설치 · 폭파 저지</p></div><div class="room-match-rules"><div><small>대전 유형</small><b id="room-match-mode">일반전</b></div><div><small>팀 인원</small><b id="room-team-format">5 VS 5</b></div><div><small>승리 조건</small><b id="room-win-target">13라운드</b></div><div><small>서버</small><b id="host-transport-status">Firebase P2P 연결</b></div></div><label id="lobby-mode-control" hidden>게임 모드 <select id="lobby-mode" style="color:white;background:#182530;padding:6px" onchange="MP.send({type:'set_mode',mode:this.value})"><option value="normal">일반전</option><option value="swift">신속플레이</option><option value="deathmatch">데스매치</option><option value="duel">난투</option></select></label><label id="lobby-map-control" hidden>경기 맵 <select id="lobby-map-select" style="padding:6px;color:white;background:#182530" onchange="window.MP.send({type:'set_map',map:this.value})"><option value="ascent">어센트</option><option value="pearl">펄</option><option value="haven">헤이븐</option></select></label><button type="button" id="lobby-cheat-perm-btn" onclick="window.toggleHostCheatPermission(event)" class="room-cheat-btn">방장 치트: 꺼짐</button><label style="display:block;margin:8px 0;font-size:12px"><input type="checkbox" id="host-transport-opt" onchange="window.MP.hostTransport?.setEnabled(this.checked)"> <span id="host-transport-label">신뢰하는 방에서 직접 연결(P2P) 허용</span></label><section id="host-consent-invite" hidden aria-labelledby="host-consent-title" style="padding:12px;border:1px solid #74848e;margin:8px 0;font-size:12px"><strong id="host-consent-title">방장이 직접 연결을 요청했습니다.</strong><p style="margin:8px 0">직접 연결을 허용하면 신뢰하는 방장과 네트워크 주소가 공유될 수 있습니다. 연결이 끊기면 경기가 재시작될 수 있습니다. 동의하지 않아도 됩니다. 방장이 직접 연결 요청을 끄면 Render 방식으로 시작할 수 있습니다.</p><button type="button" style="padding:8px;min-height:44px" onclick="window.MP.hostTransport?.respondToInvitation(true)">동의</button> <button type="button" style="padding:8px;min-height:44px" onclick="window.MP.hostTransport?.respondToInvitation(false)">동의하지 않음</button></section><p id="host-consent-detail" aria-live="polite" style="font-size:12px;margin:4px 0"></p><button type="button" id="online-start-btn" onclick="window.startMatchFromLobby(event)" class="menu-action-btn room-start-btn">경기 시작하기 <span>→</span></button><div class="room-start-help">방장만 경기를 시작할 수 있습니다.</div></aside></div>
+          </section><aside class="room-info" aria-label="방 정보 및 게임 시작"><div class="room-map-card"><div class="room-map-card-head"><span>선택한 맵</span><span>01 / 01</span></div><div class="room-map-graphic" aria-hidden="true"><span class="room-map-a">A</span><span class="room-map-b">B</span><div class="room-map-lines"></div></div><h3>ASCENT</h3><p>전략적인 진입 · 스파이크 설치 · 폭파 저지</p></div><div class="room-match-rules"><div><small>대전 유형</small><b id="room-match-mode">일반전</b></div><div><small>팀 인원</small><b id="room-team-format">5 VS 5</b></div><div><small>승리 조건</small><b id="room-win-target">13라운드</b></div><div><small>서버</small><b id="host-transport-status">Firebase P2P 연결</b></div></div><label id="lobby-mode-control" hidden>게임 모드 <select id="lobby-mode" style="color:white;background:#182530;padding:6px" onchange="MP.send({type:'set_mode',mode:this.value})"><option value="normal">일반전</option><option value="swift">신속플레이</option><option value="deathmatch">데스매치</option><option value="duel">난투</option></select></label><label id="lobby-map-control" hidden>경기 맵 <select id="lobby-map-select" style="padding:6px;color:white;background:#182530" onchange="window.MP.send({type:'set_map',map:this.value})"><option value="ascent">어센트</option><option value="pearl">펄</option><option value="lotus">로터스</option><option value="haven">헤이븐</option></select></label><button type="button" id="lobby-cheat-perm-btn" onclick="window.toggleHostCheatPermission(event)" class="room-cheat-btn">방장 치트: 꺼짐</button><label style="display:block;margin:8px 0;font-size:12px"><input type="checkbox" id="host-transport-opt" onchange="window.MP.hostTransport?.setEnabled(this.checked)"> <span id="host-transport-label">신뢰하는 방에서 직접 연결(P2P) 허용</span></label><section id="host-consent-invite" hidden aria-labelledby="host-consent-title" style="padding:12px;border:1px solid #74848e;margin:8px 0;font-size:12px"><strong id="host-consent-title">방장이 직접 연결을 요청했습니다.</strong><p style="margin:8px 0">직접 연결을 허용하면 신뢰하는 방장과 네트워크 주소가 공유될 수 있습니다. 연결이 끊기면 경기가 재시작될 수 있습니다. 동의하지 않아도 됩니다. 방장이 직접 연결 요청을 끄면 Render 방식으로 시작할 수 있습니다.</p><button type="button" style="padding:8px;min-height:44px" onclick="window.MP.hostTransport?.respondToInvitation(true)">동의</button> <button type="button" style="padding:8px;min-height:44px" onclick="window.MP.hostTransport?.respondToInvitation(false)">동의하지 않음</button></section><p id="host-consent-detail" aria-live="polite" style="font-size:12px;margin:4px 0"></p><button type="button" id="online-start-btn" onclick="window.startMatchFromLobby(event)" class="menu-action-btn room-start-btn">경기 시작하기 <span>→</span></button><div class="room-start-help">방장만 경기를 시작할 수 있습니다.</div></aside></div>
       </main><footer class="menu-footer"><span>TACTICAL FPS // CUSTOM MATCH</span><span>PLAY TOGETHER. STAY SHARP.</span></footer>
     </div>
   </div>
@@ -1656,13 +1657,13 @@
 
       async function prepareOnlineAscentMesh(map='ascent',layout=null) {
         if (!meshRequests.has(map)) meshRequests.set(map,(async () => {
-          const [{ createAscentMeshWorld }, { withAscentGeometry, withPearlGeometry, PEARL_MODEL_OFFSET, withHavenGeometry, HAVEN_MODEL_OFFSET, ASCENT_MODEL_OFFSET, ASCENT_STEP_HEIGHT }, { ascentGeometryQueries }, file] =
+          const [{ createAscentMeshWorld }, { withAscentGeometry, withLotusGeometry, withPearlGeometry, PEARL_MODEL_OFFSET, withHavenGeometry, HAVEN_MODEL_OFFSET, ASCENT_MODEL_OFFSET, ASCENT_STEP_HEIGHT }, { ascentGeometryQueries }, file] =
             await Promise.all([import('./ascent-mesh-world.mjs'), import('./ascent-room-ground.mjs'),
               import('./ascent-geometry-queries.mjs'), map!=='ascent'?fetch('./assets/maps/'+map+'-optimized-v1.glbz?v=debris2').then(response=>{if(!response.ok)throw Error(map+' unavailable');return response.blob();}):window.AscentModelDownload()]);
           const decoded = await new Response(file.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
           const { scene } = await new Promise((ok, fail) => new THREE.GLTFLoader().parse(decoded, '', ok, fail));
-          const world = createAscentMeshWorld(THREE, scene, { map, offset: map==='pearl'?PEARL_MODEL_OFFSET:map==='haven'?HAVEN_MODEL_OFFSET:ASCENT_MODEL_OFFSET, radius: .38 });
-          return { world, stepHeight: ASCENT_STEP_HEIGHT, makeGround: layout=>(map==='pearl'?withPearlGeometry:map==='haven'?withHavenGeometry:withAscentGeometry)(window.AscentGround, ascentGeometryQueries(THREE, world),layout||undefined) };
+          const world = createAscentMeshWorld(THREE, scene, { map, offset: map==='lotus'?[-60,0,0]:map==='pearl'?PEARL_MODEL_OFFSET:map==='haven'?HAVEN_MODEL_OFFSET:ASCENT_MODEL_OFFSET, radius: .38 });
+          return { world, stepHeight: ASCENT_STEP_HEIGHT, makeGround: layout=>(map==='lotus'?withLotusGeometry:map==='pearl'?withPearlGeometry:map==='haven'?withHavenGeometry:withAscentGeometry)(window.AscentGround, ascentGeometryQueries(THREE, world),layout||undefined) };
         })().catch(error => { meshRequests.delete(map); throw error; }));
         const loaded = await meshRequests.get(map);
         return () => {
@@ -1674,7 +1675,7 @@
         };
       }
       async function enableLocalAscentMesh(map) {
-        const layout=map==='pearl'?JSON.parse(localStorage.getItem('pearl-location-editor-v1')):null;
+        const layout=['lotus','pearl'].includes(map)?JSON.parse(localStorage.getItem(map+'-location-editor-v1')):null;
         (await prepareOnlineAscentMesh(map,layout))();
       }
       function disableLocalAscentMesh() {
@@ -1960,10 +1961,62 @@
         }
         ascentGroup.add(havenScenery);
       }
+      const lotusLeaves=[];
+      let lotusTimes=[0,0],lotusClockOffset=0;
+      function syncLotusDoors(times,serverAt){lotusTimes=times;lotusClockOffset=serverAt-Date.now();}
+      const doorMaterials=new Map();
+function doorMaterial(color){
+  if(!doorMaterials.has(color)) doorMaterials.set(color,new THREE.MeshBasicMaterial({color,side:THREE.DoubleSide}));
+  return doorMaterials.get(color);
+}
+function doorPart(parent,geometry,color,x,y,z){
+  const mesh=new THREE.Mesh(geometry,doorMaterial(color));
+  mesh.position.set(x,y,z);parent.add(mesh);return mesh;
+}
+function panelBox(parent,x,y,z,w,h,d,color){
+  return doorPart(parent,new THREE.BoxGeometry(w,h,d),color,x,y,z);
+}
+function relief(parent,points,color,z,depth){
+  const shape=new THREE.Shape(points.map(([x,y])=>new THREE.Vector2(x,y)));
+  return doorPart(parent,new THREE.ExtrudeGeometry(shape,{depth,bevelEnabled:false}),color,0,0,z);
+}
+function buildDoor(index,x,y,z,angle){
+  const pivot=new THREE.Group();
+  pivot.position.set(x,y+.015,z);pivot.rotation.y=angle;ascentGroup.add(pivot);
+  const w=index?5.94:6.05,h=3.85;
+  panelBox(pivot,0,h/2,0,w,h,.36,0x354b42);
+  for(const sign of [1,-1]){
+    const face=new THREE.Group();face.rotation.y=sign<0?Math.PI:0;pivot.add(face);
+    const box=(x,y,z,w,h,d,color)=>panelBox(face,x,y,z,w,h,d,color);
+    for(const y of [.17,1.53,h-.16])box(0,y,.21,w-.04,.25,.18,0x67796b);
+    for(const side of [-1,1]){
+      box(side*(w/2-.13),h/2,.22,.22,h,.16,0x586d60);
+      for(let i=0;i<3;i++)box(side*(.27+i*.83),.87,.19,.72,1.02,.08,i%2?0x4e6656:0x566c59);
+      box(side*1.6,2.55,.21,2.25,1.61,.12,0x304e4b);
+      const points=[[.72,1.88],[2.57,1.88],[2.57,3.28],[1.44,3.16],[.84,2.66]].map(([x,y])=>[side*x,y]);
+      relief(face,points,0x337578,.29,.05);
+      relief(face,[[side*.85,1.95],[side*2.42,3.18],[side*1.73,2.94]],0x478d89,.35,.025);
+    }
+    const arch=[[0,3.69],[.62,3.26],[.94,2.84],[1,1.83],[-1,1.83],[-.94,2.84],[-.62,3.26]];
+    relief(face,arch,0x718274,.3,.11);
+    relief(face,arch.map(([x,y])=>[x*.82,1.85+(y-1.85)*.87]),0x344e49,.42,.055);
+    for(const [outer,inner,color,depth] of [[.61,.49,0x83998b,.49],[.49,.43,0x557c70,.50],[.43,.39,0x82b9a7,.51],[.39,.15,0x47605a,.52],[.15,.001,0x8ce1c9,.53]]){
+      doorPart(face,new THREE.RingGeometry(inner,outer,32),color,0,2.61,depth);
+    }
+    for(let i=0;i<12;i++){
+      const a=i*Math.PI/6;
+      const spoke=box(.27*Math.sin(a),2.61+.27*Math.cos(a),.525,.042,.17,.016,0x627e72);
+      spoke.rotation.z=-a;
+    }
+  }
+  lotusLeaves.push(pivot);
+}
+
       function buildMatchMap(id) {
         if (id === meshMap && testMeshWorld) {
           ascentGroup.add(testMeshWorld.visuals);
           mapTargetMeshes.push(testMeshWorld.visuals);
+          if(id==='lotus')LotusDoors.specs.forEach((d,i)=>buildDoor(i,d.x,d.y,d.z,d.angle));
           registerMapObjects(id);
           buildRoundObjects(id);
           for (const [name, polygon] of Object.entries(gameGround.maps[id].plant)) {
@@ -2179,24 +2232,25 @@
         }
       }
 window.setModeMaps=function(mode,select,wanted){
-  const list=mode==='duel'?[['arenaA','난투 A'],['arenaB','난투 B'],['arenaC','난투 C']]:[['ascent','어센트'],['haven','헤이븐'],['pearl','펄']];
+  const list=mode==='duel'?[['arenaA','난투 A'],['arenaB','난투 B'],['arenaC','난투 C']]:[['ascent','어센트'],['haven','헤이븐'],['pearl','펄'],['lotus','로터스']];
   select.replaceChildren(...list.map(([value,label])=>new Option(label,value)));
   select.value=list.some(([v])=>v===wanted)?wanted:list[0][0];
 };
       let activeMap = 'ascent';
       buildMatchMap('ascent');
       function selectMap(id, force = false) {
-        const next = ['pearl','haven','range','arenaA','arenaB','arenaC'].includes(id) ? id : 'ascent';
+        const next = ['lotus','pearl','haven','range','arenaA','arenaB','arenaC'].includes(id) ? id : 'ascent';
         document.querySelector('.room-map-card h3').textContent = next.toUpperCase();
-        const arenaDescription={arenaA:'세 갈래 진입로',arenaB:'넓은 측면 우회로',arenaC:'중앙 구조물을 둘러싼 순환 통로'};
+        const arenaDescription={lotus:'A · B · C 사이트 / 로터스',arenaA:'세 갈래 진입로',arenaB:'넓은 측면 우회로',arenaC:'중앙 구조물을 둘러싼 순환 통로'};
         document.querySelector('.room-map-card p').textContent = arenaDescription[next] || (next === 'pearl' ? 'A · B 사이트 / 펄' : next === 'haven' ? 'A · B · C 사이트 / 헤이븐' : 'A · B 사이트 / 어센트');
         for(const id of ['radar-map-name','room-map-name']) document.getElementById(id).textContent=next.toUpperCase();
         document.querySelector('.room-map-graphic').hidden=next!=='ascent';
-        document.querySelector('[onclick^="window.teleportTo"]').parentElement.parentElement.hidden=next==='haven'||next==='pearl';
+        document.querySelector('[onclick^="window.teleportTo"]').parentElement.parentElement.hidden=['lotus','haven','pearl'].includes(next);
         if (activeMap === next && !force) return;
         activeMap = next;
         camera.far = next === 'pearl' ? 550 : 230;
         camera.updateProjectionMatrix();
+        lotusLeaves.length=0;lotusTimes=[0,0];lotusClockOffset=0;
         mapObjects.clear();
         if(ascentLandmarks)ascentGroup.remove(ascentLandmarks);
         if(havenScenery)ascentGroup.remove(havenScenery);
@@ -3270,6 +3324,7 @@ window.setModeMaps=function(mode,select,wanted){
         bots.forEach(b => scene.remove(b.group));
         bots.length = 0;
 
+        if(activeMap==='lotus'&&!window.MP.active)lotusTimes=[0,0];
         const isAtk = roomState.playerSide === 'attack';
         const [x,z,y]=gameGround.spawnPoint?.(activeMap,isAtk?'attack':'defense') ??
           map.labels[isAtk?'Attacker Side Spawn':'Defender Side Spawn'].slice(0,2);
@@ -3687,6 +3742,7 @@ window.setModeMaps=function(mode,select,wanted){
         hudText(hudElement('hud-score-enemy'), matchState.enemyScore);
         hudText(hudElement('hud-round-label'), dm?'데스매치 · 40킬':`ROUND ${matchState.round} // ${matchState.phase.toUpperCase()}`);
 
+        if(activeMap==='lotus'&&!window.MP.active)lotusTimes=[0,0];
         const isAtk = roomState.playerSide === 'attack';
         const roleEl = hudElement('hud-team-role');
         hudText(roleEl, dm ? '개인전' : isAtk ? 'ATTACKERS (공격팀)' : 'DEFENDERS (수비팀)');
@@ -4053,8 +4109,8 @@ window.setModeMaps=function(mode,select,wanted){
         e?.stopPropagation();
         const mode=document.getElementById('mode-choice').value;
         const map=document.getElementById('map-choice').value;
-        if(mode!=='normal'||!['ascent','haven','pearl'].includes(map)){
-          window.MP.status('서버 없는 AI 게임은 일반전과 어센트/헤이븐/펄을 선택하세요.',true);
+        if(mode!=='normal'||!['ascent','haven','pearl','lotus'].includes(map)){
+          window.MP.status('서버 없는 AI 게임은 일반전과 어센트/헤이븐/펄/로터스를 선택하세요.',true);
           return;
         }
         window.MP.disconnect();
@@ -4064,7 +4120,7 @@ window.setModeMaps=function(mode,select,wanted){
         document.querySelectorAll('#buy-shop-overlay button[onclick*="buyItem"] > span:last-child').forEach(price=>{
           if(price.dataset.original!==undefined)price.textContent=price.dataset.original;
         });
-        if (['ascent','haven','pearl'].includes(map)) {
+        if (['ascent','haven','pearl','lotus'].includes(map)) {
           if (preparingLocalAscent) return;
           preparingLocalAscent = true;
           try {
@@ -5046,6 +5102,12 @@ window.setModeMaps=function(mode,select,wanted){
       };
 
       window.toggleAscentDoor = function () {
+        if(activeMap==='lotus'){
+          const i=LotusDoors.nearby(player.pos),now=Date.now()+lotusClockOffset;
+          if(i<0||now-lotusTimes[i]<10000)return false;
+          if(window.MP.active)window.MP.send({type:'use_door',id:i});else lotusTimes[i]=now;
+          return true;
+        }
         let nearest = null;
         let minDist = 3.0;
         blastDoors.forEach(d => {
@@ -5898,6 +5960,7 @@ window.setModeMaps=function(mode,select,wanted){
             if(isBuy)gameGround.stopAtGate(activeMap,roomState.playerSide,oldX,oldZ,player.pos,.62);
             GameMovement.collision(player.vel,dx,dz,player.pos.x-oldX,player.pos.z-oldZ);
 
+            if(activeMap==='lotus')LotusDoors.collide(player.pos,player.footY,lotusTimes,Date.now()+lotusClockOffset);
             const sup = getSurfaceSupport(player.pos.x, player.pos.z, player.footY);
             player.callout = sup.callout;
 
@@ -6035,7 +6098,8 @@ window.setModeMaps=function(mode,select,wanted){
               b.group.position.x += toTarget.x * botSpeed * dt;
               b.group.position.z += toTarget.z * botSpeed * dt;
               resolveCollisions3D(b.group.position, b.footY, 0.55, false, 'attack');
-              const sup = getSurfaceSupport(b.group.position.x, b.group.position.z, b.footY);
+              if(activeMap==='lotus')LotusDoors.collide(player.pos,player.footY,lotusTimes,Date.now()+lotusClockOffset);
+            const sup = getSurfaceSupport(b.group.position.x, b.group.position.z, b.footY);
               b.stride=(b.stride||0)+Math.hypot(b.group.position.x-prevX,b.group.position.z-prevZ);
               if(b.stride>=1.9){b.stride%=1.9;gameSound('step',b.group.position.x,b.group.position.z,false,sup.y+.12);}
               b.footY = sup.y;
@@ -6229,6 +6293,7 @@ window.setModeMaps=function(mode,select,wanted){
         const pctEl = document.getElementById('spike-action-pct');
         const lblEl = document.getElementById('spike-action-label');
 
+        if(activeMap==='lotus'&&!window.MP.active)lotusTimes=[0,0];
         const isAtk = roomState.playerSide === 'attack';
         if (player.alive && matchState.phase === 'combat' && isAtk && inSite) {
           promptEl.textContent = `[스파이크] 버튼 또는 [4/F] 키를 길게 눌러 ${inSite} 사이트에 스파이크 설치 (4초)`;
@@ -6563,6 +6628,7 @@ window.setModeMaps=function(mode,select,wanted){
 
       function animate(now) {
         requestAnimationFrame(animate);
+        lotusLeaves.forEach((leaf,i)=>leaf.rotation.y=LotusDoors.angle(i,lotusTimes[i],Date.now()+lotusClockOffset));
         fitGameFrame(matchState.inMatch);
         const frameMs = now - prevTime;
         const dt = Math.min(0.05, frameMs / 1000);
@@ -6679,7 +6745,7 @@ window.setModeMaps=function(mode,select,wanted){
         previousRenderWasMatch=matchState.inMatch;
       }
 
-      window.MP.install({prepareOnlineAscentMesh,disableAscentMesh:disableLocalAscentMesh,syncLoot,syncBlastVisual,spikeRoundResult,stopSpikeClip,gameSound,afterScopedShot,syncMapObjects,selectMap,resetChat,appendChat,roomState,matchState,player,bots,scene,spikeMesh,barrierGroup,gunGroup,muzzleFlashMesh,viewmodel,gameSpikeSiteAt,sfx,
+      window.MP.install({prepareOnlineAscentMesh,disableAscentMesh:disableLocalAscentMesh,syncLoot,syncBlastVisual,spikeRoundResult,stopSpikeClip,gameSound,afterScopedShot,syncMapObjects,syncLotusDoors,selectMap,resetChat,appendChat,roomState,matchState,player,bots,scene,spikeMesh,barrierGroup,gunGroup,muzzleFlashMesh,viewmodel,gameSpikeSiteAt,sfx,
         createTacticalBotMesh,setEnemyOutline,spawnBulletTracer,spawnHitBurst,drawLocalShot,currentMuzzlePosition,recordCameraVisual,
         cloneWeaponInstance,WEAPON_CATALOG,getActiveWeapon,startNewRound,
         updateHUD,flashDamage,showHitmarker,showRoundBanner,announceRoundResult,announceMatchResult,announceSpikeElimination,addKillFeed,syncCheatPermissionUI,
@@ -7110,6 +7176,7 @@ window.setModeMaps=function(mode,select,wanted){
           window.removeEventListener('keyup',blockLoadingKeys,true);
           refreshInputUI();syncCheatPermissionUI();
           requestAnimationFrame(animate);
+        lotusLeaves.forEach((leaf,i)=>leaf.rotation.y=LotusDoors.angle(i,lotusTimes[i],Date.now()+lotusClockOffset));
         }
         skip.addEventListener('click',()=>{
           if(stage!=='models'||skip.disabled||entered)return;

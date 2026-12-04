@@ -18,7 +18,7 @@ window.createFirebasePeer=function(mp){
   const release=l=>{if(!l)return;connectionEpoch++;diagnostics=null;links.delete(l.id);clearTimeout(l.timeout);clearTimeout(l.disconnectTimer);l.unsubscribe?.();l.pc.close();};
   function post(from,data){
     if(from===uid&&data.type==='start'){
-      try{data={...data,pearlLayout:JSON.parse(localStorage.getItem('pearl-location-editor-v1'))};}catch{}
+      try{data={...data,lotusLayout:JSON.parse(localStorage.getItem('lotus-location-editor-v1')),pearlLayout:JSON.parse(localStorage.getItem('pearl-location-editor-v1'))};}catch{}
     }
     worker?.postMessage({type:'packet',from,local:from===uid,data});}
   function transmit(l,data,encoded){
@@ -389,7 +389,7 @@ window.createFirebasePeer=function(mp){
     document.addEventListener('visibilitychange',visible);
     cleanups.push(()=>{window.removeEventListener('online',refresh);window.removeEventListener('pageshow',refresh);document.removeEventListener('visibilitychange',visible);});
     lease=setInterval(refresh,30000);
-    const hostRuntime = new URL('host-runtime.js?standalone=1&v=pearl-map1', document.baseURI);
+    const hostRuntime = new URL('host-runtime.js?standalone=1&v=lotus-map1', document.baseURI);
     hostRuntime.searchParams.set('ascent-mesh-test','1');
     worker=new Worker(hostRuntime);
     worker.onerror=()=>status('방장 경기 엔진 실행 실패');

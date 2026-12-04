@@ -1,7 +1,7 @@
 /* Dedicated browser worker: uses the same room engine as Render. */
 'use strict';
 self.window=self;
-importScripts('match-plans.js?v=audio22','config.js?v=pearl-map1','shotgun-pellets.js','shooting-spread.js?v=weapon-leg-values2','melee-rules.js','server/room-core.js?v=pearl-map1');
+importScripts('lotus-doors.js','match-plans.js?v=audio22','config.js?v=lotus-map1','shotgun-pellets.js','shooting-spread.js?v=weapon-leg-values2','melee-rules.js','server/room-core.js?v=lotus-map1');
 self.module={exports:{}};
 importScripts('server/hit-registry.js?v=remote-pose-sync');
 const registry=self.module.exports;
@@ -12,7 +12,7 @@ let core=null,room=null,timer=null;
 const useAscentMesh = new URL(self.location.href).searchParams.get('ascent-mesh-test') === '1';
 const ground = { ...AscentGround };
 let ascentReady, startingAscent = false;
-const modelMaps = ['ascent','haven','pearl'];
+const modelMaps = ['ascent','haven','pearl','lotus'];
 function prepareAscent() {
   return ascentReady ??= loadTestGround('ascent').then(attach => {
     Object.assign(ground,attach({...ground}));
@@ -34,11 +34,11 @@ function prepareHaven() {
     return false;
   });
 }
-let pearlReady;
+const editableModels=new Map();
 function prepareMap(map,layout){
-  if(map==='pearl'){
-    pearlReady??=loadTestGround(map).catch(error=>{pearlReady=null;throw error;});
-    return pearlReady.then(attach=>{Object.assign(ground,attach({...ground},layout));return true;}).catch(()=>false);
+  if(map==='pearl'||map==='lotus'){
+    if(!editableModels.has(map))editableModels.set(map,loadTestGround(map).catch(error=>{editableModels.delete(map);throw error;}));
+    return editableModels.get(map).then(attach=>{Object.assign(ground,attach({...ground},layout));return true;}).catch(()=>false);
   }
   return map==='haven'?prepareHaven():prepareAscent();}
 const forbidden=new Set(['create','join','resume','leave','start','host_opt','host_signal','host_input','host_output','host_abort','host_finish']);
@@ -71,14 +71,15 @@ onmessage=ev=>{
       send(c,{type:'resume_failed',message:'재접속 인증이 만료되었습니다.'});return;
     }
     if (useAscentMesh && modelMaps.includes(c.room?.map) && data.type === 'start' &&
-        c.room.host === c.id && !c.room.started && (c.room.map==='pearl'||!ground.geometryVersion?.(c.room.map))) {
+        c.room.host === c.id && !c.room.started && (['pearl','lotus'].includes(c.room.map)||!ground.geometryVersion?.(c.room.map))) {
       if (startingAscent) return;
       startingAscent = true;
       const currentRoom = c.room;
       send(c,{type:'status',message:'Firebase 연결 완료 · 3D 맵 준비 중…'});
       const requestedMap=currentRoom.map;
+      if(requestedMap==='lotus')currentRoom.lotusLayout=data.lotusLayout||undefined;
       if(requestedMap==='pearl')currentRoom.pearlLayout=data.pearlLayout||undefined;
-      void prepareMap(requestedMap,currentRoom.pearlLayout).then(ready => {
+      void prepareMap(requestedMap,requestedMap==='lotus'?currentRoom.lotusLayout:currentRoom.pearlLayout).then(ready => {
         startingAscent = false;
         if (c.closed || c.room !== currentRoom || currentRoom.host !== c.id || currentRoom.started) return;
         if (currentRoom.map !== requestedMap) return;
@@ -129,13 +130,13 @@ function detach(c,immediate){
 
 async function loadTestGround(map) {
   if (!self.THREE?.GLTFLoader) importScripts('vendor/ascent-gltf-r128.js');
-  const [{ createAscentMeshWorld }, { withAscentGeometry, withPearlGeometry, PEARL_MODEL_OFFSET, withHavenGeometry, HAVEN_MODEL_OFFSET, ASCENT_MODEL_OFFSET }, { ascentGeometryQueries }, response] =
+  const [{ createAscentMeshWorld }, { withAscentGeometry, withLotusGeometry, withPearlGeometry, PEARL_MODEL_OFFSET, withHavenGeometry, HAVEN_MODEL_OFFSET, ASCENT_MODEL_OFFSET }, { ascentGeometryQueries }, response] =
     await Promise.all([import('./ascent-mesh-world.mjs'), import('./ascent-room-ground.mjs'),
       import('./ascent-geometry-queries.mjs'), fetch('assets/maps/'+map+'-optimized-v1.glbz'+(map==='haven'?'?v=debris2':''))]);
   if (!response.ok || !response.body) throw Error('Ascent model unavailable');
   const buffer = await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
   const { scene } = await new Promise((ok, fail) => new THREE.GLTFLoader().parse(buffer, '', ok, fail));
-  const world = createAscentMeshWorld(THREE, scene, { map, offset: map==='pearl'?PEARL_MODEL_OFFSET:map==='haven'?HAVEN_MODEL_OFFSET:ASCENT_MODEL_OFFSET, render: false, radius: .38 });
+  const world = createAscentMeshWorld(THREE, scene, { map, offset: map==='lotus'?[-60,0,0]:map==='pearl'?PEARL_MODEL_OFFSET:map==='haven'?HAVEN_MODEL_OFFSET:ASCENT_MODEL_OFFSET, render: false, radius: .38 });
   const queries=ascentGeometryQueries(THREE,world);
-  return (legacy,layout) => (map==='pearl'?withPearlGeometry:map==='haven'?withHavenGeometry:withAscentGeometry)(legacy,queries,layout);
+  return (legacy,layout) => (map==='lotus'?withLotusGeometry:map==='pearl'?withPearlGeometry:map==='haven'?withHavenGeometry:withAscentGeometry)(legacy,queries,layout);
 }

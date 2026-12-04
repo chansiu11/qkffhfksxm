@@ -14,7 +14,7 @@ const deathmatch=r=>r.mode==='deathmatch';
 const DEATHMATCH_KILL_GOAL=40;
 const DEATHMATCH_DURATION_MS=9*60*1000;
 const RESPAWN_DELAY_MS=1500;
-const mapsFor=r=>duel(r)?['arenaA','arenaB','arenaC']:['ascent','haven','pearl'];
+const mapsFor=r=>duel(r)?['arenaA','arenaB','arenaC']:['ascent','haven','pearl','lotus'];
 function configure(r,mode,map){
   r.mode=modes.includes(mode)?mode:'normal';
   r.map=mapsFor(r).includes(map)?map:mapsFor(r)[0];
@@ -119,7 +119,7 @@ function createRoom(c, msg) {
     r.normalRounds=r.winRounds;
     configure(r,msg.mode,msg.map);
     const candidates=mapsFor(r);
-    r.map=candidates[Math.floor(Math.random()*candidates.length)];
+    if(!candidates.includes(msg.map))r.map=candidates[Math.floor(Math.random()*candidates.length)];
     rooms.set(code, r);
   }
   const team = roomUsers(r).filter(p => p.team === 'attack').length <= roomUsers(r).filter(p => p.team === 'defense').length ? 'attack' : 'defense';
@@ -155,6 +155,7 @@ function resumeRoom(c, msg) {
   broadcastLobby(r);
 }
 function resetRound(r) {
+  r.lotusDoors=r.map==='lotus'?[0,0]:undefined;
   r.objects=Object.fromEntries(Object.entries(ground.interactives[r.map]||{}).map(([id,item])=>[id,{hp:item.hp,closed:false}]));
   r.phase = 'buy';
   r.until = Date.now() + (r.round === 1 ? 21000 : 16000);
@@ -435,6 +436,11 @@ function receive(c,m) {
   if (m.type === 'create' || m.type === 'join') { createRoom(c,m); return; }
   const r=c.room, p=r?.players.get(c.id);
   if (!r || !p) return;
+  if (m.type==='use_door' && r.map==='lotus'){
+    const i=LotusDoors.nearby(p),now=Date.now();
+    if(r.started&&p.alive&&['buy','combat','planted'].includes(r.phase)&&i>=0&&m.id===i&&now-(r.lotusDoors[i]||0)>=10000)r.lotusDoors[i]=now;
+    return;
+  }
   if (m.type==='use_door') {
     const item=Object.hasOwn(ground.interactives[r.map],m.id) && ground.interactives[r.map][m.id];
     const door=r.objects?.[m.id];
@@ -563,6 +569,7 @@ function receive(c,m) {
           next.x=p.x;next.z=p.z;break;
         }
       }
+      if(r.map==='lotus')LotusDoors.collide(next,footY,r.lotusDoors,now);
       const distance=Math.hypot(next.x-p.x,next.z-p.z),dy=footY-p.footY;
       p.x=next.x;p.z=next.z;p.y=footY+eyeOffset;p.footY=footY;
       if(typeof m.audioRunning==='boolean'){
@@ -693,7 +700,7 @@ function snapshot(r) {
   const now=Date.now();
   // Quantize positions to centimetres, enough for FPS interpolation and smaller packets.
   const q=n=>Math.round(n*100)/100;
-  return {type:'state',mode:r.mode,mapGeometry:ground.geometryVersion?.(r.map),pearlLayout:r.map==='pearl'?r.pearlLayout:undefined,objects:r.objects,serverAt:now,code:r.code,round:r.round,phase:r.phase,timer:q(Math.max(0,(r.until-now)/1000)),
+  return {type:'state',mode:r.mode,mapGeometry:ground.geometryVersion?.(r.map),lotusDoors:r.lotusDoors,lotusLayout:r.map==='lotus'?r.lotusLayout:undefined,pearlLayout:r.map==='pearl'?r.pearlLayout:undefined,objects:r.objects,serverAt:now,code:r.code,round:r.round,phase:r.phase,timer:q(Math.max(0,(r.until-now)/1000)),
     scores:r.scores,host:r.host,winRounds:r.winRounds,spike:r.spike,blast:r.blast||null,carrier:r.carrier,drops:r.drops,
     players:roomUsers(r).map(p=>({id:p.id,kills:r.mode==='deathmatch'?p.kills:undefined,deaths:r.mode==='deathmatch'?p.deaths:undefined,life:p.life,respawnIn:p.respawnAt&&!p.alive?q(Math.max(0,(p.respawnAt-now)/1000)):undefined,name:p.name,team:p.team,moveAck:p.moveAck,x:q(p.x),y:q(p.y),z:q(p.z),footY:q(p.footY),yaw:q(p.yaw),pitch:q(p.pitch),spikeSelected:!!p.spikeSelected,aiming:!!p.aiming,hp:p.hp,armor:p.armor,alive:p.alive,credits:p.credits,inventory:p.inventory,weapon:p.weapon,mag:p.mag,reserve:p.reserve,reloading:p.reloading,reloadWeapon:p.reloadWeapon,spikeAction:spikeAction(r,p,now)}))};
 }

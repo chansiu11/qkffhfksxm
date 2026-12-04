@@ -145,6 +145,12 @@ const havenGates = [
   ["z",-7.82,49.88,55.13,"attack",1.18]
 ];
 export const PEARL_MODEL_OFFSET=[-48,0,0];
+export function getLotusLayout(){return {"map": "lotus", "sites": {"A": [25.79, 55.24, 3], "B": [7.11, -2.82, 2], "C": [2.33, -45.51, 2.64]}, "plant": {"A": [[28.81, 52.24], [28.79, 58.26], [22.77, 58.24], [22.79, 52.22]], "B": [[9.03, -4.73], [9.02, -0.9], [5.19, -0.91], [5.2, -4.74]], "C": [[5.07, -48.23], [5.06, -42.76], [-0.42, -42.78], [-0.4, -48.25]]}, "spawns": {"attack": [-42, 18, 3.02], "defense": [44, 32, 5.27]}, "gates": []};}
+export function withLotusGeometry(legacy,mesh,layout){
+  const defaults=getLotusLayout(), settings=layout?.map==='lotus'?layout:defaults;
+  const spawns={'Attacker Side Spawn':settings.spawns.attack,'Defender Side Spawn':settings.spawns.defense};
+  return withSiteGeometry(legacy,mesh,'lotus',defaults.sites,settings.plant||defaults.plant,spawns,settings.gates);
+}
 export function getPearlLayout(){
   return {map:'pearl',sites:{A:[29.6,48.4,3],B:[18.3,-38.1,2.5]},
     plant:{A:[[21.21,40.53],[37.96,40.53],[37.96,49.52],[35.09,52.29],[25.28,52.29],[25.28,56.24],[21.21,56.24]],B:[[10.61,-44.05],[25.89,-44.05],[25.89,-32.19],[12.86,-32.19],[12.86,-34.48],[10.61,-34.48]]},

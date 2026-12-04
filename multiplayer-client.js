@@ -512,7 +512,7 @@
       a.updateHUD();
     },
     stageGeometryState(state) {
-      if (!['ascent-model-v1','haven-model-v1','pearl-model-v1'].includes(state.mapGeometry)) {
+      if (!['ascent-model-v1','haven-model-v1','pearl-model-v1','lotus-model-v1'].includes(state.mapGeometry)) {
         this.status('지원하지 않는 3D 맵 버전입니다. 새로고침한 뒤 다시 연결하세요.', true);
         return;
       }
@@ -524,7 +524,7 @@
       const pending = { code: state.code, state };
       this.pendingGeometry = pending;
       this.status('3D 맵을 준비하는 중…');
-      this.api.prepareOnlineAscentMesh(state.mapGeometry.split('-')[0],state.pearlLayout||null).then(apply => {
+      this.api.prepareOnlineAscentMesh(state.mapGeometry.split('-')[0],state.lotusLayout||state.pearlLayout||null).then(apply => {
         if (this.pendingGeometry !== pending || this.roomCode !== pending.code || !this.active) return;
         apply();
         this.meshGeometryReady = true;
@@ -551,7 +551,7 @@
         this.stageGeometryState(state);
         return;
       }
-      if (state.mapGeometry && !['ascent-model-v1','haven-model-v1','pearl-model-v1'].includes(state.mapGeometry)) return;
+      if (state.mapGeometry && !['ascent-model-v1','haven-model-v1','pearl-model-v1','lotus-model-v1'].includes(state.mapGeometry)) return;
       if (!state.mapGeometry && this.meshGeometryReady) {
         this.meshGeometryReady = false;
         this.api.disableAscentMesh();
@@ -616,6 +616,7 @@
       } else a.spikeMesh.visible = false;
       if(state.blast)a.syncBlastVisual?.(state.blast,state.serverAt);
       a.syncMapObjects?.(state.objects);
+      if(state.lotusDoors)a.syncLotusDoors?.(state.lotusDoors,state.serverAt);
       a.barrierGroup.visible = state.phase === 'buy';
       const skip = document.getElementById('hud-skip-buy-btn');
       if (skip) skip.classList.toggle('hidden', !a.roomState.isHost || state.phase !== 'buy');
