@@ -1,7 +1,7 @@
 /* Dedicated browser worker: uses the same room engine as Render. */
 'use strict';
 self.window=self;
-importScripts('lotus-doors.js?v=rotation-audio3','match-plans.js?v=audio22','config.js?v=lotus-map1','shotgun-pellets.js','shooting-spread.js?v=weapon-leg-values2','melee-rules.js','server/room-core.js?v=round-end-6s1');
+importScripts('lotus-doors.js?v=rotation-audio3','match-plans.js?v=audio22','config.js?v=lotus-map1','shotgun-pellets.js','shooting-spread.js?v=weapon-leg-values2','melee-rules.js','server/room-core.js?v=match-final-audio2');
 self.module={exports:{}};
 importScripts('server/hit-registry.js?v=remote-pose-sync');
 const registry=self.module.exports;
