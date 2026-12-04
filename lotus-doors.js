@@ -3,7 +3,9 @@ globalThis.LotusDoors=(()=>{
     {x:-4.525,z:52.06,y:3,w:6.05,angle:Math.PI/2,buttons:[[-7.47,55.11],[-1.25,49.02]]},
     {x:-11.946,z:-16.50,y:1.5,w:5.94,angle:0,buttons:[[-7.88,-15.5],[-16.98,-17.46]]}
   ];
-  const durationMs=11880;
+  // MP3 starts with a short lead-in, then a closing accent near 10.25s.
+  const durationMs=11880,motionStartMs=250,motionEndMs=10250;
+  const ease=t=>t*t*t*(10+t*(-15+6*t));
   function startedAt(state){return typeof state==='number'?state:Number(state?.started)||0;}
   function turn(state){return typeof state==='object'&&state?Number(state.turn)||0:0;}
   function canStart(state,now){const at=startedAt(state);return !at||now-at>=durationMs;}
@@ -11,8 +13,9 @@ globalThis.LotusDoors=(()=>{
   function angle(i,state,now){
     const at=startedAt(state);
     if(!at)return specs[i].angle;
-    const t=Math.max(0,Math.min(1,(now-at)/durationMs));
-    const eased=t**3*(10+t*(-15+6*t));
+    const t=Math.max(0,Math.min(1,(now-at-motionStartMs)/(motionEndMs-motionStartMs)));
+    // Two eased 90-degree arcs, joined with zero dwell time.
+    const eased=t<=.5?.5*ease(t*2):.5+.5*ease(t*2-1);
     return specs[i].angle-Math.PI*(turn(state)+eased);
   }
   function nearby(p){
@@ -28,5 +31,5 @@ globalThis.LotusDoors=(()=>{
       p.x+=s*push;p.z+=c*push;
     });
   }
-  return {specs,angle,nearby,collide,durationMs,startedAt,canStart,begin};
+  return {specs,angle,nearby,collide,durationMs,motionStartMs,motionEndMs,startedAt,canStart,begin};
 })();
