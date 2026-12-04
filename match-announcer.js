@@ -3,6 +3,8 @@ window.MatchAnnouncer = (() => {
   // Each recording supplies a cue key, a settings label, and a bundled MP3 path.
   const recordingPrefix = "audio/announcer/YTDown.com_YouTube_Media_gk91SHnxFrs_발로란트-한국어-나레이션-효과음-모음_001_1080p_";
   const recordings = [
+    {key:"roundWin",label:"라운드 승리 음악",path:"audio/2026-12-04 19-56-31_[cut_7sec].mp3"},
+    {key:"roundLoss",label:"라운드 패배 음악",path:"audio/2026-12-04 19-58-52_[cut_7sec].mp3"},
     {key:"matchWin",label:"대전 승리 음악",path:"audio/YTDown.com_YouTube_Media_gk91SHnxFrs_발로란트-한국어-나레이션-효과음-모음_001_1080p_[cut_9sec].mp3",fallbackPath:"audio/2026-12-04 19-56-31_[cut_7sec].mp3"},
     {key:"matchLoss",label:"대전 패배 음악",path:"audio/YTDown.com_YouTube_Media_gk91SHnxFrs_발로란트-한국어-나레이션-효과음-모음_001_1080p_[cut_10sec].mp3",fallbackPath:"audio/2026-12-04 19-58-52_[cut_7sec].mp3"},
     {key:"thirty",label:"30초 남음",path:"audio/YTDown.com_YouTube_Media_gk91SHnxFrs_발로란트-한국어-나레이션-효과음-모음_001_1080p_[cut_2sec] (9).mp3"},
