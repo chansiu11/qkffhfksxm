@@ -185,7 +185,10 @@ function withSiteGeometry(legacy,mesh,id,sites,plant,spawns,gates) {
     maps: {...legacy.maps, [id]:{...legacy.maps[id],labels,sites:sites,plant:plant,
       routes:{attack:routes('Attacker'),defense:routes('Defender')},outlines:[],blockers:[]}},
     gates: {...legacy.gates,[id]:gates},
-    interactives: {...legacy.interactives,[id]:{}},
+    // The Lotus A-Link opening is derived from the existing entry/antechamber mesh.
+    interactives: {...legacy.interactives,[id]:id==='lotus'?{
+      LOTUS_A_LINK_WALL:{box:[3.0,5.32,2.98,5.72,28.28,28.66],hp:400,kind:'stone'}
+    }:{}},
     geometryVersion: map => matches(map) ? id+'-model-v1' : legacy.geometryVersion?.(map),
     stopAtGate(map,...args){return matches(map)?stopAtMeshGate(planes,...args):legacy.stopAtGate(map,...args);},
     height(map,x,z){if(!matches(map))return legacy.height(map,x,z);const y=ground(x,z);return Number.isFinite(y)?y:-5;},
