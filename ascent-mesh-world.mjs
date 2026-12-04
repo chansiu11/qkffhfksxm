@@ -537,7 +537,26 @@ function resolveMovement(from, to, stepHeight = 0) {
 }
 let visuals=null;
 if(render && map==='lotus'){
-  model.traverse(mesh=>{if(mesh.isMesh)mesh.material.side=T.DoubleSide;});
+  const adjusted=new Set();
+  model.traverse(mesh=>{
+    if(!mesh.isMesh)return;
+    const mat=mesh.material;
+    mat.side=T.DoubleSide;
+    if(adjusted.has(mat))return;
+    adjusted.add(mat);
+    mat.onBeforeCompile=shader=>{
+      shader.fragmentShader=shader.fragmentShader.replace('#include <encodings_fragment>', `
+        #include <encodings_fragment>
+        vec3 rgb=clamp(gl_FragColor.rgb,0.0,1.0);
+        float hi=max(rgb.r,max(rgb.g,rgb.b));
+        float lo=min(rgb.r,min(rgb.g,rgb.b));
+        float white=smoothstep(.78,.97,lo)*(1.0-smoothstep(.04,.16,hi-lo));
+        vec3 lifted=rgb*(1.0+.35*(1.0-hi));
+        gl_FragColor.rgb=mix(lifted,lifted*vec3(.88,.89,.90),white);
+      `);
+    };
+    mat.needsUpdate=true;
+  });
   visuals=model;
 }else if(render)visuals=renderBatches(entries);
 return { hitDistance, resolveMovement, collisionMeshCount: entries.length, resolve, surfaceBelow, supportBelow, visuals };
