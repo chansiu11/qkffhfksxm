@@ -535,5 +535,10 @@ function resolveMovement(from, to, stepHeight = 0) {
   }
   return { position, floor, wall, ceiling };
 }
-return { hitDistance, resolveMovement, collisionMeshCount: entries.length, resolve, surfaceBelow, supportBelow, visuals: render ? renderBatches(entries) : null };
+let visuals=null;
+if(render && map==='lotus'){
+  model.traverse(mesh=>{if(mesh.isMesh)mesh.material.side=T.DoubleSide;});
+  visuals=model;
+}else if(render)visuals=renderBatches(entries);
+return { hitDistance, resolveMovement, collisionMeshCount: entries.length, resolve, surfaceBelow, supportBelow, visuals };
 }
