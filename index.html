@@ -3136,6 +3136,10 @@ window.setModeMaps=function(mode,select,wanted){
             hand: model.getObjectByName('HandL'),
             support: model.getObjectByName('HandR'),
             rightPalm: new THREE.Vector3(-.036,-.064,.072), leftPalm: new THREE.Vector3(.036,-.064,.072),
+            knifeKnuckles:['Index2L','Pinky2L','Middle1L','Middle2L','Middle3L'].map(n=>model.getObjectByName(n)),
+            knifePoints:Array.from({length:5},()=>new THREE.Vector3()),
+            knifeAxis:new THREE.Vector3(),knifeNormal:new THREE.Vector3(),knifeSide:new THREE.Vector3(),
+            knifeBasis:new THREE.Matrix4(),knifeFrame:new THREE.Quaternion(),knifePalm:new THREE.Vector3(),
             mainArm: ['ForearmL','UpperArmL'].map(name=>model.getObjectByName(name)),
             supportArm: ['ForearmR','UpperArmR'].map(name=>model.getObjectByName(name)),
             gripPoint: new THREE.Vector3(), target: new THREE.Vector3(),
@@ -3195,6 +3199,27 @@ window.setModeMaps=function(mode,select,wanted){
         }
       }
 
+      function alignKnifeHand(rig,weapon){
+        if(rig.knifeKnuckles.some(b=>!b))return rig.rightPalm;
+        const hand=rig.hand,pts=rig.knifePoints;
+        rig.knifeKnuckles.forEach((bone,i)=>hand.worldToLocal(bone.getWorldPosition(pts[i])));
+        const [index,pinky,base,hinge,tip]=pts;
+        const axis=rig.knifeAxis.subVectors(index,pinky).normalize();
+        rig.knifePalm.copy(base).lerp(tip,.5).lerp(hinge,.25);
+        const radial=rig.knifeNormal.copy(rig.knifePalm).negate();
+        radial.addScaledVector(axis,-axis.dot(radial)).normalize();
+        const side=rig.knifeSide.crossVectors(axis,radial);
+        rig.knifeFrame.setFromRotationMatrix(rig.knifeBasis.makeBasis(radial,side,axis)).invert();
+        axis.set(0,0,-1);radial.set(.62,-.78,0).normalize();side.crossVectors(axis,radial);
+        rig.correction.setFromRotationMatrix(rig.knifeBasis.makeBasis(radial,side,axis));
+        weapon.parent.getWorldQuaternion(rig.parentRotation);
+        rig.correction.premultiply(rig.parentRotation).multiply(rig.knifeFrame);
+        hand.parent.getWorldQuaternion(rig.parentRotation).invert();
+        hand.quaternion.copy(rig.parentRotation).multiply(rig.correction);
+        hand.updateWorldMatrix(false,true);
+        return rig.knifePalm;
+      }
+
       function placeHeldCharacterWeapon(bot, rig, twoHanded, knife) {
         const weapon=bot.hold.children[0];
         if (!weapon?.userData.inspectGrip || !rig.hand || !rig.mainArm[1]) return;
@@ -3205,7 +3230,8 @@ window.setModeMaps=function(mode,select,wanted){
         // Rotate the reach from the animated shoulder, in the same local frame as the camera.
         rig.mainArm[1].getWorldPosition(rig.point);
         bot.group.worldToLocal(rig.point);
-        const reach=knife?.29:.32+.05*aim;
+        const pistol=bot.weapon?.slot==='secondary' && bot.weapon.id!=='shorty';
+        const reach=knife?.29:(pistol?.44:.39)+.04*aim;
         const rise=knife?-.22:-.11+.07*aim;
         rig.point.x+=knife?.02-slash*.18:-.07-.04*aim;
         rig.point.y+=rise*Math.cos(pitch)+reach*Math.sin(pitch);
@@ -3215,9 +3241,11 @@ window.setModeMaps=function(mode,select,wanted){
         bot.hold.position.copy(rig.point).sub(rig.gripPoint);
         bot.hold.updateWorldMatrix(true,true);
         weapon.localToWorld(rig.target.copy(grip));
-        reachWeaponGrip(rig,rig.hand,rig.mainArm,rig.rightPalm,rig.target);
+        const palm=knife?alignKnifeHand(rig,weapon):rig.rightPalm;
+        reachWeaponGrip(rig,rig.hand,rig.mainArm,palm,rig.target);
+        if(knife)alignKnifeHand(rig,weapon);
         rig.hand.updateWorldMatrix(true,false);
-        rig.hand.localToWorld(rig.point.copy(rig.rightPalm));
+        rig.hand.localToWorld(rig.point.copy(palm));
         bot.hold.position.add(bot.group.worldToLocal(rig.point).sub(bot.group.worldToLocal(rig.target)));
         bot.hold.updateWorldMatrix(false,true);
         if(!twoHanded || !rig.support)return;
