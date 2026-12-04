@@ -192,7 +192,7 @@ function endRound(r, team, reason, blast=null, blastVictims=[]) {
   for(const p of roomUsers(r))p.wonLast=p.team===team;
   r.scores[team]++;
   r.phase = 'round_end';
-  r.until = Date.now() + 3500;
+  r.until = Date.now() + 6000;
   for (const p of r.players.values()) p.credits = clamp(p.credits + (team === p.team ? 3000 : 1900), 0, 9000);
   emitRoom(r, { type: 'round_end', team, reason, ...(blast&&{blast,blastVictims}) });
 }
