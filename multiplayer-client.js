@@ -408,7 +408,17 @@
           a.showRoundBanner(data.reason, data.team === a.roomState.playerSide ? '라운드 WON' : '라운드 LOST');
           break;
         case 'match_end':
-          const outcome=a.announceMatchResult(data.team||data.winner);
+          const scores=data.scores||this.state?.scores;
+          const mode=this.state?.mode||this.room?.mode;
+          const target=this.state?.winRounds||this.room?.winRounds||Infinity;
+          const scoreWinner=mode!=='deathmatch'&&Number.isFinite(scores?.attack)&&Number.isFinite(scores?.defense)&&scores.attack!==scores.defense&&(data.scores||Math.max(scores.attack,scores.defense)>=target)?(scores.attack>scores.defense?'attack':'defense'):null;
+          const winner=data.team||data.winner||scoreWinner;
+          if(mode!=='deathmatch'&&Number.isFinite(scores?.attack)&&Number.isFinite(scores?.defense)){
+            const own=a.roomState.playerSide;
+            a.matchState.allyScore=scores[own];
+            a.matchState.enemyScore=scores[own==='attack'?'defense':'attack'];
+          }
+          const outcome=a.announceMatchResult(winner);
           a.resetChat();
           a.showRoundBanner('대전 종료',data.winner?'데스매치 1위 · '+data.winner:'경기 종료');
           this.started = false; this.lastRound = 0;
