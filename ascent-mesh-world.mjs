@@ -178,10 +178,15 @@ function surfaceBelow(x, z, top, bottom) {
   return result;
 }
 
+function isMapLightEffect(mesh) {
+  const effect = /lightshaft|lightcone|conelight|godray|sunray|lensflare|spotlightsprite|glowring|innerglow|(?:^|_)glow(?:_|$)|_spotlight_\d/i;
+  return effect.test(mesh.name) || effect.test(mesh.material?.name || '') || /^Mat_Emissive_/i.test(mesh.material?.name || '');
+}
 function renderBatches(entries) {
   const buckets = new Map();
   for (const entry of entries) {
     const {center, mesh} = entry;
+    if (isMapLightEffect(mesh)) continue;
     const key = [center.x, center.y, center.z].map(value => Math.floor(value / 18)).join(',');
     if (!buckets.has(key)) buckets.set(key, []);
     buckets.get(key).push(mesh);
@@ -205,11 +210,8 @@ function renderBatches(entries) {
       varying vec3 tint;
       varying vec3 viewPosition;
       void main() {
-        vec3 n = normalize(cross(dFdx(viewPosition), dFdy(viewPosition)));
-        vec3 worldUp = vec3(viewMatrix * vec4(0.0, 1.0, 0.0, 0.0));
-        float light = 1.0 + 0.32 * max(0.0, dot(worldUp, n));
         float fog = smoothstep(${map === 'pearl' ? '300.0, 520.0' : '100.0, 185.0'}, -viewPosition.z);
-        gl_FragColor = vec4(mix(pow(tint, vec3(0.62)) * light, sky, fog), 1.0);
+        gl_FragColor = vec4(mix(pow(tint, vec3(0.62)), sky, fog), 1.0);
         #include <encodings_fragment>
       }
     `,
