@@ -98,13 +98,13 @@ async function main(){
       action.stop();
      }
      let carryLayers=null;
-     if(id!=='training_bot'){
+     {
       const layers=['IdleHeld','WeaponReady','GripL','GripR'];
       carryLayers=Object.fromEntries(layers.map(name=>[name,clips.get(name)?.tracks.length||0]));
       if(Object.values(carryLayers).some(n=>n===0))throw Error('Missing carry preview layer');
       window.applyCharacterCarryPreview({clips},model,mixer);
       if(layers.some(name=>!mixer.clipAction(clips.get(name)).isRunning()))throw Error('Carry preview layer not playing');
-     }else mixer.clipAction(clip).reset().play(),mixer.update(.15);
+     }
      model.updateMatrixWorld(true);
      const bounds=new THREE.Box3().setFromObject(model);
      const size=bounds.getSize(new THREE.Vector3()),center=bounds.getCenter(new THREE.Vector3());

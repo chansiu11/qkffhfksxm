@@ -3621,11 +3621,13 @@ window.setModeMaps=function(mode,select,wanted){
           const speed = distance < 1 ? distance / Math.max(dt,.005) : 0;
           rig.speed += (Math.min(speed,8)-rig.speed)*Math.min(1,dt*15);
           // Use the selected cosmetic equipment state even while its mesh is loading.
-          // Practice targets retain their own neutral pose.
-          const propReady=!!bot.hold?.children.length;
-          const equipmentVisible=!!bot.displayWeapon || propReady;
-          const armed=activeMap!=='range'&&rig.visualCharacterId!=='training_bot'&&equipmentVisible&&!bot.displayWeapon?.startsWith('spike');
-          const knife = bot.weapon?.slot==='knife'||bot.displayWeapon==='knife';
+          // Range props are visual-only and never assigned to the bot's gameplay inventory.
+          const appearance=bot.practiceAppearance||bot;
+          const propReady=!!appearance.hold?.children.length;
+          const equipmentVisible=!!appearance.displayWeapon || propReady;
+          const armed=equipmentVisible&&!appearance.displayWeapon?.startsWith('spike')&&
+            (rig.visualCharacterId!=='training_bot'||!!bot.practiceAppearance);
+          const knife = appearance.weapon?.slot==='knife'||appearance.displayWeapon==='knife';
           const twoHanded = armed && !knife;
           const facing = rig.onlineFacing ? 1 : -1;
           const yaw=group.rotation.y;
@@ -3666,7 +3668,7 @@ window.setModeMaps=function(mode,select,wanted){
             rig[key]=closed;
           }
           rig.mixer.update(dt);
-          if (armed && propReady) placeHeldCharacterWeapon(bot,rig,twoHanded,knife);
+          if (armed && propReady) placeHeldCharacterWeapon(appearance,rig,twoHanded,knife);
         }
       }
 
@@ -4591,6 +4593,18 @@ window.setModeMaps=function(mode,select,wanted){
         window.MP.connect('join',entryCode,roomState.winRounds,true);
       };
 
+      // Reuse the existing game prop and animation, with no training-rule changes.
+      function attachPracticeAppearance(bot) {
+        const hold=new THREE.Group();
+        bot.group.add(hold);
+        const appearance={group:bot.group,hold,displayWeapon:'classic',weapon:{slot:'secondary',id:'classic'}};
+        bot.practiceAppearance=appearance;
+        viewmodel.remoteModel('classic').then(model=>{
+          if(!model||bot.group.parent!==scene||bot.practiceAppearance!==appearance)return;
+          model.position.z=-.09;
+          hold.add(model);
+        }).catch(error=>console.warn('Practice bot appearance unavailable:',error));
+      }
       function launchAscentMatchImmediate() {
         try {
           cancelMatchResultPresentation();
@@ -4627,7 +4641,9 @@ window.setModeMaps=function(mode,select,wanted){
             for(const b of bots.splice(0))scene.remove(b.group);
             for(let i=0;i<10;i++){
               const m=createTacticalBotMesh(false,false,'training_bot');
-              bots.push({team:'enemy',name:'훈련 봇',footY:0,group:m.group,hitMeshes:m.hitMeshes});
+              const bot={team:'enemy',name:'훈련 봇',footY:0,group:m.group,hitMeshes:m.hitMeshes};
+              bots.push(bot);
+              attachPracticeAppearance(bot);
             }
             player.vel.set(0,0,0);player.pendingReloadWeapon=null;viewmodel.stopReload();
             document.body.classList.add('in-range');setting('controls').hidden=false;startRangeDrill();
