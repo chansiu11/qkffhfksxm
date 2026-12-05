@@ -57,7 +57,80 @@ async function main(){
    renderer.setSize(180,180,false);
    const camera=new THREE.PerspectiveCamera(40,1,.01,1000);
    const gl=renderer.getContext();
-   const rows=[];
+   const rows=[],visualSheets=[];
+   const digitColors=['#ffd65a','#49e9e8','#67ee8a','#fe90cc','#b69bff'];
+   const digitNames=['Thumb','Index','Middle','Ring','Pinky'];
+   const cellW=192,cellH=200;
+   const makeSheet=()=>{
+    const canvas=document.createElement('canvas');canvas.width=cellW*4;canvas.height=cellH*3;
+    const ctx=canvas.getContext('2d');ctx.fillStyle='#172231';ctx.fillRect(0,0,canvas.width,canvas.height);
+    visualSheets.push(canvas);return canvas;
+   };
+   function captureJointViews(model,id,row){
+    const sheet=visualSheets[Math.floor(row/3)]||makeSheet(),ctx=sheet.getContext('2d');
+    const lighting=new THREE.Scene();lighting.background=new THREE.Color(0x172231);
+    lighting.add(new THREE.HemisphereLight(0xffffff,0x717171,1.5));
+    const light=new THREE.DirectionalLight(0xffffff,1.25);light.position.set(3,4,5);lighting.add(light,model);
+    const camera=new THREE.OrthographicCamera();
+    renderer.setSize(cellW,cellH,false);
+    for(const [sideIndex,side] of ['L','R'].entries()){
+     model.updateMatrixWorld(true);
+     const wrist=model.getObjectByName('Hand'+side).getWorldPosition(new THREE.Vector3());
+     const scale=model.getObjectByName('Forearm'+side).getWorldPosition(new THREE.Vector3()).distanceTo(wrist);
+     const cropped=[],p=new THREE.Vector3();
+     const bounds=new THREE.Box3();
+     model.traverse(mesh=>{
+      if(!mesh.isSkinnedMesh)return;
+      const original=mesh.geometry,{position}=original.attributes,idx=original.index;
+      const selected=new Uint8Array(position.count);
+      for(let i=0;i<position.count;i++){
+       p.fromBufferAttribute(position,i);mesh.localToWorld(p);
+       const q=p.clone().sub(wrist).divideScalar(scale);
+       if(Math.abs(q.x)<.68&&q.y<.13&&q.y>-1.58&&q.z>-.8&&q.z<1.0)selected[i]=1;
+      }
+      const indices=[];
+      for(let i=0;i<(idx?.count??position.count);i+=3){
+       const a=idx?idx.getX(i):i,b=idx?idx.getX(i+1):i+1,c=idx?idx.getX(i+2):i+2;
+       if(selected[a]&&selected[b]&&selected[c]){
+        indices.push(a,b,c);
+        for(const v of [a,b,c]){p.fromBufferAttribute(position,v);mesh.localToWorld(p);bounds.expandByPoint(p);}
+       }
+      }
+      const g=original.clone();g.setIndex(indices);mesh.geometry=g;cropped.push({mesh,original,g});
+     });
+     const center=bounds.isEmpty()?wrist.clone().add(new THREE.Vector3(0,-.55*scale,.1*scale)):bounds.getCenter(new THREE.Vector3());
+     const size=bounds.isEmpty()?new THREE.Vector3(scale,scale*1.5,scale):bounds.getSize(new THREE.Vector3());
+     const h=Math.max(size.y,size.z*cellH/cellW,scale*1.2)*1.22;
+     camera.left=-h*cellW/cellH/2;camera.right=-camera.left;camera.top=h/2;camera.bottom=-camera.top;
+     camera.near=.001;camera.far=20;
+     camera.position.copy(center).add(new THREE.Vector3(side==='L'?-4*scale:4*scale,0,0));
+     camera.up.set(0,1,0);camera.lookAt(center);camera.updateProjectionMatrix();camera.updateMatrixWorld(true);
+     const probe=model.getObjectByName('Index2'+side),rest=probe.quaternion.clone();
+     for(let pose=0;pose<2;pose++){
+      if(pose)probe.rotateOnAxis(new THREE.Vector3(1,1,.5).normalize(),Math.PI/5);
+      model.updateMatrixWorld(true);
+      renderer.render(lighting,camera);
+      const x=(sideIndex*2+pose)*cellW,y=row%3*cellH;
+      ctx.drawImage(renderer.domElement,x,y);
+      const project=v=>{const q=v.clone().project(camera);return [x+(q.x+1)*cellW/2,y+(1-q.y)*cellH/2];};
+      for(const [i,digit] of digitNames.entries()){
+       const joints=[1,2,3].map(n=>model.getObjectByName(digit+n+side));
+       if(id==='raze'&&side==='L'&&digit==='Pinky')continue;
+       const points=joints.map(b=>project(b.getWorldPosition(new THREE.Vector3())));
+       ctx.strokeStyle=digitColors[i];ctx.fillStyle=digitColors[i];ctx.lineWidth=1.6;
+       ctx.beginPath();points.forEach(([a,b],n)=>n?ctx.lineTo(a,b):ctx.moveTo(a,b));ctx.stroke();
+       for(const [n,[a,b]] of points.entries()){
+        ctx.beginPath();ctx.arc(a,b,n===1&&digit==='Index'?3.6:2.4,0,Math.PI*2);ctx.fill();
+       }
+      }
+      ctx.fillStyle='rgba(12,18,25,.8)';ctx.fillRect(x,y,cellW,19);
+      ctx.fillStyle='#fff';ctx.font='11px sans-serif';ctx.fillText(id+' '+side+' '+(pose?'Index2 +36 deg':'rest'),x+5,y+13);
+     }
+     probe.quaternion.copy(rest);model.updateMatrixWorld(true);
+     for(const {mesh,original,g} of cropped){mesh.geometry=original;g.dispose();}
+    }
+    lighting.remove(model);renderer.setSize(180,180,false);
+   }
    for(const id of ids){
     try{
      const asset=await loader.loadAsync('/assets/characters/'+id+'_rigged.glb');
@@ -191,6 +264,7 @@ async function main(){
       after.elements.forEach((v,k)=>{restError=Math.max(restError,Math.abs(v-before[i].elements[k]));});
      });
      if(!Number.isFinite(restError)||restError>1e-5)throw Error('Rest skin changed: '+restError);
+     captureJointViews(model,id,ids.indexOf(id));
      const clips=window.retargetVisualClips(source,model);
      let hands=null;
      if(id!=='training_bot'){
@@ -256,8 +330,12 @@ async function main(){
     const image=new Image();image.src='/assets/loading/'+id+'.webp';await image.decode();
     maps.push({id,width:image.naturalWidth,height:image.naturalHeight});
    }
-   return {rows,maps};
+   return {rows,maps,visualSheets:visualSheets.map(canvas=>canvas.toDataURL('image/jpeg',.72).split(',')[1])};
   },ids);
+  const sheets=result.visualSheets;delete result.visualSheets;
+  for(const [index,sheet] of sheets.entries()){
+   for(let offset=0;offset<sheet.length;offset+=5000)console.log('JOINT_SHEET '+index+' '+offset+' '+sheet.slice(offset,offset+5000));
+  }
   console.log(JSON.stringify(result,null,2));
   for(const row of result.rows){
    assert.ok(!row.error,row.id+': '+row.error);
