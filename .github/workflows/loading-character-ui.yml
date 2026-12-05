@@ -1,0 +1,21 @@
+name: Loading and character UI checks
+on:
+  push:
+    paths:
+      - 'index.html'
+      - 'multiplayer-client.js'
+      - 'assets/loading/**'
+      - 'assets/characters/**'
+      - 'tests/loading-character-ui.test.js'
+      - '.github/workflows/loading-character-ui.yml'
+  workflow_dispatch:
+jobs:
+  ui:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check multiplayer-client.js
+      - run: node --test tests/loading-character-ui.test.js

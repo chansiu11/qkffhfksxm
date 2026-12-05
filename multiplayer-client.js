@@ -236,7 +236,7 @@
             }
           }
           break;
-        case 'error': window.MatchMapLoading?.hide(); this.status(data.message || '서버 요청 실패', true); break;
+        case 'error': window.MatchMapLoading?.hidePendingRequest(); this.status(data.message || '서버 요청 실패', true); break;
         case 'joined':
           a.selectMap?.(data.room.map);
           this.token = data.token || null;
@@ -267,8 +267,9 @@
           ]).then(([apply])=>{
             if(this.preparedMapStart!==pending||!this.active)return;
             pending.apply=apply;
+            window.MatchMapLoading?.setDetail('내 기기 준비 완료 · 다른 참가자를 기다리는 중…');
             this.status('맵 준비 완료 · 다른 참가자를 기다리는 중');
-            this.send({type:'map_prepare_ready',id:pending.id});
+            if(!this.send({type:'map_prepare_ready',id:pending.id}))throw Error('준비 완료 신호를 보내지 못했습니다.');
           }).catch(error=>{
             if(this.preparedMapStart!==pending)return;
             this.send({type:'map_prepare_failed',id:pending.id});
@@ -303,6 +304,7 @@
                 this.status('3D 경기 진행 중');
               }catch(error){
                 this.meshGeometryReady=false;this.started=false;this.preparedMapStart=null;
+                window.MatchMapLoading?.hide();
                 this.status('3D 맵 시작 실패 · '+error.message,true);
               }
             }

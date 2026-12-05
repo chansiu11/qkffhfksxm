@@ -39,7 +39,7 @@
   <script src="firebase-peer.js?v=character-select1"></script>
   <script src="host-transport.js?v=match-final-audio2"></script>
   <script src="movement-physics.js?v=move25"></script>
-  <script src="multiplayer-client.js?v=character-visual1"></script>
+  <script src="multiplayer-client.js?v=loading-status2"></script>
   <link rel="stylesheet" href="menu.css" />
   <!-- Three.js r128 -->
   <script src="./vendor/ascent-gltf-r128.js"></script>
@@ -451,7 +451,7 @@
     <div style="width:100%;box-sizing:border-box;padding:clamp(24px,6vw,85px);background:linear-gradient(transparent,rgba(6,15,23,.94))">
       <div style="font-size:13px;letter-spacing:.2em;color:#9ce8e0">MAP LOADING</div>
       <div id="match-map-loading-name" style="font-size:clamp(38px,8vw,92px);font-weight:900;line-height:1.15"></div>
-      <div style="font-size:16px;margin-top:12px">맵을 준비하고 있습니다…</div>
+      <div id="match-map-loading-detail" style="font-size:16px;margin-top:12px">맵을 준비하고 있습니다…</div>
       <progress aria-label="맵 로딩 중" style="width:min(320px,75vw);margin-top:16px;accent-color:#38e2c7"></progress>
     </div>
   </div>
@@ -459,7 +459,7 @@
     (() => {
       const maps = Object.freeze({ascent:'어센트',haven:'헤이븐',pearl:'펄',lotus:'로터스'});
       const images = new Map();
-      let startTimeout;
+      let startTimeout,waitingForResponse=false;
       function preload(map) {
         if (!Object.hasOwn(maps,map)) return;
         if (!images.has(map)) {
@@ -470,13 +470,19 @@
         return images.get(map);
       }
       function hide() {
-        clearTimeout(startTimeout);
+        clearTimeout(startTimeout);waitingForResponse=false;
         const el=document.getElementById('match-map-loading');
         el.hidden=true;el.style.display='none';el.style.backgroundImage='';
       }
+      function setDetail(message) {
+        document.getElementById('match-map-loading-detail').textContent=message;
+      }
+      function hidePendingRequest() {if(waitingForResponse)hide();}
       function show(map, pendingRequest=false) {
         if (!Object.hasOwn(maps,map)) return;
         clearTimeout(startTimeout);
+        waitingForResponse=pendingRequest;
+        setDetail(pendingRequest?'방장의 시작 요청을 확인하는 중…':'맵과 캐릭터 모델을 준비하고 있습니다…');
         preload(map);
         const el=document.getElementById('match-map-loading');
         document.getElementById('match-map-loading-name').textContent=maps[map]+' / '+map.toUpperCase();
@@ -484,9 +490,9 @@
         el.hidden=false;el.style.display='flex';
         // Only a start request that never receives a response is allowed to time out.
         // Actual map preparation remains visible until its completion or failure.
-        if(pendingRequest) startTimeout=setTimeout(hide,20000);
+        if(pendingRequest) startTimeout=setTimeout(()=>{hide();window.MP?.status?.('시작 요청 응답이 없습니다. 연결을 확인하고 다시 시도해 주세요.',true);},20000);
       }
-      window.MatchMapLoading={show,hide,preload};
+      window.MatchMapLoading={show,hide,preload,setDetail,hidePendingRequest};
       assetCacheReady.then(()=>Object.keys(maps).forEach(preload));
     })();
   </script>
@@ -4595,7 +4601,7 @@ window.setModeMaps=function(mode,select,wanted){
           rangePreviewRenderer.render(previewScene,previewCamera);
           mixer.stopAllAction();
           status.textContent=playableCharacterNames[id]+' 선택됨';
-        }catch(error){if(serial===rangePreviewSerial)status.textContent='미리보기 사용 불가 · 선택은 유지됩니다.';console.warn('Character preview:',error);}
+        }catch(error){if(serial===rangePreviewSerial){clearRangePreview();status.textContent='미리보기 사용 불가 · 선택은 유지됩니다.';}console.warn('Character preview:',error);}
       }
       function setRangeCharacter(choice,preview=true){
         const ids=Object.keys(playableCharacterNames);
