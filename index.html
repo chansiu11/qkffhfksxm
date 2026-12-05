@@ -3638,22 +3638,13 @@ window.setModeMaps=function(mode,select,wanted){
         if(!characterVisualIds.includes(id))return loadCharacterAsset();
         if(!characterVisualAssets.has(id)){
           const task=(async()=>{
-            const [base,asset]=await Promise.all([loadCharacterAsset(),new THREE.GLTFLoader().loadAsync('assets/characters/'+id+'_rigged.glb')]);
+            const [base,asset]=await Promise.all([loadCharacterAsset(),new THREE.GLTFLoader().loadAsync(id==='jett'?'assets/characters/jett_rigged_fixed.glb':'assets/characters/'+id+'_rigged.glb')]);
             if(!base)throw Error('Base animation unavailable');
             let skinned=false;asset.scene.traverse(o=>{if(o.isSkinnedMesh)skinned=true;});
             if(!skinned)throw Error('Character has no skin');
-            let model=asset.scene;
-            try{
-              applyFingerRestCorrections(model,id);
-            }catch(error){
-              if(id!=='jett')throw error;
-              // Discard any partially rebuilt scene. Preserve Jett's own appearance,
-              // not the unrelated legacy character, if reconstruction fails.
-              console.warn('Jett digit reconstruction fallback:',error);
-              model=(await new THREE.GLTFLoader().loadAsync('assets/characters/jett_rigged.glb')).scene;
-              applyFingerRestCorrections(model,id,true);
-              model.userData.digitRigFallback=true;
-            }
+            const model=asset.scene;
+            // Jett's uploaded GLB already contains the corrected skeleton and skin weights.
+            if(id!=='jett')applyFingerRestCorrections(model,id);
             return {scene:model,clips:retargetVisualClips(base,model),cosmetic:true,id};
           })().catch(error=>{
             console.warn('Character visual fallback:',id,error);
