@@ -2747,6 +2747,132 @@ window.setModeMaps=function(mode,select,wanted){
         raze:{"Thumb1L":[0.1508,-0.3431,0.3561],"Thumb2L":[0.1065,-0.4565,0.4155],"Thumb3L":[0.071,-0.5735,0.4765],"Index1L":[-0.1136,-0.4408,0.3332],"Index2L":[-0.072,-0.747,0.3965],"Index3L":[-0.028,-0.9885,0.442],"Middle1L":[-0.1255,-0.447,0.0817],"Middle2L":[-0.121,-0.761,0.104],"Middle3L":[-0.097,-0.9905,0.1255],"Ring1L":[-0.0185,-0.2876,-0.116],"Ring2L":[-0.0725,-0.6445,-0.0335],"Ring3L":[-0.0945,-0.996,0.028],"Thumb1R":[-0.169,-0.339,0.332],"Thumb2R":[-0.1345,-0.4255,0.3755],"Thumb3R":[-0.087,-0.547,0.4355],"Index1R":[0.1067,-0.4789,0.3423],"Index2R":[0.05,-0.784,0.426],"Index3R":[0.0085,-0.972,0.4645],"Middle1R":[0.1517,-0.4446,0.1804],"Middle2R":[0.1175,-0.7725,0.2235],"Middle3R":[0.077,-1.013,0.2525],"Ring1R":[0.1429,-0.4434,0.0221],"Ring2R":[0.13,-0.705,0.0415],"Ring3R":[0.0965,-0.978,0.0605],"Pinky1R":[0.1067,-0.3191,-0.0578],"Pinky2R":[0.1125,-0.6395,-0.0195],"Pinky3R":[0.104,-0.9565,0.009]},
         training_bot:{"Thumb1L":[0.1828,-0.2909,0.3263],"Thumb2L":[0.1945,-0.3565,0.3615],"Thumb3L":[0.1895,-0.4575,0.4175],"Index1L":[-0.0842,-0.4181,0.3435],"Index2L":[-0.0465,-0.7255,0.431],"Index3L":[-0.016,-0.9115,0.4685],"Middle1L":[-0.0674,-0.4185,0.2377],"Middle2L":[-0.0945,-0.709,0.25],"Middle3L":[-0.086,-0.953,0.2575],"Ring1L":[-0.0818,-0.418,0.1064],"Ring2L":[-0.1125,-0.7045,0.0955],"Ring3L":[-0.1025,-0.9335,0.105],"Pinky1L":[-0.1077,-0.4169,-0.024],"Pinky2L":[-0.1205,-0.684,-0.0095],"Pinky3L":[-0.1115,-0.901,-0.009],"Thumb1R":[-0.1828,-0.2909,0.3263],"Thumb2R":[-0.1945,-0.3565,0.3615],"Thumb3R":[-0.1895,-0.4575,0.4175],"Index1R":[0.0842,-0.4181,0.3435],"Index2R":[0.0465,-0.7255,0.431],"Index3R":[0.016,-0.9115,0.4685],"Middle1R":[0.0674,-0.4185,0.2377],"Middle2R":[0.0945,-0.709,0.25],"Middle3R":[0.086,-0.953,0.2575],"Ring1R":[0.0818,-0.418,0.1064],"Ring2R":[0.1125,-0.7045,0.0955],"Ring3R":[0.1025,-0.9335,0.105],"Pinky1R":[0.1077,-0.4169,-0.024],"Pinky2R":[0.1205,-0.684,-0.0095],"Pinky3R":[0.1115,-0.901,-0.009]}
       });
+      // Cosmetic skin repair: each vertex can belong to only one digit family.
+      // Positions are measured in the same rest-space coordinates as the pivot audit.
+      function isolateDigitSkin(model,id){
+        const table=fingerRestCorrections[id];
+        if(!table)return;
+        const readers=['getX','getY','getZ','getW'];
+        const fingerName=/^(Thumb|Index|Middle|Ring|Pinky)([123])([LR])$/;
+        const digits=['Thumb','Index','Middle','Ring','Pinky'];
+        const sides={};
+        model.updateMatrixWorld(true);
+        for(const side of ['L','R']){
+          const hand=model.getObjectByName('Hand'+side),arm=model.getObjectByName('Forearm'+side);
+          if(!hand||!arm)continue;
+          const wrist=hand.getWorldPosition(new THREE.Vector3()),size=arm.getWorldPosition(new THREE.Vector3()).distanceTo(wrist);
+          if(!(size>0))continue;
+          const chains=[];
+          for(const digit of digits){
+            const points=[1,2,3].map(n=>table[digit+n+side]);
+            if(points.some(p=>!p))continue;
+            const p=points.map(a=>new THREE.Vector3(...a));
+            const tail=p[2].clone().addScaledVector(p[2].clone().sub(p[1]),.66);
+            chains.push({digit,p:[...p,tail],dir:p[1].clone().sub(p[0]).normalize()});
+          }
+          sides[side]={wrist,size,chains};
+        }
+        let changed=0,palmProtected=0;
+        const world=new THREE.Vector3(),point=new THREE.Vector3(),offset=new THREE.Vector3();
+        const metric=(a,b)=>.55*(a.x-b.x)**2+(a.y-b.y)**2+(a.z-b.z)**2;
+        model.traverse(mesh=>{
+          if(!mesh.isSkinnedMesh)return;
+          const g=mesh.geometry,{position,skinIndex,skinWeight}=g.attributes;
+          if(!position||!skinIndex||!skinWeight)return;
+          const boneNames=mesh.skeleton.bones.map(b=>b.name);
+          const boneIndex=new Map(boneNames.map((n,i)=>[n,i]));
+          const outIndex=new Uint16Array(position.count*4),outWeight=new Float32Array(position.count*4);
+          for(let i=0;i<position.count;i++){
+            const original=new Map(),family=new Map(),sideMass={L:0,R:0};
+            let total=0;
+            for(const get of readers){
+              const index=skinIndex[get](i),w=Math.max(0,skinWeight[get](i));
+              if(!w||!boneNames[index])continue;
+              total+=w;original.set(index,(original.get(index)||0)+w);
+            }
+            if(!(total>0)){outIndex[i*4]=skinIndex.getX(i);outWeight[i*4]=1;continue;}
+            for(const [index,weight] of original){
+              const w=weight/total;original.set(index,w);
+              const name=boneNames[index],match=fingerName.exec(name);
+              if(match){const key=match[1]+match[3];family.set(key,(family.get(key)||0)+w);sideMass[match[3]]+=w;}
+            }
+            const output=new Map(original);
+            if(family.size){
+              const side=sideMass.L>=sideMass.R?'L':'R',frame=sides[side],handIndex=boneIndex.get('Hand'+side);
+              if(frame&&handIndex!==undefined){
+                world.fromBufferAttribute(position,i);mesh.localToWorld(world);
+                point.copy(world).sub(frame.wrist).divideScalar(frame.size);
+                let fingerMass=0;
+                // Remove all old finger influences; preserve unrelated body weights.
+                for(const [index,w] of original){
+                  const match=fingerName.exec(boneNames[index]);
+                  if(!match)continue;
+                  output.delete(index);
+                  if(match[3]===side)fingerMass+=w;
+                  else {
+                    const otherHand=boneIndex.get('Hand'+match[3]);
+                    if(otherHand!==undefined)output.set(otherHand,(output.get(otherHand)||0)+w);
+                  }
+                }
+                const palm=output.get(handIndex)||0;
+                // Only the actual digit region may borrow palm weight.
+                // Prefer spatial proximity, with existing skin labels as a small tie-breaker.
+                let best=null;
+                for(const chain of frame.chains){
+                  const prior=family.get(chain.digit+side)||0;
+                  if(prior<.025)continue;
+                  const advance=offset.copy(point).sub(chain.p[0]).dot(chain.dir);
+                  if(advance<-.055)continue;
+                  let near=null;
+                  for(let segment=0;segment<3;segment++){
+                    const a=chain.p[segment],b=chain.p[segment+1];
+                    const dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z;
+                    const denom=.55*dx*dx+dy*dy+dz*dz;
+                    if(denom<1e-8)continue;
+                    const t=THREE.MathUtils.clamp((.55*(point.x-a.x)*dx+(point.y-a.y)*dy+(point.z-a.z)*dz)/denom,0,1);
+                    const q=offset.copy(a).lerp(b,t);
+                    const d=metric(point,q);
+                    if(!near||d<near.d)near={segment,t,d};
+                  }
+                  if(!near)continue;
+                  const radius=chain.digit==='Thumb'?.20:.18;
+                  if(near.d>radius*radius)continue;
+                  const score=near.d+.012*(1-prior/Math.max(fingerMass,.001));
+                  if(!best||score<best.score)best={...near,chain,advance,score,prior};
+                }
+                let amount=0;
+                if(best){
+                  // A soft transition at the root keeps wrist/palm vertices stationary.
+                  const rootBlend=THREE.MathUtils.smoothstep(best.advance,-.018,.075);
+                  amount=(fingerMass+palm*.65)*rootBlend;
+                  amount=Math.min(fingerMass+palm,amount);
+                  const segment=best.segment;
+                  // Blend only neighboring joints of this one digit; never another finger.
+                  const a=boneIndex.get(best.chain.digit+(segment+1)+side);
+                  const b=boneIndex.get(best.chain.digit+Math.min(3,segment+2)+side);
+                  if(a!==undefined&&b!==undefined){
+                    const t=segment===2?0:THREE.MathUtils.smoothstep(best.t,.48,1);
+                    output.set(a,(output.get(a)||0)+amount*(1-t));
+                    output.set(b,(output.get(b)||0)+amount*t);
+                  }else amount=0;
+                }else palmProtected++;
+                output.set(handIndex,Math.max(0,palm+fingerMass-amount));
+                changed++;
+              }
+            }
+            const top=[...output].filter(([,w])=>w>1e-7).sort((a,b)=>b[1]-a[1]).slice(0,4);
+            const sum=top.reduce((s,v)=>s+v[1],0);
+            for(let k=0;k<top.length;k++){
+              outIndex[i*4+k]=top[k][0];outWeight[i*4+k]=top[k][1]/sum;
+            }
+            if(!top.length){outIndex[i*4]=skinIndex.getX(i);outWeight[i*4]=1;}
+          }
+          mesh.geometry=g.clone();
+          mesh.geometry.setAttribute('skinIndex',new THREE.BufferAttribute(outIndex,4));
+          mesh.geometry.setAttribute('skinWeight',new THREE.BufferAttribute(outWeight,4));
+        });
+        model.userData.digitSkinRepair={changed,palmProtected};
+      }
       function applyFingerRestCorrections(model,id){
         const corrections=fingerRestCorrections[id];
         if(!corrections)return 0;
@@ -2814,6 +2940,7 @@ window.setModeMaps=function(mode,select,wanted){
           model.userData.unmappedFingerJoints=unmapped;
           model.userData.isolatedFingerInfluences=isolated;
         }
+        isolateDigitSkin(model,id);
         return changed;
       }
       function retargetVisualClips(source,target) {
@@ -3198,6 +3325,11 @@ window.setModeMaps=function(mode,select,wanted){
         ares:aresPartDefaults,
         odin:odinPartDefaults
       };
+      function characterCosmeticDefaults(id,parts){
+        if(!id||id==='legacy')return parts||{};
+        // Offsets calibrated for the original hands are not anatomical defaults for other meshes.
+        return Object.fromEntries(Object.entries(parts||{}).filter(([key])=>!/^(Thumb|Index|Middle|Ring|Pinky)[123][LR]$/.test(key)));
+      }
       function buildFirstPersonHands(asset,settings=knifeGripDefaults,sides=['L','R'],adjustments={}) {
         return sides.map(side=>{
           const posed=THREE.SkeletonUtils.clone(asset.scene);
@@ -3443,7 +3575,7 @@ window.setModeMaps=function(mode,select,wanted){
           }
           if(generation!==firstPersonGeneration)return false;
           viewmodel.setCharacterHands(hands[0],hands[1],(heldId)=>{
-            const parts=weaponPartDefaults[heldId];
+            const parts=characterCosmeticDefaults(asset.id,weaponPartDefaults[heldId]);
             if(!parts)return null;
             try{
               const posedHands=heldId==='knife'?[buildFirstPersonHands(asset,knifeGripDefaults,['L'],parts)[0],hands[1]]:
@@ -7516,11 +7648,19 @@ window.setModeMaps=function(mode,select,wanted){
           }
           if(group.childElementCount)weaponSelect.append(group);
         }
-        const drafts=new Map(editableWeapons.map(({id})=>[id,{
-          index:{...knifeGripDefaults},parts:structuredClone(weaponPartDefaults[id]??{}),adsPosition:viewmodel.getDefaultAdsPose(id).position,adsRotation:viewmodel.getDefaultAdsPose(id).rotation
-        }]));
+        const characterDrafts=new Map();
+        function draftsFor(character){
+          if(!characterDrafts.has(character)){
+            characterDrafts.set(character,new Map(editableWeapons.map(({id})=>[id,{
+              index:{...knifeGripDefaults},parts:structuredClone(characterCosmeticDefaults(character,weaponPartDefaults[id])),
+              adsPosition:viewmodel.getDefaultAdsPose(id).position,adsRotation:viewmodel.getDefaultAdsPose(id).rotation
+            }])));
+          }
+          return characterDrafts.get(character);
+        }
+        let drafts=draftsFor('legacy');
         let weapon='knife', {index:settings,parts:edits}=drafts.get(weapon);
-        const defaultParts=()=>weaponPartDefaults[weapon]??{};
+        const defaultParts=()=>characterCosmeticDefaults(editorCharacter,weaponPartDefaults[weapon]);
         const adsValues=()=>drafts.get(weapon).adsPosition;
         const adsAngles=()=>drafts.get(weapon).adsRotation;
         function syncPoseMode(){
@@ -7614,9 +7754,12 @@ window.setModeMaps=function(mode,select,wanted){
             const loaded=await (requested==='legacy'?loadCharacterAsset():loadCharacterVisual(requested));
             if(serial!==editorCharacterSerial)return false;
             if(!loaded||(requested!=='legacy'&&loaded.id!==requested))throw Error('Character appearance unavailable');
-            const next=buildFirstPersonHands(loaded,settings,['L','R'],edits);
+            const nextDrafts=draftsFor(requested),draft=nextDrafts.get(weapon);
+            const next=buildFirstPersonHands(loaded,draft.index,['L','R'],draft.parts);
             if(!validFirstPersonHands(next)){next.forEach(releaseEditorHand);throw Error('Invalid hand appearance');}
             replaceEditorHands(next);
+            drafts=nextDrafts;settings=draft.index;edits=draft.parts;
+            pending.clear();
             asset=loaded;editorCharacter=requested;characterSelect.value=requested;
             rebuildParts();
             status.textContent=loaded.scene.userData.unmappedFingerJoints?.length?'캐릭터 외형 적용 완료 · 원본 메시가 없는 관절은 편집할 수 없습니다.':'캐릭터 외형 적용 완료';

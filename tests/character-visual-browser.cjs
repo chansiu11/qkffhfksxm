@@ -90,6 +90,34 @@ async function main(){
      });
      const fixedFingers=window.applyFingerRestCorrections(model,id);
      const isolatedFingerInfluences=model.userData.isolatedFingerInfluences||0;
+     const digitRepair=model.userData.digitSkinRepair;
+     if(!digitRepair?.changed)throw Error('No digit skin vertices repaired');
+     const fingerPattern=/^(Thumb|Index|Middle|Ring|Pinky)([123])([LR])$/;
+     const jointMass={};
+     let mixedDigits=0,invalidWeights=0;
+     model.traverse(mesh=>{
+      if(!mesh.isSkinnedMesh)return;
+      const {skinIndex,skinWeight}=mesh.geometry.attributes;
+      for(let i=0;i<skinIndex.count;i++){
+       const families=new Set();let sum=0;
+       for(const get of ['getX','getY','getZ','getW']){
+        const w=skinWeight[get](i);
+        if(w<=0)continue;sum+=w;
+        const name=mesh.skeleton.bones[skinIndex[get](i)]?.name,match=fingerPattern.exec(name||'');
+        if(match){families.add(match[1]+match[3]);jointMass[name]=(jointMass[name]||0)+w;}
+       }
+       if(families.size>1)mixedDigits++;
+       if(!Number.isFinite(sum)||Math.abs(sum-1)>1e-5)invalidWeights++;
+      }
+     });
+     if(mixedDigits||invalidWeights)throw Error('Digit skin isolation failed: '+JSON.stringify({mixedDigits,invalidWeights}));
+     const unusedJoints=[];
+     for(const side of ['L','R'])for(const digit of ['Thumb','Index','Middle','Ring','Pinky'])for(let n=1;n<=3;n++){
+      const name=digit+n+side;
+      if(!(jointMass[name]>0)&&!(id==='raze'&&/^Pinky[123]L$/.test(name)))unusedJoints.push(name);
+     }
+     if(unusedJoints.length)throw Error('Unweighted digit joints: '+unusedJoints.join(','));
+
      if(id==='raze'){
       if(!originalDigitSamples.length||!isolatedFingerInfluences)throw Error('Expected unmapped digit influences');
       for(const {mesh,i,before} of originalDigitSamples){
@@ -161,7 +189,7 @@ async function main(){
      const pixels=new Uint8Array(180*180*4);gl.readPixels(0,0,180,180,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
      let drawn=0;
      for(let i=0;i<pixels.length;i+=4)if(Math.abs(pixels[i]-pixels[0])+Math.abs(pixels[i+1]-pixels[1])+Math.abs(pixels[i+2]-pixels[2])>12)drawn++;
-     rows.push({id,bones,meshes,textured,idleTracks:clip.tracks.length,motions,hands,carryLayers,fixedFingers,isolatedFingerInfluences,restError,drawn});
+     rows.push({id,bones,meshes,textured,idleTracks:clip.tracks.length,motions,hands,carryLayers,fixedFingers,isolatedFingerInfluences,digitRepair,mixedDigits,invalidWeights,unusedJoints,restError,drawn});
      mixer.stopAllAction();mixer.uncacheRoot(model);
      const geometries=new Set(),materials=new Set(),textures=new Set();
      model.traverse(o=>{if(o.geometry)geometries.add(o.geometry);for(const m of [].concat(o.material||[])){materials.add(m);for(const value of Object.values(m))if(value?.isTexture)textures.add(value);}});
