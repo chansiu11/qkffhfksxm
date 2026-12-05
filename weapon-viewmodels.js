@@ -691,7 +691,7 @@
     const editMove=new T.Vector3(),editTurn=new T.Quaternion(),editAngles=new T.Euler();
     const editScale=new T.Vector3(1,1,1),editPivot=new T.Vector3(),editWrist=new T.Vector3();
     const heldPoses=new Map();
-    let modelParts, defaultHands, previewEdits, showSupport;
+    let modelParts, defaultHands, previewEdits, showSupport, characterHandFactory;
     api.setPreviewEdits=(edits,support=false)=>{previewEdits=edits;showSupport=support;};
     let previewAdsPosition=null,previewAdsRotation=null,displayAim=0;
     const displayAdsPoses={"stinger":{"position":[0.122,-0.099,-0.026],"rotation":[7,21,-4]},"spectre":{"position":[0.129,-0.11,-0.026],"rotation":[6,19,-4]},"bulldog":{"position":[0.081,-0.104,0.02],"rotation":[1,21,-2]},"guardian":{"position":[0.126,-0.109,-0.026],"rotation":[5,23,-6]},"phantom":{"position":[0.114,-0.109,-0.026],"rotation":[3,19,-1]},"vandal":{"position":[0.114,-0.109,-0.026],"rotation":[3,19,-1]},"ares":{"position":[0.082,-0.122,-0.026],"rotation":[3,19,-4]},"odin":{"position":[0.02,-0.092,0.129],"rotation":[3,18,-4]}};
@@ -900,8 +900,30 @@
       defaultHands=[right,left];
       attachSelectedHands();
     };
+    function disposeCharacterHands(hands){
+      const geometries=new Set(),materials=new Set();
+      for(const hand of hands){
+        for(const root of [hand,hand?.forearm])root?.traverse(obj=>{
+          if(obj.geometry)geometries.add(obj.geometry);
+          if(obj.material)for(const material of [].concat(obj.material))materials.add(material);
+        });
+      }
+      for(const geometry of geometries)geometry.dispose();
+      for(const material of materials)material.dispose();
+    }
+    api.setCharacterHands=(right,left,factory)=>{
+      const old=new Set([...(defaultHands||[]),...Array.from(heldPoses.values()).flatMap(pose=>pose.hands||[])]);
+      heldPoses.clear();characterHandFactory=factory;defaultHands=[right,left];
+      attachSelectedHands();
+      old.delete(right);old.delete(left);
+      disposeCharacterHands(old);
+    };
     function attachSelectedHands(){
       if(!defaultHands)return;
+      if(selected&&characterHandFactory&&!heldPoses.has(selected)){
+        const pose=characterHandFactory(selected);
+        if(pose)heldPoses.set(selected,pose);
+      }
       const [right,left]=heldPoses.get(selected)?.hands??defaultHands;
       rightHand?.parent?.remove(rightHand);
       leftHand?.parent?.remove(leftHand);

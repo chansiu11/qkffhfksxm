@@ -39,7 +39,7 @@
   <script src="firebase-peer.js?v=character-select1"></script>
   <script src="host-transport.js?v=match-final-audio2"></script>
   <script src="movement-physics.js?v=move25"></script>
-  <script src="multiplayer-client.js?v=loading-reconnect1"></script>
+  <script src="multiplayer-client.js?v=character-hands1"></script>
   <link rel="stylesheet" href="menu.css" />
   <!-- Three.js r128 -->
   <script src="./vendor/ascent-gltf-r128.js"></script>
@@ -53,7 +53,7 @@
   <script src="crosshair-profile.js?v=visibility3"></script>
   <script src="crosshair-ui.js?v=nickname1" defer></script>
   <script src="ads-system.js?v=armory20"></script>
-  <script src="weapon-viewmodels.js?v=avatar-size1"></script>
+  <script src="weapon-viewmodels.js?v=character-hands1"></script>
 
   <style>
     #hud-spike-timer { color: #d50028; width: 28px; height: 28px; margin: 2px 0; animation: spike-timer-pulse 1s ease-in-out infinite; }
@@ -3117,7 +3117,9 @@ window.setModeMaps=function(mode,select,wanted){
         return sides.map(side=>{
           const posed=THREE.SkeletonUtils.clone(asset.scene);
           const mixer=new THREE.AnimationMixer(posed);
-          const action=mixer.clipAction(asset.clips.get('Grip'+side));
+          const gripClip=asset.clips.get('Grip'+side);
+          if(!gripClip?.tracks.length)throw Error('Hand animation unavailable: '+side);
+          const action=mixer.clipAction(gripClip);
           posed.updateMatrixWorld(true);
           const palm = new THREE.Vector3(side==='L'?-.036:.036,-.064,.072);
           const hand=posed.getObjectByName('Hand'+side);
@@ -3142,11 +3144,14 @@ window.setModeMaps=function(mode,select,wanted){
           posed.traverse(mesh=>{
             if(!mesh.isSkinnedMesh)return;
             const g=mesh.geometry, {position,skinIndex,skinWeight}=g.attributes;
-            const unit=skinWeight.normalized && skinWeight.array instanceof Uint8Array ? 255 : 1;
+            const unit=skinWeight.normalized ? (skinWeight.array instanceof Uint8Array?255:skinWeight.array instanceof Uint16Array?65535:1) : 1;
+            const uv=g.attributes.uv;
             const region=new Uint8Array(position.count);
             const depth=new Float32Array(position.count);
             for(let j=0;j<position.count;j++){
-              const bone=mesh.skeleton.bones[skinIndex.getX(j)];
+              const weights=[skinWeight.getX(j),skinWeight.getY(j),skinWeight.getZ(j),skinWeight.getW(j)];
+              const joints=[skinIndex.getX(j),skinIndex.getY(j),skinIndex.getZ(j),skinIndex.getW(j)];
+              const bone=mesh.skeleton.bones[joints[weights.indexOf(Math.max(...weights))]];
               if(!bone?.name.endsWith(side))continue;
               const onArm=bone.name===forearmName;
               const onPalm=bone===hand||bone.name==='Hand'+side;
@@ -3161,7 +3166,7 @@ window.setModeMaps=function(mode,select,wanted){
               else if(length>=-.047&&length<=forearm.userData.length*1.09&&v.lengthSq()-length*length<.115**2)region[j]=2;
             }
             const indices=[];
-            const armPositions=[];
+            const armPositions=[],armUVs=[];
             const idx=g.index;
             for(let j=0;j<(idx?.count??position.count);j+=3){
               const a=idx?idx.getX(j):j,b=idx?idx.getX(j+1):j+1,c=idx?idx.getX(j+2):j+2;
@@ -3174,14 +3179,17 @@ window.setModeMaps=function(mode,select,wanted){
                   mesh.localToWorld(v).sub(seam);
                   forearm.userData.reach=Math.max(forearm.userData.reach??0,v.dot(forearm.userData.axis));
                   armPositions.push(v.x,v.y,v.z);
+                  if(uv)armUVs.push(uv.getX(index),uv.getY(index));
                 }
               }else indices.push(a,b,c);
             }
             if(armPositions.length){
               const geometry=new THREE.BufferGeometry();
               geometry.setAttribute('position',new THREE.Float32BufferAttribute(armPositions,3));
+              if(uv)geometry.setAttribute('uv',new THREE.Float32BufferAttribute(armUVs,2));
               geometry.computeVertexNormals();
-              forearm.add(new THREE.Mesh(geometry,mesh.material));
+              const material=mesh.material.clone();material.skinning=false;
+              forearm.add(new THREE.Mesh(geometry,material));
             }
             if(!indices.length)return;
             mesh.geometry=g.clone();
@@ -3198,7 +3206,8 @@ window.setModeMaps=function(mode,select,wanted){
               }
               return new THREE.Float32BufferAttribute(values,3);
             };
-            parts.push({mesh,capture});
+            const handUV=uv?new THREE.Float32BufferAttribute(indices.flatMap(i=>[uv.getX(i),uv.getY(i)]),2):null;
+            parts.push({mesh,capture,handUV});
           });
           const bones=[];
           for(const [name,values] of Object.entries(adjustments)){
@@ -3227,6 +3236,7 @@ window.setModeMaps=function(mode,select,wanted){
             if(bones.length)posed.updateMatrixWorld(true);
             return captured;
           }
+          if(!parts.length)throw Error('No visible hand geometry: '+side);
           const open=capturePose();
           const knifeFingers = side==='L' ? [
             ['Index2',1.42],['Index3',1.21],
@@ -3289,9 +3299,10 @@ window.setModeMaps=function(mode,select,wanted){
             steerBase('Thumb',palmDirection,.42);
           }
           const knife=knifeFingers.length?capturePose():null;
-          for(const [i,{mesh}] of parts.entries()){
+          for(const [i,{mesh,handUV}] of parts.entries()){
             const geometry=new THREE.BufferGeometry();
             geometry.setAttribute('position',closed[i]);
+            if(handUV)geometry.setAttribute('uv',handUV);
             const poses=knife?[open[i],knife[i]]:[open[i]];
             geometry.morphAttributes.position=poses;
             geometry.computeVertexNormals();
@@ -3304,6 +3315,7 @@ window.setModeMaps=function(mode,select,wanted){
             });
             relaxed.dispose();
             const material=mesh.material.clone();
+            material.skinning=false;
             material.morphTargets=true;
             material.morphNormals=true;
             result.add(new THREE.Mesh(geometry,material));
@@ -3311,6 +3323,57 @@ window.setModeMaps=function(mode,select,wanted){
           }
           return result;
         });
+      }
+
+      // Only the current character's first-person cosmetic geometry is retained.
+      let firstPersonCharacterId,firstPersonTask,firstPersonGeneration=0;
+      function validFirstPersonHands(hands) {
+        return hands?.length===2&&hands.every(hand=>{
+          const vectors=[hand.userData.wrist,hand.userData.palmNormal,hand.userData.palmDirection,hand.userData.gripCenter,hand.userData.gripFrame];
+          return hand.children.length>0&&vectors.every(v=>v?.toArray().every(Number.isFinite))&&hand.children.every(mesh=>{
+            const p=mesh.geometry?.attributes.position;
+            return p?.count>0&&Array.from(p.array).every(Number.isFinite);
+          });
+        });
+      }
+      function setFirstPersonCharacter(id) {
+        const choice=Object.hasOwn(playableCharacterNames,id)?id:null;
+        player.character=choice;
+        if(firstPersonCharacterId===choice&&firstPersonTask)return firstPersonTask;
+        firstPersonCharacterId=choice;
+        const generation=++firstPersonGeneration;
+        firstPersonTask=(async()=>{
+          let asset=await loadCharacterVisual(choice);
+          if(generation!==firstPersonGeneration)return false;
+          let hands;
+          try{
+            if(!asset||choice&&asset.id!==choice)throw Error('Selected character asset unavailable');
+            hands=buildFirstPersonHands(asset);
+            if(!validFirstPersonHands(hands))throw Error('Invalid cosmetic hand geometry');
+          }catch(error){
+            console.warn('Selected first-person appearance fallback:',choice,error);
+            asset=await loadCharacterAsset();
+            if(generation!==firstPersonGeneration||!asset)return false;
+            hands=buildFirstPersonHands(asset);
+          }
+          if(generation!==firstPersonGeneration)return false;
+          viewmodel.setCharacterHands(hands[0],hands[1],(heldId)=>{
+            const parts=weaponPartDefaults[heldId];
+            if(!parts)return null;
+            try{
+              const posedHands=heldId==='knife'?[buildFirstPersonHands(asset,knifeGripDefaults,['L'],parts)[0],hands[1]]:
+                buildFirstPersonHands(asset,knifeGripDefaults,['L','R'],parts);
+              if(!validFirstPersonHands(posedHands))throw Error('Invalid appearance geometry');
+              return {edits:parts,hands:posedHands};
+            }catch(error){console.warn('First-person appearance pose fallback:',choice,heldId,error);return {edits:parts,hands};}
+          });
+          if(choice&&asset.id!==choice){firstPersonCharacterId=undefined;return false;}
+          return true;
+        })().catch(error=>{
+          if(generation===firstPersonGeneration)firstPersonCharacterId=undefined;
+          console.warn('First-person appearance unavailable:',error);return false;
+        });
+        return firstPersonTask;
       }
 
       const enemyOutlineMaterial=new THREE.MeshBasicMaterial({
@@ -4550,7 +4613,11 @@ window.setModeMaps=function(mode,select,wanted){
             }
             player.vel.set(0,0,0);player.pendingReloadWeapon=null;viewmodel.stopReload();
             document.body.classList.add('in-range');setting('controls').hidden=false;startRangeDrill();
-          } else startNewRound();
+          } else {
+            const selectedCharacter=window.MP.active?window.MP.room?.players?.find(p=>p.id===window.MP.myId)?.character:player.character;
+            void setFirstPersonCharacter(selectedCharacter);
+            startNewRound();
+          }
           tryLockPointerSafe();
         } catch (err) {
           console.error('Match start error:', err);
@@ -4610,7 +4677,7 @@ window.setModeMaps=function(mode,select,wanted){
           choice=alternatives[Math.floor(Math.random()*alternatives.length)];
         }
         if(!ids.includes(choice))return;
-        player.character=choice;
+        void setFirstPersonCharacter(choice);
         rangeCharacterChoice.value=choice;
         setting('character-current').textContent='캐릭터: '+playableCharacterNames[choice];
         if(preview&&rangeCharacterDialog.open)void renderRangeCharacterPreview(choice);
@@ -7249,7 +7316,7 @@ window.setModeMaps=function(mode,select,wanted){
       }
 
       window.MP.install({prepareOnlineAscentMesh,disableAscentMesh:disableLocalAscentMesh,syncLoot,syncBlastVisual,spikeRoundResult,stopSpikeClip,gameSound,afterScopedShot,syncMapObjects,syncLotusDoors,selectMap,resetChat,appendChat,roomState,matchState,player,bots,scene,spikeMesh,barrierGroup,gunGroup,muzzleFlashMesh,viewmodel,gameSpikeSiteAt,sfx,
-        createTacticalBotMesh,preloadCharacterVisuals,setEnemyOutline,spawnBulletTracer,spawnHitBurst,drawLocalShot,currentMuzzlePosition,recordCameraVisual,
+        createTacticalBotMesh,preloadCharacterVisuals,setFirstPersonCharacter,setEnemyOutline,spawnBulletTracer,spawnHitBurst,drawLocalShot,currentMuzzlePosition,recordCameraVisual,
         cloneWeaponInstance,WEAPON_CATALOG,getActiveWeapon,startNewRound,
         updateHUD,flashDamage,showHitmarker,showRoundBanner,announceRoundResult,announceMatchResult,announceSpikeElimination,addKillFeed,syncCheatPermissionUI,
         launchAscentMatchImmediate,enterPostMatch,showGroundDisplay,openWaitingLobby:window.openWaitingLobby,openEntryScreen:window.openEntryScreen,
@@ -7627,17 +7694,7 @@ window.setModeMaps=function(mode,select,wanted){
       // Complete the small data/audio stage before starting any 3D model jobs.
       window.addEventListener('load', () => {
         if(knifeEditorMode)return;
-        loadCharacterAsset().then(asset=>{
-          if(!asset)return;
-          const [right,left]=buildFirstPersonHands(asset);
-          const [knifeRight]=buildFirstPersonHands(asset,knifeGripDefaults,['L'],knifePartDefaults);
-          viewmodel.setHands?.(right,left);
-          viewmodel.setHeldPose?.('knife',knifePartDefaults,[knifeRight,left]);
-          for(const [id,parts] of Object.entries(weaponPartDefaults)){
-            if(id==='knife')continue;
-            viewmodel.setHeldPose?.(id,parts,buildFirstPersonHands(asset,knifeGripDefaults,['L','R'],parts));
-          }
-        }).catch(error=>console.warn('First-person hands unavailable',error));
+        void setFirstPersonCharacter(player.character);
       }, {once:true});
       let startupStarted=false;
       function settleAsset(job, timeout=12000){

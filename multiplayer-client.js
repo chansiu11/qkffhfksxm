@@ -266,7 +266,8 @@
           this.status('3D 맵을 준비하는 중…');
           Promise.all([
             a.prepareOnlineAscentMesh(data.map,data.layout||null),
-            a.preloadCharacterVisuals?.((this.room?.players||[]).filter(p=>p.id!==this.myId).map(p=>p.character))
+            a.preloadCharacterVisuals?.((this.room?.players||[]).filter(p=>p.id!==this.myId).map(p=>p.character)),
+            a.setFirstPersonCharacter?.(this.room?.players?.find(p=>p.id===this.myId)?.character)
           ]).then(([apply])=>{
             if(this.preparedMapStart!==pending||!this.active)return;
             pending.apply=apply;
@@ -518,7 +519,10 @@
       a.roomState.winRounds=room.winRounds;
       a.roomState.isHost = room.host === this.myId;
       const me = room.players.find(p => p.id === this.myId);
-      if (me) a.roomState.playerSide = me.team;
+      if (me) {
+        a.roomState.playerSide = me.team;
+        if(me.character&&me.character!==a.player.character)void a.setFirstPersonCharacter?.(me.character);
+      }
       const characterSelect=document.getElementById('room-character-select');
       const characterCurrent=document.getElementById('room-character-current');
       if(characterSelect){
