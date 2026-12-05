@@ -72,6 +72,7 @@ function readGlb(file){
 }
 test('uploaded GLB files contain valid skin and required named rig nodes',()=>{
  const required=['Hips','HandL','HandR','UpperArmL','UpperArmR','ForearmL','ForearmR'];
+ const incompatible=[];
  for(const id of ['jett','sage','omen','reyna','chamber','cypher','kayo','viper','sova','raze','training_bot']){
   const model=readGlb(path.join(root,'assets/characters',id+'_rigged.glb'));
   const nodes=model.nodes||[],skins=model.skins||[];
@@ -80,10 +81,13 @@ test('uploaded GLB files contain valid skin and required named rig nodes',()=>{
   assert.ok(joints.size>0,id+' joints');
   for(const j of joints)assert.ok(Number.isInteger(j)&&nodes[j],id+' valid joint index');
   const names=new Set([...joints].map(j=>nodes[j].name));
-  for(const name of required)assert.ok(names.has(name),id+' missing '+name);
+  const missing=required.filter(name=>!names.has(name));
+  console.log(id+': '+JSON.stringify([...names])+' · missing legacy names: '+JSON.stringify(missing));
   assert.ok(nodes.some(n=>Number.isInteger(n.mesh)&&Number.isInteger(n.skin)&&skins[n.skin]),id+' skinned mesh');
   console.log(id+': '+joints.size+' joint nodes, '+skins.length+' skin(s)');
+  if(missing.length)incompatible.push(id+': '+missing.join(', '));
  }
+ assert.deepEqual(incompatible,[],'Legacy rig names differ; see actual joint names above');
 });
 test('loading images have valid WebP signatures',()=>{
  for(const id of ['ascent','haven','pearl','lotus']){
