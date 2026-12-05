@@ -163,6 +163,24 @@ async function main(){
        originalDigitSamples.push({mesh,i,before:mesh.boneTransform(i,point).clone()});
       }
      });
+     const originalIndexProbes=[];
+     model.updateMatrixWorld(true);
+     model.traverse(mesh=>{
+      if(!mesh.isSkinnedMesh)return;
+      const {position,skinIndex,skinWeight}=mesh.geometry.attributes;
+      mesh.skeleton.update();
+      for(let i=0;i<position.count;i++){
+       let indexMass=0,side=null;
+       for(const get of ['getX','getY','getZ','getW']){
+        const name=mesh.skeleton.bones[skinIndex[get](i)]?.name||'';
+        const match=/^Index[23]([LR])$/.exec(name);
+        if(match){indexMass+=skinWeight[get](i);side=match[1];}
+       }
+       if(indexMass<.8||!side)continue;
+       const p=new THREE.Vector3().fromBufferAttribute(position,i);
+       originalIndexProbes.push({mesh,i,side,rest:mesh.localToWorld(mesh.boneTransform(i,p)).clone()});
+      }
+     });
      const fixedFingers=window.applyFingerRestCorrections(model,id);
      const isolatedFingerInfluences=model.userData.isolatedFingerInfluences||0;
      const digitRepair=model.userData.digitSkinRepair;
@@ -245,6 +263,27 @@ async function main(){
       bone.quaternion.copy(rest);model.updateMatrixWorld(true);
       for(const probe of probes)probe.mesh.skeleton.update();
       thumbTipAudit[side]={fitted:region.fitted,vertices:probes.length,moving,strong,max,mean:probes.length?sum/probes.length:0};
+      const indexProbes=originalIndexProbes.filter(p=>p.side===side);
+      let maxIndexMotion=0,indexThumbWeight=0;
+      bone.rotateOnAxis(new THREE.Vector3(1,1,.5).normalize(),Math.PI/5);model.updateMatrixWorld(true);
+      for(const probe of indexProbes){
+       const {mesh,i}=probe;mesh.skeleton.update();
+       const {position,skinIndex,skinWeight}=mesh.geometry.attributes;
+       const p=new THREE.Vector3().fromBufferAttribute(position,i);
+       const q=mesh.localToWorld(mesh.boneTransform(i,p));
+       maxIndexMotion=Math.max(maxIndexMotion,q.distanceTo(probe.rest)/size);
+       let w=0;
+       for(const get of ['getX','getY','getZ','getW']){
+        if(new RegExp('^Thumb[123]'+side+'$').test(mesh.skeleton.bones[skinIndex[get](i)]?.name||''))w+=skinWeight[get](i);
+       }
+       indexThumbWeight=Math.max(indexThumbWeight,w);
+      }
+      bone.quaternion.copy(rest);model.updateMatrixWorld(true);
+      for(const probe of indexProbes)probe.mesh.skeleton.update();
+      thumbTipAudit[side].originalIndexVertices=indexProbes.length;
+      thumbTipAudit[side].maxOriginalIndexMotion=maxIndexMotion;
+      thumbTipAudit[side].originalIndexThumbWeight=indexThumbWeight;
+      if(indexThumbWeight>1e-6||maxIndexMotion>1e-3)throw Error('Thumb moves source index surface '+side+': '+maxIndexMotion);
      }
      const fingerPattern=/^(Thumb|Index|Middle|Ring|Pinky)([123])([LR])$/;
      const jointMass={};
