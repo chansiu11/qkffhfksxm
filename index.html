@@ -692,10 +692,19 @@
     <label><input type="checkbox" id="range-ammo" checked> 무한 탄약</label>
     </div><button id="range-start">훈련 시작 / 다시 시작</button>
   </dialog>
+  <dialog id="range-character-dialog" aria-labelledby="range-character-title" style="margin:auto;padding:18px;width:min(430px,92vw);max-height:90vh;overflow:auto;background:#152333;color:white;border:1px solid #38e2c7;border-radius:8px">
+    <h2 id="range-character-title" style="font-size:21px;font-weight:800">훈련장 캐릭터 선택</h2>
+    <p style="font-size:12px;color:#bacbd5;margin:8px 0">기존 1인칭 화면과 훈련 설정은 유지됩니다.</p>
+    <div id="range-character-preview" style="width:100%;height:220px;background:#101923;border-radius:4px;overflow:hidden"></div>
+    <div id="range-character-preview-status" role="status" style="font-size:12px;color:#9ce8e0;min-height:20px;margin:6px 0"></div>
+    <label for="range-character-choice">캐릭터</label>
+    <select id="range-character-choice" style="display:block;width:100%;padding:9px;margin:6px 0 12px;background:#273b50;color:white;border:1px solid #627684"></select>
+    <button id="range-character-close" type="button" style="padding:10px 16px;background:#38e2c7;color:#101923;font-weight:800;border-radius:3px">닫기 (F2)</button>
+  </dialog>
   <div id="ingame-hud" class="hidden fixed inset-0 pointer-events-none z-30 flex flex-col justify-between p-2 sm:p-3.5">
     <div id="range-controls" hidden style="position:absolute;left:12px;top:32%;background:#101923dc;color:white;padding:8px;pointer-events:auto">
-      <button id="range-settings">훈련 설정 (F3)</button> · <button onclick="window.toggleShop(event)">무기 (B)</button> · <button onclick="window.openEntryScreen(event)">나가기</button>
-      <div id="range-score"></div><div id="range-result"></div><button type="button" id="range-input-toggle" onclick="window.toggleMobileMode(event)" style="margin-top:8px;padding:7px;border:1px solid #78909c">조작 방식 변경</button><div id="range-mouse-hint" role="status" style="font-size:11px;margin-top:5px;color:#cbd5e1"></div>
+      <button id="range-character-button" type="button">캐릭터 (F2)</button> · <button id="range-settings">훈련 설정 (F3)</button> · <button onclick="window.toggleShop(event)">무기 (B)</button> · <button onclick="window.openEntryScreen(event)">나가기</button>
+      <div id="range-character-current" style="color:#9ce8e0;font-size:12px"></div><div id="range-score"></div><div id="range-result"></div><button type="button" id="range-input-toggle" onclick="window.toggleMobileMode(event)" style="margin-top:8px;padding:7px;border:1px solid #78909c">조작 방식 변경</button><div id="range-mouse-hint" role="status" style="font-size:11px;margin-top:5px;color:#cbd5e1"></div>
     </div>
     <section id="room-chat" aria-label="방 채팅">
       <div id="chat-log" role="log" aria-live="polite"></div>
@@ -2511,7 +2520,8 @@ window.setModeMaps=function(mode,select,wanted){
         knife: cloneWeaponInstance('knife'),
         reloading: false,
         lastShotTime: 0,
-        spectateIdx: 0
+        spectateIdx: 0,
+        character: null
       };
 
       // 3D weapons are independent meshes keyed by weapon id (including a real knife silhouette).
@@ -2715,6 +2725,7 @@ window.setModeMaps=function(mode,select,wanted){
       // Cosmetic character assets are independent of the original first-person asset.
       const characterVisualIds=Object.freeze(['jett','sage','omen','reyna','chamber','cypher','kayo','viper','sova','raze','training_bot']);
       const characterVisualAssets=new Map();
+      const playableCharacterNames=Object.freeze({jett:'제트',sage:'세이지',omen:'오멘',reyna:'레이나',chamber:'체임버',cypher:'사이퍼',kayo:'케이오',viper:'바이퍼',sova:'소바',raze:'레이즈'});
       function retargetVisualClips(source,target) {
         const required=['Hips','HandL','HandR','UpperArmL','UpperArmR','ForearmL','ForearmR'];
         for(const name of required)if(!target.getObjectByName(name)?.isBone)throw Error('Missing character bone: '+name);
@@ -3354,6 +3365,7 @@ window.setModeMaps=function(mode,select,wanted){
           group.userData.character = {
             hips:model.getObjectByName('Hips'),restHipY:model.getObjectByName('Hips').position.y,bodyScaleY:model.scale.y,
             mixer, actions, accents, outlines, motion: null, isEnemy: null,
+            visualModel:model, previousAlive:null, previousVisible:false,
             hand: model.getObjectByName('HandL'),
             support: model.getObjectByName('HandR'),
             rightPalm: new THREE.Vector3(-.036,-.064,.072), leftPalm: new THREE.Vector3(.036,-.064,.072),
@@ -3484,10 +3496,39 @@ window.setModeMaps=function(mode,select,wanted){
         reachWeaponGrip(rig,rig.support,rig.supportArm,rig.leftPalm,rig.target);
       }
 
+      // Short, purely visual avatar exit transition. No gameplay or network state is changed.
+      const avatarExits=[];
+      function clearAvatarExits() {
+        for(const entry of avatarExits)scene.remove(entry.pivot);
+        avatarExits.length=0;
+      }
+      function showAvatarExit(group,rig) {
+        if(activeMap==='range'||!rig.visualModel||group.parent!==scene)return;
+        const pivot=new THREE.Group();
+        pivot.position.copy(group.position);
+        pivot.quaternion.copy(group.quaternion);
+        const clone=THREE.SkeletonUtils.clone(rig.visualModel);
+        pivot.add(clone);
+        scene.add(pivot);
+        avatarExits.push({pivot,age:0});
+      }
+      function updateAvatarExits(dt) {
+        for(let i=avatarExits.length-1;i>=0;i--){
+          const entry=avatarExits[i];
+          entry.age+=dt;
+          const t=Math.min(1,entry.age/.5);
+          entry.pivot.rotateX((Math.pow(t,2)-Math.pow(Math.max(0,(entry.age-dt)/.5),2))*(-Math.PI/2));
+          if(t>=1){scene.remove(entry.pivot);avatarExits.splice(i,1);}
+        }
+      }
       function updateCharacterVisuals(dt) {
+        updateAvatarExits(dt);
         for (const bot of bots) {
           const group = bot.group, rig = group.userData.character;
           if (!rig) continue;
+          if(rig.previousAlive===true && bot.alive===false && rig.previousVisible)showAvatarExit(group,rig);
+          rig.previousAlive=bot.alive;
+          rig.previousVisible=group.visible;
           const {x,z} = group.position;
           const dx=x-rig.lastX, dz=z-rig.lastZ;
           const distance = Math.hypot(dx,dz);
@@ -3584,6 +3625,7 @@ window.setModeMaps=function(mode,select,wanted){
       }
 
       function spawnTeamsForRound() {
+        clearAvatarExits();
         lotusRopeAttached=false;
         const map=gameGround.maps[activeMap]||gameGround.maps.ascent;
         const worldRoute=r=>r.map(([x,z])=>new THREE.Vector3(x,gameGround.height(activeMap,x,z),z));
@@ -4181,7 +4223,7 @@ window.setModeMaps=function(mode,select,wanted){
         return matchState.inMatch&&!matchResultActive&&
           document.getElementById('buy-shop-overlay').classList.contains('hidden')&&
           document.getElementById('cheat-modal').classList.contains('hidden')&&
-          !window.isCrosshairSettingsOpen?.()&&!rangeOptions.open&&chatInput.hidden;
+          !window.isCrosshairSettingsOpen?.()&&!rangeOptions.open&&!rangeCharacterDialog.open&&chatInput.hidden;
       }
       function mouseGameplayAllowed() { return !inputSystem.touchModeEnabled && gameplayInputAllowed(); }
       function updateMouseLockUI() {
@@ -4344,6 +4386,9 @@ window.setModeMaps=function(mode,select,wanted){
       };
 
       window.openEntryScreen = function (e) {
+        clearAvatarExits();
+        if(rangeCharacterDialog.open)rangeCharacterDialog.close();
+        if(rangeOptions.open)rangeOptions.close();
         cancelMatchResultPresentation();
         disableLocalAscentMesh();
         resetRoundStartAudio();
@@ -4355,7 +4400,8 @@ window.setModeMaps=function(mode,select,wanted){
           for(const b of bots.splice(0)){
             scene.remove(b.group);
             const geometries=new Set(), materials=new Set();
-            b.group.traverse(obj=>{if(obj.geometry)geometries.add(obj.geometry);if(obj.material)materials.add(obj.material);});
+            b.group.userData.character?.mixer.stopAllAction();
+            b.group.userData.hitGroup?.traverse(obj=>{if(obj.geometry)geometries.add(obj.geometry);if(obj.material)for(const mat of [].concat(obj.material))materials.add(mat);});
             for(const g of geometries)g.dispose();
             for(const m of materials)m.dispose();
           }
@@ -4487,6 +4533,7 @@ window.setModeMaps=function(mode,select,wanted){
           refreshInputUI();
           syncCheatPermissionUI();
           if(activeMap==='range'){
+            setRangeCharacter('random',false);
             matchState.phase='practice'; player.alive=true;player.hp=100;player.reloading=false;player.reloadId=(player.reloadId||0)+1;
             resetADS();barrierGroup.visible=false;spikeMesh.visible=false;
             player.primary=cloneWeaponInstance('vandal');player.activeSlot='primary';player.credits=9000;
@@ -4506,6 +4553,80 @@ window.setModeMaps=function(mode,select,wanted){
 
       const rangeOptions = document.getElementById('range-options');
       const setting = id => document.getElementById('range-'+id);
+      const rangeCharacterDialog=setting('character-dialog');
+      const rangeCharacterChoice=setting('character-choice');
+      let rangePreviewRenderer=null,rangePreviewSerial=0;
+      rangeCharacterChoice.replaceChildren(new Option('랜덤 선택','random'),...Object.entries(playableCharacterNames).map(([id,name])=>new Option(name,id)));
+      function clearRangePreview(){
+        rangePreviewSerial++;
+        if(rangePreviewRenderer){rangePreviewRenderer.dispose();rangePreviewRenderer.forceContextLoss?.();rangePreviewRenderer=null;}
+        setting('character-preview').replaceChildren();
+      }
+      async function renderRangeCharacterPreview(id) {
+        clearRangePreview();
+        const serial=rangePreviewSerial;
+        const status=setting('character-preview-status');
+        status.textContent='모델 불러오는 중…';
+        try{
+          const asset=await loadCharacterVisual(id);
+          if(serial!==rangePreviewSerial||!rangeCharacterDialog.open)return;
+          if(!asset||asset.id!==id){status.textContent='선택됨 · 미리보기 모델을 불러오지 못했습니다.';return;}
+          const previewScene=new THREE.Scene();
+          previewScene.background=new THREE.Color(0x101923);
+          previewScene.add(new THREE.HemisphereLight(0xffffff,0x536070,1.5));
+          const light=new THREE.DirectionalLight(0xffffff,1.4);light.position.set(3,4,5);previewScene.add(light);
+          const model=THREE.SkeletonUtils.clone(asset.scene);
+          previewScene.add(model);
+          const bounds=new THREE.Box3().setFromObject(model);
+          const center=bounds.getCenter(new THREE.Vector3()),size=bounds.getSize(new THREE.Vector3());
+          const extent=Math.max(size.x,size.y,size.z,.1);
+          const mixer=new THREE.AnimationMixer(model);
+          const idle=asset.clips.get('Idle');if(idle){mixer.clipAction(idle).play();mixer.update(.15);}
+          const panel=setting('character-preview');
+          rangePreviewRenderer=new THREE.WebGLRenderer({antialias:true});
+          rangePreviewRenderer.setPixelRatio(Math.min(devicePixelRatio||1,1.5));
+          const w=Math.max(1,panel.clientWidth),h=Math.max(1,panel.clientHeight);
+          rangePreviewRenderer.setSize(w,h);
+          const previewCamera=new THREE.PerspectiveCamera(36,w/h,.01,1000);
+          const distance=extent*2.4;
+          previewCamera.position.copy(center).add(new THREE.Vector3(distance*.13,extent*.05,distance));
+          previewCamera.lookAt(center);
+          panel.append(rangePreviewRenderer.domElement);
+          rangePreviewRenderer.render(previewScene,previewCamera);
+          mixer.stopAllAction();
+          status.textContent=playableCharacterNames[id]+' 선택됨';
+        }catch(error){if(serial===rangePreviewSerial)status.textContent='미리보기 사용 불가 · 선택은 유지됩니다.';console.warn('Character preview:',error);}
+      }
+      function setRangeCharacter(choice,preview=true){
+        const ids=Object.keys(playableCharacterNames);
+        if(choice==='random'){
+          const alternatives=ids.filter(id=>id!==player.character);
+          choice=alternatives[Math.floor(Math.random()*alternatives.length)];
+        }
+        if(!ids.includes(choice))return;
+        player.character=choice;
+        rangeCharacterChoice.value=choice;
+        setting('character-current').textContent='캐릭터: '+playableCharacterNames[choice];
+        if(preview&&rangeCharacterDialog.open)void renderRangeCharacterPreview(choice);
+      }
+      function toggleRangeCharacter(){
+        if(activeMap!=='range'||!matchState.inMatch)return;
+        if(rangeCharacterDialog.open){rangeCharacterDialog.close();return;}
+        if(rangeOptions.open||!gameplayInputAllowed())return;
+        for(const key of Object.keys(keys))keys[key]=false;
+        isMouseFiring=isKeyboardFiring=isLeftTouchFiring=isRightTouchFiring=false;
+        document.exitPointerLock?.();
+        rangeCharacterDialog.showModal();
+        rangeCharacterChoice.value=player.character;
+        void renderRangeCharacterPreview(player.character);
+      }
+      rangeCharacterChoice.onchange=()=>setRangeCharacter(rangeCharacterChoice.value);
+      setting('character-button').onclick=toggleRangeCharacter;
+      setting('character-close').onclick=()=>rangeCharacterDialog.close();
+      rangeCharacterDialog.onclose=()=>{
+        clearRangePreview();
+        if(activeMap==='range'&&matchState.inMatch){tryLockPointerSafe();updateMouseLockUI();}
+      };
       const drill = {kills:0, shown:0, started:0, finished:false, board:null, marks:[], damage:0};
       const ledges=Array.from({length:10},(_,i)=>({x:18+(i%2)*2,z:15-i*3,y:.5+i*.6}));
       function buildPracticeHall() {
@@ -4657,15 +4778,16 @@ window.setModeMaps=function(mode,select,wanted){
         }
       }
       function rangeSettings() {
-        if(!rangeOptions.open){document.exitPointerLock?.();rangeOptions.showModal();}
+        if(!rangeOptions.open&&!rangeCharacterDialog.open){document.exitPointerLock?.();rangeOptions.showModal();}
       }
       setting('settings').onclick=rangeSettings;
       setting('start').onclick=()=>{startRangeDrill();rangeOptions.close();};
       rangeOptions.onclose=()=>{if(activeMap==='range' && matchState.inMatch){tryLockPointerSafe();updateMouseLockUI();}};
       window.addEventListener('keydown',e=>{
         if(activeMap!=='range'||!matchState.inMatch)return;
-        if(e.code==='F3'){e.preventDefault();e.stopImmediatePropagation();rangeSettings();}
-        else if(rangeOptions.open)e.stopImmediatePropagation();
+        if(e.code==='F2'){e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)toggleRangeCharacter();}
+        else if(e.code==='F3'){e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)rangeSettings();}
+        else if(rangeOptions.open||rangeCharacterDialog.open)e.stopImmediatePropagation();
       },true);
       window.quickStartMatch = function(e) {
         e?.stopPropagation();
@@ -5060,7 +5182,7 @@ window.setModeMaps=function(mode,select,wanted){
       function attemptFire(knifeMode='light') {
         if(matchState.phase==='post_match')return;
         if(spikeInHand||planting()||defusing())return;
-        if (!matchState.inMatch || (activeMap==='range' && rangeOptions.open)) return;
+        if (!matchState.inMatch || (activeMap==='range' && (rangeOptions.open||rangeCharacterDialog.open))) return;
         if (window.MP.active) { window.MP.fire(knifeMode); return; }
         if (!player.alive) {
           window.cycleSpectator(1);
