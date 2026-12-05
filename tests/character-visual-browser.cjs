@@ -105,7 +105,7 @@ async function main(){
      camera.near=.001;camera.far=20;
      camera.position.copy(center).add(new THREE.Vector3(side==='L'?-4*scale:4*scale,0,0));
      camera.up.set(0,1,0);camera.lookAt(center);camera.updateProjectionMatrix();camera.updateMatrixWorld(true);
-     const probe=model.getObjectByName('Index2'+side),rest=probe.quaternion.clone();
+     const probe=model.getObjectByName('Thumb1'+side),rest=probe.quaternion.clone();
      for(let pose=0;pose<2;pose++){
       if(pose)probe.rotateOnAxis(new THREE.Vector3(1,1,.5).normalize(),Math.PI/5);
       model.updateMatrixWorld(true);
@@ -124,7 +124,7 @@ async function main(){
        }
       }
       ctx.fillStyle='rgba(12,18,25,.8)';ctx.fillRect(x,y,cellW,19);
-      ctx.fillStyle='#fff';ctx.font='11px sans-serif';ctx.fillText(id+' '+side+' '+(pose?'Index2 +36 deg':'rest'),x+5,y+13);
+      ctx.fillStyle='#fff';ctx.font='11px sans-serif';ctx.fillText(id+' '+side+' '+(pose?'Thumb1 +36 deg':'rest'),x+5,y+13);
      }
      probe.quaternion.copy(rest);model.updateMatrixWorld(true);
      for(const {mesh,original,g} of cropped){mesh.geometry=original;g.dispose();}
@@ -165,6 +165,18 @@ async function main(){
      const isolatedFingerInfluences=model.userData.isolatedFingerInfluences||0;
      const digitRepair=model.userData.digitSkinRepair;
      if(!digitRepair?.changed)throw Error('No digit skin vertices repaired');
+     const thumbRegion=model.userData.thumbRegionAudit;
+     if(!thumbRegion?.L||!thumbRegion?.R)throw Error('Thumb exterior region missing');
+     let webVertices=0,webThumbWeight=0;
+     model.updateMatrixWorld(true);
+     model.traverse(mesh=>{
+      if(!mesh.isSkinnedMesh)return;
+      const {position,skinIndex,skinWeight}=mesh.geometry.attributes;
+      for(const side of ['L','R']){
+       const region=thumbRegion[side],index=new THREE.Vector3(...region.index),lateral=new THREE.Vector3(...region.lateral);
+       const wrist=model.getObjectByName('Hand'+side).getWorldPosition(new THREE.Vector3());
+       const size=model.getObjectByName('Forearm'+side).getWorldPosition(new THREE.Vector3()).distanceTo(wrist);
+       const p=new THREE.Vector3(),pattern=new RegExp('^Thumb[123]'+side+'
      const fingerPattern=/^(Thumb|Index|Middle|Ring|Pinky)([123])([LR])$/;
      const jointMass={};
      let mixedDigits=0,invalidWeights=0;
@@ -317,7 +329,208 @@ async function main(){
      const pixels=new Uint8Array(180*180*4);gl.readPixels(0,0,180,180,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
      let drawn=0;
      for(let i=0;i<pixels.length;i+=4)if(Math.abs(pixels[i]-pixels[0])+Math.abs(pixels[i+1]-pixels[1])+Math.abs(pixels[i+2]-pixels[2])>12)drawn++;
-     rows.push({id,bones,meshes,textured,idleTracks:clip.tracks.length,motions,hands,carryLayers,fixedFingers,isolatedFingerInfluences,digitRepair,mixedDigits,invalidWeights,unusedJoints,independentJoints,maxForeignMotion,restError,drawn});
+     rows.push({id,bones,meshes,textured,idleTracks:clip.tracks.length,motions,hands,carryLayers,fixedFingers,isolatedFingerInfluences,digitRepair,thumbRegion,webVertices,webThumbWeight,mixedDigits,invalidWeights,unusedJoints,independentJoints,maxForeignMotion,restError,drawn});
+     mixer.stopAllAction();mixer.uncacheRoot(model);
+     const geometries=new Set(),materials=new Set(),textures=new Set();
+     model.traverse(o=>{if(o.geometry)geometries.add(o.geometry);for(const m of [].concat(o.material||[])){materials.add(m);for(const value of Object.values(m))if(value?.isTexture)textures.add(value);}});
+     for(const item of [...geometries,...materials,...textures])item.dispose();
+    }catch(error){rows.push({id,error:String(error)});}
+   }
+   renderer.dispose();
+   const maps=[];
+   for(const id of ['ascent','haven','pearl','lotus']){
+    const image=new Image();image.src='/assets/loading/'+id+'.webp';await image.decode();
+    maps.push({id,width:image.naturalWidth,height:image.naturalHeight});
+   }
+   return {rows,maps,visualSheets:visualSheets.map(canvas=>canvas.toDataURL('image/jpeg',.72).split(',')[1])};
+  },ids);
+  const sheets=result.visualSheets;delete result.visualSheets;
+  for(const [index,sheet] of sheets.entries()){
+   for(let offset=0;offset<sheet.length;offset+=5000)console.log('JOINT_SHEET '+index+' '+offset+' '+sheet.slice(offset,offset+5000));
+  }
+  console.log(JSON.stringify(result,null,2));
+  for(const row of result.rows){
+   assert.ok(!row.error,row.id+': '+row.error);
+   assert.ok(row.bones>=51&&row.meshes>0&&row.textured>0&&row.idleTracks>0&&row.drawn>100,row.id+': '+JSON.stringify(row));
+   if(row.id!=='training_bot')assert.ok(row.hands?.length===2&&row.hands.every(h=>h.vertices>0&&h.textured&&h.finite&&h.metadata),row.id+' first-person hands: '+JSON.stringify(row.hands));
+  }
+  assert.equal(result.rows.length,11);
+  for(const map of result.maps)assert.ok(map.width>0&&map.height>0,map.id);
+  console.log('Browser visual assets: 11 models and 4 images loaded and checked');
+ }finally{
+  await browser?.close();await new Promise(resolve=>server.close(resolve));
+ }
+}
+main().catch(error=>{console.error(error);process.exitCode=1;});
+);
+       for(let i=0;i<position.count;i++){
+        let handMass=0,thumbMass=0;
+        for(const get of ['getX','getY','getZ','getW']){
+         const w=skinWeight[get](i),name=mesh.skeleton.bones[skinIndex[get](i)]?.name||'';
+         if(name.endsWith(side)&&/^(Hand|Thumb|Index|Middle|Ring|Pinky)/.test(name))handMass+=w;
+         if(pattern.test(name))thumbMass+=w;
+        }
+        if(handMass<.1)continue;
+        p.fromBufferAttribute(position,i);mesh.localToWorld(p);p.sub(wrist).divideScalar(size);
+        if(p.clone().sub(index).dot(lateral)>region.cutoff-1e-6)continue;
+        webVertices++;webThumbWeight=Math.max(webThumbWeight,thumbMass);
+       }
+      }
+     });
+     if(!webVertices||webThumbWeight>1e-6)throw Error('Thumb moves protected palm/web vertices: '+webThumbWeight);
+     const fingerPattern=/^(Thumb|Index|Middle|Ring|Pinky)([123])([LR])$/;
+     const jointMass={};
+     let mixedDigits=0,invalidWeights=0;
+     model.traverse(mesh=>{
+      if(!mesh.isSkinnedMesh)return;
+      const {skinIndex,skinWeight}=mesh.geometry.attributes;
+      for(let i=0;i<skinIndex.count;i++){
+       const families=new Set();let sum=0;
+       for(const get of ['getX','getY','getZ','getW']){
+        const w=skinWeight[get](i);
+        if(w<=0)continue;sum+=w;
+        const name=mesh.skeleton.bones[skinIndex[get](i)]?.name,match=fingerPattern.exec(name||'');
+        if(match){families.add(match[1]+match[3]);jointMass[name]=(jointMass[name]||0)+w;}
+       }
+       if(families.size>1)mixedDigits++;
+       if(!Number.isFinite(sum)||Math.abs(sum-1)>1e-5)invalidWeights++;
+      }
+     });
+     if(mixedDigits||invalidWeights)throw Error('Digit skin isolation failed: '+JSON.stringify({mixedDigits,invalidWeights}));
+     const unusedJoints=[];
+     for(const side of ['L','R'])for(const digit of ['Thumb','Index','Middle','Ring','Pinky'])for(let n=1;n<=3;n++){
+      const name=digit+n+side;
+      if(!(jointMass[name]>0)&&!(id==='raze'&&/^Pinky[123]L$/.test(name)))unusedJoints.push(name);
+     }
+     if(unusedJoints.length)throw Error('Unweighted digit joints: '+unusedJoints.join(','));
+     // Exercise the actual skinned surface, not merely the names and weights.
+     const probes=[];
+     model.traverse(mesh=>{
+      if(!mesh.isSkinnedMesh)return;
+      const {position,skinIndex,skinWeight}=mesh.geometry.attributes;
+      const best=new Map(),readers=['getX','getY','getZ','getW'];
+      for(let i=0;i<position.count;i++){
+       let family=null;
+       for(const get of readers){
+        const weight=skinWeight[get](i);
+        if(weight<=0)continue;
+        const name=mesh.skeleton.bones[skinIndex[get](i)]?.name;
+        const match=fingerPattern.exec(name||'');
+        if(match)family=match[1]+match[3];
+       }
+       for(const get of readers){
+        const weight=skinWeight[get](i),name=mesh.skeleton.bones[skinIndex[get](i)]?.name;
+        if(weight<=.05||!name)continue;
+        if(!fingerPattern.test(name)&&(!/^Hand[LR]$/.test(name)||family))continue;
+        const list=best.get(name)||[];
+        if(list.length<4||weight>list[list.length-1].weight){
+         list.push({mesh,i,weight,family,name});
+         list.sort((a,b)=>b.weight-a.weight);
+         if(list.length>4)list.pop();
+         best.set(name,list);
+        }
+       }
+      }
+      mesh.skeleton.update();
+      for(const list of best.values())for(const probe of list){
+       const p=new THREE.Vector3().fromBufferAttribute(position,probe.i);
+       probes.push({...probe,base:mesh.boneTransform(probe.i,p).clone()});
+      }
+     });
+     let independentJoints=0,maxForeignMotion=0;
+     for(const name of Object.keys(jointMass)){
+      const bone=model.getObjectByName(name),family=name.slice(0,-2)+name.slice(-1);
+      const rest=bone.quaternion.clone();
+      bone.rotateOnAxis(new THREE.Vector3(1,1,.5).normalize(),.12);
+      model.updateMatrixWorld(true);
+      for(const {mesh} of skinMatrices)mesh.skeleton.update();
+      let ownMotion=0;
+      for(const probe of probes){
+       const p=new THREE.Vector3().fromBufferAttribute(probe.mesh.geometry.attributes.position,probe.i);
+       const movement=probe.mesh.boneTransform(probe.i,p).distanceTo(probe.base);
+       if(probe.family===family)ownMotion=Math.max(ownMotion,movement);
+       else maxForeignMotion=Math.max(maxForeignMotion,movement);
+      }
+      bone.quaternion.copy(rest);model.updateMatrixWorld(true);
+      for(const {mesh} of skinMatrices)mesh.skeleton.update();
+      if(!(ownMotion>1e-6))throw Error('Joint does not deform its own skin: '+name);
+      independentJoints++;
+     }
+     if(!Number.isFinite(maxForeignMotion)||maxForeignMotion>1e-5)throw Error('Adjacent finger or palm moves: '+maxForeignMotion);
+
+     if(id==='raze'){
+      if(!originalDigitSamples.length||!isolatedFingerInfluences)throw Error('Expected unmapped digit influences');
+      for(const {mesh,i,before} of originalDigitSamples){
+       const point=new THREE.Vector3().fromBufferAttribute(mesh.geometry.attributes.position,i);
+       mesh.skeleton.update();
+       if(mesh.boneTransform(i,point).distanceTo(before)>1e-4)throw Error('Unmapped digit repair changed rest geometry');
+       const index=mesh.geometry.attributes.skinIndex,weights=mesh.geometry.attributes.skinWeight;
+       for(const get of ['getX','getY','getZ','getW']){
+        if(weights[get](i)>0&&/^Pinky[123]L$/.test(mesh.skeleton.bones[index[get](i)].name))throw Error('Unmapped digit still influences skin');
+       }
+      }
+     }
+     if(fixedFingers!==(id==='raze'?27:30))throw Error('Unexpected finger correction count: '+fixedFingers);
+     let restError=0;
+     for(const {mesh,before} of skinMatrices)mesh.skeleton.bones.forEach((bone,i)=>{
+      const after=bone.matrixWorld.clone().multiply(mesh.skeleton.boneInverses[i]);
+      after.elements.forEach((v,k)=>{restError=Math.max(restError,Math.abs(v-before[i].elements[k]));});
+     });
+     if(!Number.isFinite(restError)||restError>1e-5)throw Error('Rest skin changed: '+restError);
+     captureJointViews(model,id,ids.indexOf(id));
+     const clips=window.retargetVisualClips(source,model);
+     let hands=null;
+     if(id!=='training_bot'){
+      const groups=window.buildFirstPersonHands({scene:model,clips}, {forward:.019,inward:-.009,along:-.005,angle:.42});
+      hands=groups.map(hand=>{
+       const meshes=hand.children.filter(o=>o.isMesh);
+       const vertices=meshes.reduce((sum,o)=>sum+o.geometry.attributes.position.count,0);
+       const textured=meshes.some(o=>o.material.map?.image&&o.geometry.attributes.uv?.count===o.geometry.attributes.position.count);
+       const finite=meshes.every(o=>Array.from(o.geometry.attributes.position.array).every(Number.isFinite));
+       const metadata=[hand.userData.wrist,hand.userData.palmDirection,hand.userData.palmNormal,hand.userData.gripCenter,hand.userData.gripFrame].every(v=>v?.toArray().every(Number.isFinite));
+       for(const root of [hand,hand.forearm])root?.traverse(o=>{o.geometry?.dispose();o.material?.dispose();});
+       return {vertices,textured,finite,metadata};
+      });
+     }
+     const clip=clips.get('Idle');
+     if(!clip?.tracks.length)throw Error('No idle animation tracks');
+     const mixer=new THREE.AnimationMixer(model);
+     const motions={};
+     for(const name of motionNames){
+      const motion=clips.get(name);
+      if(!motion?.tracks.length)throw Error('No matching '+name+' tracks');
+      if(motion.tracks.some(t=>!Array.from(t.values).every(Number.isFinite)))throw Error('Invalid '+name+' values');
+      const action=mixer.clipAction(motion);
+      action.reset().play();mixer.update(Math.min(.2,motion.duration*.3));
+      let finite=true;
+      model.traverse(o=>{if(o.isBone&&![...o.position.toArray(),...o.quaternion.toArray(),...o.scale.toArray()].every(Number.isFinite))finite=false;});
+      if(!finite)throw Error('Invalid '+name+' bone transforms');
+      motions[name]=motion.tracks.length;
+      action.stop();
+     }
+     let carryLayers=null;
+     {
+      const layers=['IdleHeld','WeaponReady','GripL','GripR'];
+      carryLayers=Object.fromEntries(layers.map(name=>[name,clips.get(name)?.tracks.length||0]));
+      if(Object.values(carryLayers).some(n=>n===0))throw Error('Missing carry preview layer');
+      window.applyCharacterCarryPreview({clips},model,mixer);
+      if(layers.some(name=>!mixer.clipAction(clips.get(name)).isRunning()))throw Error('Carry preview layer not playing');
+     }
+     model.updateMatrixWorld(true);
+     const bounds=new THREE.Box3().setFromObject(model);
+     const size=bounds.getSize(new THREE.Vector3()),center=bounds.getCenter(new THREE.Vector3());
+     if(!Number.isFinite(size.y)||size.y<=0)throw Error('Invalid model bounds');
+     const scene=new THREE.Scene();scene.background=new THREE.Color(0x101923);
+     scene.add(new THREE.HemisphereLight(0xffffff,0x555555,1.5));
+     const light=new THREE.DirectionalLight(0xffffff,1.2);light.position.set(3,4,5);scene.add(light,model);
+     const extent=Math.max(size.x,size.y,size.z,.1);
+     camera.position.copy(center).add(new THREE.Vector3(extent*.15,extent*.03,extent*2.4));
+     camera.lookAt(center);
+     renderer.render(scene,camera);
+     const pixels=new Uint8Array(180*180*4);gl.readPixels(0,0,180,180,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+     let drawn=0;
+     for(let i=0;i<pixels.length;i+=4)if(Math.abs(pixels[i]-pixels[0])+Math.abs(pixels[i+1]-pixels[1])+Math.abs(pixels[i+2]-pixels[2])>12)drawn++;
+     rows.push({id,bones,meshes,textured,idleTracks:clip.tracks.length,motions,hands,carryLayers,fixedFingers,isolatedFingerInfluences,digitRepair,thumbRegion,webVertices,webThumbWeight,mixedDigits,invalidWeights,unusedJoints,independentJoints,maxForeignMotion,restError,drawn});
      mixer.stopAllAction();mixer.uncacheRoot(model);
      const geometries=new Set(),materials=new Set(),textures=new Set();
      model.traverse(o=>{if(o.geometry)geometries.add(o.geometry);for(const m of [].concat(o.material||[])){materials.add(m);for(const value of Object.values(m))if(value?.isTexture)textures.add(value);}});

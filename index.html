@@ -2749,8 +2749,65 @@ window.setModeMaps=function(mode,select,wanted){
       });
       // Cosmetic skin repair: each vertex can belong to only one digit family.
       // Positions are measured in the same rest-space coordinates as the pivot audit.
-      function isolateDigitSkin(model,id){
-        const table=fingerRestCorrections[id];
+      // Fit the thumb from the exterior surface, excluding its index-facing web.
+      function fitExteriorThumbs(model,table){
+        const frames={};
+        model.updateMatrixWorld(true);
+        const readers=['getX','getY','getZ','getW'],v=new THREE.Vector3();
+        for(const side of ['L','R']){
+          const wrist=model.getObjectByName('Hand'+side).getWorldPosition(new THREE.Vector3());
+          const size=model.getObjectByName('Forearm'+side).getWorldPosition(new THREE.Vector3()).distanceTo(wrist);
+          if(!(size>0))continue;
+          const index=new THREE.Vector3(...table['Index1'+side]);
+          const down=new THREE.Vector3(...table['Middle3'+side]).sub(new THREE.Vector3(...table['Middle1'+side])).normalize();
+          const old=[1,2,3].map(n=>new THREE.Vector3(...table['Thumb'+n+side]));
+          const lateral=old[0].clone().add(old[2]).multiplyScalar(.5).sub(index);
+          lateral.addScaledVector(down,-lateral.dot(down)).normalize();
+          const axis=old[2].clone().sub(old[0]).normalize();
+          const pattern=new RegExp('^Thumb[123]'+side+'$'),samples=[];
+          model.traverse(mesh=>{
+            if(!mesh.isSkinnedMesh)return;
+            const {position,skinIndex,skinWeight}=mesh.geometry.attributes;
+            if(!position||!skinIndex||!skinWeight)return;
+            const names=mesh.skeleton.bones.map(b=>b.name);
+            for(let i=0;i<position.count;i++){
+              let w=0,sum=0;
+              for(const get of readers){
+                const value=Math.max(0,skinWeight[get](i));sum+=value;
+                if(pattern.test(names[skinIndex[get](i)]||''))w+=value;
+              }
+              if(!sum||w/sum<.24)continue;
+              v.fromBufferAttribute(position,i);mesh.localToWorld(v);
+              const p=v.clone().sub(wrist).divideScalar(size);
+              const out=p.clone().sub(index).dot(lateral),along=p.clone().sub(old[0]).dot(axis);
+              if(out>.025&&along>-.26&&along<.65&&Math.abs(p.clone().sub(index).dot(down))<.52)samples.push({p,out,along});
+            }
+          });
+          const sorted=samples.map(s=>s.out).sort((a,b)=>a-b);
+          const reach=sorted[Math.floor((sorted.length-1)*.94)]||Math.max(.14,old[0].clone().sub(index).dot(lateral));
+          const cutoff=Math.max(.055,reach*.48);
+          const core=samples.filter(s=>s.out>=cutoff);
+          const lengths=core.map(s=>s.along).sort((a,b)=>a-b);
+          let fitted=false;
+          if(lengths.length>=12){
+            const low=lengths[Math.floor((lengths.length-1)*.08)],high=lengths[Math.floor((lengths.length-1)*.94)],span=high-low;
+            if(span>.09){
+              const targets=[.12,.43,.72].map(t=>{
+                const near=core.filter(s=>Math.abs(s.along-(low+span*t))<=Math.max(.026,span*.18));
+                if(!near.length)return null;
+                const p=new THREE.Vector3();for(const s of near)p.add(s.p);return p.divideScalar(near.length);
+              });
+              if(targets.every(Boolean)&&targets[0].distanceTo(targets[1])>.025&&targets[1].distanceTo(targets[2])>.025){
+                targets.forEach((p,i)=>table['Thumb'+(i+1)+side]=p.toArray());fitted=true;
+              }
+            }
+          }
+          frames[side]={index,lateral,cutoff,reach,fitted,samples:samples.length,core:core.length};
+        }
+        model.userData.thumbRegionAudit=Object.fromEntries(Object.entries(frames).map(([side,f])=>[side,{...f,index:f.index.toArray(),lateral:f.lateral.toArray()}]));
+        return frames;
+      }
+      function isolateDigitSkin(model,id,table,thumbFrames){
         if(!table)return;
         const readers=['getX','getY','getZ','getW'];
         const fingerName=/^(Thumb|Index|Middle|Ring|Pinky)([123])([LR])$/;
@@ -2772,7 +2829,7 @@ window.setModeMaps=function(mode,select,wanted){
           }
           sides[side]={wrist,size,chains};
         }
-        let changed=0,palmProtected=0;
+        let changed=0,palmProtected=0,thumbWebProtected=0;
         const world=new THREE.Vector3(),point=new THREE.Vector3(),offset=new THREE.Vector3();
         const metric=(a,b)=>.55*(a.x-b.x)**2+(a.y-b.y)**2+(a.z-b.z)**2;
         model.traverse(mesh=>{
@@ -2818,7 +2875,12 @@ window.setModeMaps=function(mode,select,wanted){
                 // Only the actual digit region may borrow palm weight.
                 // Prefer spatial proximity, with existing skin labels as a small tie-breaker.
                 let best=null;
+                const thumbFrame=thumbFrames[side];
+                const exterior=thumbFrame?point.clone().sub(thumbFrame.index).dot(thumbFrame.lateral):Infinity;
+                const thumbGate=thumbFrame?THREE.MathUtils.smoothstep(exterior,thumbFrame.cutoff,thumbFrame.cutoff+Math.max(.025,thumbFrame.reach*.12)):1;
+                if(thumbGate===0&&(family.get('Thumb'+side)||0)>0)thumbWebProtected++;
                 for(const chain of frame.chains){
+                  if(chain.digit==='Thumb'&&thumbGate===0)continue;
                   const prior=family.get(chain.digit+side)||0;
                   if(prior<.025)continue;
                   const advance=offset.copy(point).sub(chain.p[0]).dot(chain.dir);
@@ -2844,7 +2906,7 @@ window.setModeMaps=function(mode,select,wanted){
                 if(best){
                   // A soft transition at the root keeps wrist/palm vertices stationary.
                   const rootBlend=THREE.MathUtils.smoothstep(best.advance,-.018,.075);
-                  amount=(fingerMass+palm*.65)*rootBlend;
+                  amount=(fingerMass+palm*.65)*rootBlend*(best.chain.digit==='Thumb'?thumbGate:1);
                   amount=Math.min(fingerMass+palm,amount);
                   const segment=best.segment;
                   // Blend only neighboring joints of this one digit; never another finger.
@@ -2871,11 +2933,13 @@ window.setModeMaps=function(mode,select,wanted){
           mesh.geometry.setAttribute('skinIndex',new THREE.BufferAttribute(outIndex,4));
           mesh.geometry.setAttribute('skinWeight',new THREE.BufferAttribute(outWeight,4));
         });
-        model.userData.digitSkinRepair={changed,palmProtected};
+        model.userData.digitSkinRepair={changed,palmProtected,thumbWebProtected};
       }
       function applyFingerRestCorrections(model,id){
-        const corrections=fingerRestCorrections[id];
-        if(!corrections)return 0;
+        const baseCorrections=fingerRestCorrections[id];
+        if(!baseCorrections)return 0;
+        const corrections=Object.fromEntries(Object.entries(baseCorrections).map(([key,value])=>[key,[...value]]));
+        const thumbFrames=fitExteriorThumbs(model,corrections);
         model.updateMatrixWorld(true);
         const snapshots=new Map();
         model.traverse(obj=>{
@@ -2940,7 +3004,7 @@ window.setModeMaps=function(mode,select,wanted){
           model.userData.unmappedFingerJoints=unmapped;
           model.userData.isolatedFingerInfluences=isolated;
         }
-        isolateDigitSkin(model,id);
+        isolateDigitSkin(model,id,corrections,thumbFrames);
         return changed;
       }
       function retargetVisualClips(source,target) {
