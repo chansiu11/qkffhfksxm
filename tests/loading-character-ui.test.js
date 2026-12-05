@@ -70,24 +70,35 @@ function readGlb(file){
  assert.ok(n>0&&20+n<=b.length,file);
  return JSON.parse(b.toString('utf8',20,20+n).trim());
 }
-test('uploaded GLB files contain valid skin and required named rig nodes',()=>{
- const required=['Hips','HandL','HandR','UpperArmL','UpperArmR','ForearmL','ForearmR'];
+test('uploaded GLB rigs match the actual Three.js runtime naming rules',()=>{
+ // Use the bundled runtime, not an approximation of its sanitization rules.
+ const context=vm.createContext({console});
+ vm.runInContext(fs.readFileSync(path.join(root,'vendor/ascent-gltf-r128.js'),'utf8'),context);
+ const sanitize=name=>context.THREE.PropertyBinding.sanitizeNodeName(name);
+ assert.equal(sanitize('Hand.L'),'HandL');
+ assert.equal(sanitize('Hand.R'),'HandR');
+ const required=['Hips','Spine','Chest','Neck','Head',
+  ...['L','R'].flatMap(side=>[
+   ...['Clavicle','UpperArm','Forearm','Hand','Thigh','Shin','Foot','Toe'].map(name=>name+side),
+   ...['Thumb','Index','Middle','Ring','Pinky'].flatMap(name=>[1,2,3].map(n=>name+n+side))
+  ])];
+ assert.equal(required.length,51);
  const incompatible=[];
  for(const id of ['jett','sage','omen','reyna','chamber','cypher','kayo','viper','sova','raze','training_bot']){
   const model=readGlb(path.join(root,'assets/characters',id+'_rigged.glb'));
   const nodes=model.nodes||[],skins=model.skins||[];
   assert.ok(skins.length,id+' skin');
   const joints=new Set(skins.flatMap(s=>s.joints||[]));
-  assert.ok(joints.size>0,id+' joints');
+  assert.equal(joints.size,51,id+' joints');
   for(const j of joints)assert.ok(Number.isInteger(j)&&nodes[j],id+' valid joint index');
-  const names=new Set([...joints].map(j=>nodes[j].name));
+  const names=new Set([...joints].map(j=>sanitize(nodes[j].name)));
+  assert.equal(names.size,joints.size,id+' unique runtime names');
   const missing=required.filter(name=>!names.has(name));
-  console.log(id+': '+JSON.stringify([...names])+' · missing legacy names: '+JSON.stringify(missing));
   assert.ok(nodes.some(n=>Number.isInteger(n.mesh)&&Number.isInteger(n.skin)&&skins[n.skin]),id+' skinned mesh');
-  console.log(id+': '+joints.size+' joint nodes, '+skins.length+' skin(s)');
+  console.log(id+': '+joints.size+' joints, '+names.size+' unique runtime names; missing '+JSON.stringify(missing));
   if(missing.length)incompatible.push(id+': '+missing.join(', '));
  }
- assert.deepEqual(incompatible,[],'Legacy rig names differ; see actual joint names above');
+ assert.deepEqual(incompatible,[],'Runtime rig names differ');
 });
 test('loading images have valid WebP signatures',()=>{
  for(const id of ['ascent','haven','pearl','lotus']){
