@@ -48,3 +48,48 @@ test('all character files and selection UI exist',()=>{
   assert.ok(html.includes('id="'+id+'"'));
  }
 });
+
+
+test('inline classic scripts parse as JavaScript',()=>{
+ const scripts=[...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
+ let checked=0;
+ for(const [i,m] of scripts.entries()){
+  if(/\bsrc\s*=/i.test(m[1])||/\btype\s*=\s*["'](?:module|application\/[^"']+)["']/i.test(m[1])||!m[2].trim())continue;
+  assert.doesNotThrow(()=>new vm.Script(m[2],{filename:'index-inline-'+i+'.js'}));
+  checked++;
+ }
+ assert.ok(checked>0);
+});
+function readGlb(file){
+ const b=fs.readFileSync(file);
+ assert.equal(b.toString('ascii',0,4),'glTF',file);
+ assert.equal(b.readUInt32LE(4),2,file);
+ assert.equal(b.readUInt32LE(8),b.length,file);
+ const n=b.readUInt32LE(12);
+ assert.equal(b.readUInt32LE(16),0x4e4f534a,file);
+ assert.ok(n>0&&20+n<=b.length,file);
+ return JSON.parse(b.toString('utf8',20,20+n).trim());
+}
+test('uploaded GLB files contain valid skin and required named rig nodes',()=>{
+ const required=['Hips','HandL','HandR','UpperArmL','UpperArmR','ForearmL','ForearmR'];
+ for(const id of ['jett','sage','omen','reyna','chamber','cypher','kayo','viper','sova','raze','training_bot']){
+  const model=readGlb(path.join(root,'assets/characters',id+'_rigged.glb'));
+  const nodes=model.nodes||[],skins=model.skins||[];
+  assert.ok(skins.length,id+' skin');
+  const joints=new Set(skins.flatMap(s=>s.joints||[]));
+  assert.ok(joints.size>0,id+' joints');
+  for(const j of joints)assert.ok(Number.isInteger(j)&&nodes[j],id+' valid joint index');
+  const names=new Set([...joints].map(j=>nodes[j].name));
+  for(const name of required)assert.ok(names.has(name),id+' missing '+name);
+  assert.ok(nodes.some(n=>Number.isInteger(n.mesh)&&Number.isInteger(n.skin)&&skins[n.skin]),id+' skinned mesh');
+  console.log(id+': '+joints.size+' joint nodes, '+skins.length+' skin(s)');
+ }
+});
+test('loading images have valid WebP signatures',()=>{
+ for(const id of ['ascent','haven','pearl','lotus']){
+  const b=fs.readFileSync(path.join(root,'assets/loading',id+'.webp'));
+  assert.equal(b.toString('ascii',0,4),'RIFF',id);
+  assert.equal(b.toString('ascii',8,12),'WEBP',id);
+  assert.equal(b.readUInt32LE(4)+8,b.length,id);
+ }
+});
