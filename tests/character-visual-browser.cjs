@@ -117,6 +117,60 @@ async function main(){
       if(!(jointMass[name]>0)&&!(id==='raze'&&/^Pinky[123]L$/.test(name)))unusedJoints.push(name);
      }
      if(unusedJoints.length)throw Error('Unweighted digit joints: '+unusedJoints.join(','));
+     // Exercise the actual skinned surface, not merely the names and weights.
+     const probes=[];
+     model.traverse(mesh=>{
+      if(!mesh.isSkinnedMesh)return;
+      const {position,skinIndex,skinWeight}=mesh.geometry.attributes;
+      const best=new Map(),readers=['getX','getY','getZ','getW'];
+      for(let i=0;i<position.count;i++){
+       let family=null;
+       for(const get of readers){
+        const weight=skinWeight[get](i);
+        if(weight<=0)continue;
+        const name=mesh.skeleton.bones[skinIndex[get](i)]?.name;
+        const match=fingerPattern.exec(name||'');
+        if(match)family=match[1]+match[3];
+       }
+       for(const get of readers){
+        const weight=skinWeight[get](i),name=mesh.skeleton.bones[skinIndex[get](i)]?.name;
+        if(weight<=.05||!name)continue;
+        if(!fingerPattern.test(name)&&(!/^Hand[LR]$/.test(name)||family))continue;
+        const list=best.get(name)||[];
+        if(list.length<4||weight>list[list.length-1].weight){
+         list.push({mesh,i,weight,family,name});
+         list.sort((a,b)=>b.weight-a.weight);
+         if(list.length>4)list.pop();
+         best.set(name,list);
+        }
+       }
+      }
+      mesh.skeleton.update();
+      for(const list of best.values())for(const probe of list){
+       const p=new THREE.Vector3().fromBufferAttribute(position,probe.i);
+       probes.push({...probe,base:mesh.boneTransform(probe.i,p).clone()});
+      }
+     });
+     let independentJoints=0,maxForeignMotion=0;
+     for(const name of Object.keys(jointMass)){
+      const bone=model.getObjectByName(name),family=name.slice(0,-2)+name.slice(-1);
+      const rest=bone.quaternion.clone();
+      bone.rotateOnAxis(new THREE.Vector3(1,1,.5).normalize(),.12);
+      model.updateMatrixWorld(true);
+      for(const {mesh} of skinMatrices)mesh.skeleton.update();
+      let ownMotion=0;
+      for(const probe of probes){
+       const p=new THREE.Vector3().fromBufferAttribute(probe.mesh.geometry.attributes.position,probe.i);
+       const movement=probe.mesh.boneTransform(probe.i,p).distanceTo(probe.base);
+       if(probe.family===family)ownMotion=Math.max(ownMotion,movement);
+       else maxForeignMotion=Math.max(maxForeignMotion,movement);
+      }
+      bone.quaternion.copy(rest);model.updateMatrixWorld(true);
+      for(const {mesh} of skinMatrices)mesh.skeleton.update();
+      if(!(ownMotion>1e-6))throw Error('Joint does not deform its own skin: '+name);
+      independentJoints++;
+     }
+     if(!Number.isFinite(maxForeignMotion)||maxForeignMotion>1e-5)throw Error('Adjacent finger or palm moves: '+maxForeignMotion);
 
      if(id==='raze'){
       if(!originalDigitSamples.length||!isolatedFingerInfluences)throw Error('Expected unmapped digit influences');
@@ -189,7 +243,7 @@ async function main(){
      const pixels=new Uint8Array(180*180*4);gl.readPixels(0,0,180,180,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
      let drawn=0;
      for(let i=0;i<pixels.length;i+=4)if(Math.abs(pixels[i]-pixels[0])+Math.abs(pixels[i+1]-pixels[1])+Math.abs(pixels[i+2]-pixels[2])>12)drawn++;
-     rows.push({id,bones,meshes,textured,idleTracks:clip.tracks.length,motions,hands,carryLayers,fixedFingers,isolatedFingerInfluences,digitRepair,mixedDigits,invalidWeights,unusedJoints,restError,drawn});
+     rows.push({id,bones,meshes,textured,idleTracks:clip.tracks.length,motions,hands,carryLayers,fixedFingers,isolatedFingerInfluences,digitRepair,mixedDigits,invalidWeights,unusedJoints,independentJoints,maxForeignMotion,restError,drawn});
      mixer.stopAllAction();mixer.uncacheRoot(model);
      const geometries=new Set(),materials=new Set(),textures=new Set();
      model.traverse(o=>{if(o.geometry)geometries.add(o.geometry);for(const m of [].concat(o.material||[])){materials.add(m);for(const value of Object.values(m))if(value?.isTexture)textures.add(value);}});
