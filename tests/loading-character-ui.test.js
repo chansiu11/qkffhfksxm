@@ -272,6 +272,30 @@ test('finger joints are distinct and connected to the corresponding hand',()=>{
     result[side].fingers[name]={linked,relative,lengths,weights,centers};
    }
   }
+  if(id==='raze'){
+   for(const side of ['L','R']){
+    const hand=byName.get('Hand'+side),wrist=pos(hand),length=pos(byName.get('Forearm'+side)).distanceTo(wrist);
+    const bins=Array.from({length:12},()=>new Map());
+    nodes.forEach((node,ni)=>{
+     if(node.skin!==0||!Number.isInteger(node.mesh))return;
+     for(const primitive of model.meshes[node.mesh].primitives){
+      const a=primitive.attributes,p=accessor(a.POSITION),j=accessor(a.JOINTS_0),w=accessor(a.WEIGHTS_0);
+      for(let i=0;i<p.count;i++){
+       const v=new T.Vector3(p.get(i,0),p.get(i,1),p.get(i,2)).applyMatrix4(matrix(ni)).sub(wrist).divideScalar(length);
+       if(v.y>-.2||v.y<-1.45||Math.abs(v.x)>.6||v.z<-.6||v.z>.8)continue;
+       const options=Array.from({length:4},(_,k)=>({name:T.PropertyBinding.sanitizeNodeName(nodes[joints[j.get(i,k)]].name),w:w.get(i,k)})).sort((a,b)=>b.w-a.w);
+       const best=options[0].name;
+       if(!best.endsWith(side)||!/^(Hand|Thumb|Index|Middle|Ring|Pinky)/.test(best))continue;
+       const b=Math.min(11,Math.floor((-v.y-.2)/.1)),z=Math.round(v.z/.05)*.05;
+       const key=z.toFixed(2);
+       const old=bins[b].get(key)||{count:0,names:{},x:0};
+       old.count++;old.x+=v.x;old.names[best]=(old.names[best]||0)+1;bins[b].set(key,old);
+      }
+     }
+    });
+    console.log('RAZE_CROSS_SECTION '+side+' '+JSON.stringify(bins.map(b=>Object.fromEntries([...b].sort((a,b)=>Number(a[0])-Number(b[0])).map(([z,v])=>[z,{n:v.count,x:Math.round(v.x/v.count*100)/100,j:Object.entries(v.names).sort((a,b)=>b[1]-a[1]).slice(0,2).map(x=>x[0])}])))));
+   }
+  }
   console.log('FINGER_AUDIT '+id+' '+JSON.stringify(result));
  }
  assert.deepEqual(issues,[]);
