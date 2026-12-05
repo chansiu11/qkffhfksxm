@@ -261,7 +261,10 @@
           this.failedGeometryRoom=null;
           window.MatchMapLoading?.show(data.map);
           this.status('3D 맵을 준비하는 중…');
-          a.prepareOnlineAscentMesh(data.map,data.layout||null).then(apply=>{
+          Promise.all([
+            a.prepareOnlineAscentMesh(data.map,data.layout||null),
+            a.preloadCharacterVisuals?.((this.room?.players||[]).filter(p=>p.id!==this.myId).map(p=>p.character))
+          ]).then(([apply])=>{
             if(this.preparedMapStart!==pending||!this.active)return;
             pending.apply=apply;
             this.status('맵 준비 완료 · 다른 참가자를 기다리는 중');
@@ -766,7 +769,8 @@
         let b = this.peers.get(rp.id);
         const isAlly = !dm && rp.team === me.team;
         if (!b) {
-          const m = a.createTacticalBotMesh(isAlly, true);
+          const characterId=this.room?.players?.find(p=>p.id===rp.id)?.character||'kayo';
+          const m = a.createTacticalBotMesh(isAlly,true,characterId);
           b = { id: rp.id, name: rp.name, team: isAlly ? 'ally' : 'enemy', alive: rp.alive, hp: rp.hp, armor: rp.armor,
             group: m.group, hitMeshes: m.hitMeshes, weapon: a.cloneWeaponInstance('classic'),
             footY: rp.footY, yaw: rp.yaw, pitch: rp.pitch, callout: 'ONLINE PLAYER', spotted: false };

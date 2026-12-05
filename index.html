@@ -39,7 +39,7 @@
   <script src="firebase-peer.js?v=character-select1"></script>
   <script src="host-transport.js?v=match-final-audio2"></script>
   <script src="movement-physics.js?v=move25"></script>
-  <script src="multiplayer-client.js?v=character-select1"></script>
+  <script src="multiplayer-client.js?v=character-visual1"></script>
   <link rel="stylesheet" href="menu.css" />
   <!-- Three.js r128 -->
   <script src="./vendor/ascent-gltf-r128.js"></script>
@@ -2712,6 +2712,76 @@ window.setModeMaps=function(mode,select,wanted){
         return characterAsset || Promise.resolve(null);
       }
 
+      // Cosmetic character assets are independent of the original first-person asset.
+      const characterVisualIds=Object.freeze(['jett','sage','omen','reyna','chamber','cypher','kayo','viper','sova','raze','training_bot']);
+      const characterVisualAssets=new Map();
+      function retargetVisualClips(source,target) {
+        const required=['Hips','HandL','HandR','UpperArmL','UpperArmR','ForearmL','ForearmR'];
+        for(const name of required)if(!target.getObjectByName(name)?.isBone)throw Error('Missing character bone: '+name);
+        const sourceSize=new THREE.Box3().setFromObject(source.scene).getSize(new THREE.Vector3());
+        const targetSize=new THREE.Box3().setFromObject(target).getSize(new THREE.Vector3());
+        const ratio=sourceSize.y>0&&targetSize.y>0?targetSize.y/sourceSize.y:1;
+        const clips=new Map();
+        for(const [name,clip] of source.clips){
+          const tracks=[];
+          for(const original of clip.tracks){
+            const binding=THREE.PropertyBinding.parseTrackName(original.name);
+            const from=source.scene.getObjectByName(binding.nodeName);
+            const to=target.getObjectByName(binding.nodeName);
+            if(!from||!to||!to.isBone)continue;
+            const track=original.clone(),values=track.values;
+            if(binding.propertyName==='quaternion'&&track.getValueSize()===4){
+              const inv=from.quaternion.clone().invert(),q=new THREE.Quaternion();
+              for(let i=0;i<values.length;i+=4){
+                q.fromArray(values,i).premultiply(inv).premultiply(to.quaternion).normalize().toArray(values,i);
+              }
+            }else if(binding.propertyName==='position'&&track.getValueSize()===3){
+              const a=from.position,b=to.position;
+              for(let i=0;i<values.length;i+=3){
+                values[i]=b.x+(values[i]-a.x)*ratio;
+                values[i+1]=b.y+(values[i+1]-a.y)*ratio;
+                values[i+2]=b.z+(values[i+2]-a.z)*ratio;
+              }
+            }else if(binding.propertyName==='scale'&&track.getValueSize()===3){
+              const a=from.scale,b=to.scale;
+              for(let i=0;i<values.length;i+=3){
+                values[i]=b.x*values[i]/(a.x||1);
+                values[i+1]=b.y*values[i+1]/(a.y||1);
+                values[i+2]=b.z*values[i+2]/(a.z||1);
+              }
+            }else continue;
+            tracks.push(track);
+          }
+          clips.set(name,new THREE.AnimationClip(name,clip.duration,tracks));
+        }
+        if(!clips.get('Idle')?.tracks.length)throw Error('No compatible idle animation tracks');
+        return clips;
+      }
+      function loadCharacterVisual(id) {
+        if(!characterVisualIds.includes(id))return loadCharacterAsset();
+        if(!characterVisualAssets.has(id)){
+          const task=(async()=>{
+            const [base,asset]=await Promise.all([loadCharacterAsset(),new THREE.GLTFLoader().loadAsync('assets/characters/'+id+'_rigged.glb')]);
+            if(!base)throw Error('Base animation unavailable');
+            let skinned=false;asset.scene.traverse(o=>{if(o.isSkinnedMesh)skinned=true;});
+            if(!skinned)throw Error('Character has no skin');
+            return {scene:asset.scene,clips:retargetVisualClips(base,asset.scene),cosmetic:true,id};
+          })().catch(error=>{
+            console.warn('Character visual fallback:',id,error);
+            characterVisualAssets.delete(id);
+            return loadCharacterAsset();
+          });
+          characterVisualAssets.set(id,task);
+        }
+        return characterVisualAssets.get(id);
+      }
+      async function preloadCharacterVisuals(ids) {
+        const queue=[...new Set(ids)].filter(id=>characterVisualIds.includes(id));
+        await Promise.all(Array.from({length:Math.min(2,queue.length)},async()=>{
+          while(queue.length){const id=queue.shift();await loadCharacterVisual(id);}
+        }));
+      }
+
       const knifeGripDefaults={forward:.019,inward:-.009,along:-.005,angle:.42};
       const knifePartDefaults={
         handL:[0.059,-0.026,0.096,-25,-8,-9,1.5],
@@ -3240,12 +3310,21 @@ window.setModeMaps=function(mode,select,wanted){
         `);
       };
 
-      function mountCharacterVisual(group, hitMeshes, onlineFacing) {
-        loadCharacterAsset().then(asset => {
+      function mountCharacterVisual(group, hitMeshes, onlineFacing, characterId) {
+        loadCharacterVisual(characterId).then(asset => {
           if (!asset || group.parent !== scene) return;
           const model = THREE.SkeletonUtils.clone(asset.scene);
           // Match the standing hitbox while keeping the model rooted at the feet.
-          model.scale.set(.86, .80, .86).multiplyScalar(CharacterHitboxes.modelScale);
+          if(asset.cosmetic){
+            model.updateMatrixWorld(true);
+            const bounds=new THREE.Box3().setFromObject(model);
+            const height=bounds.max.y-bounds.min.y;
+            if(Number.isFinite(height)&&height>.001){
+              const scale=CharacterHitboxes.standingHeight/height;
+              model.scale.multiplyScalar(scale);
+              model.position.y-=bounds.min.y*scale;
+            }
+          }else model.scale.set(.86, .80, .86).multiplyScalar(CharacterHitboxes.modelScale);
           model.rotation.y = onlineFacing ? Math.PI : 0;
           const accents = [];
           const outlineSources=[];
@@ -3254,7 +3333,7 @@ window.setModeMaps=function(mode,select,wanted){
             if(obj.geometry.attributes.normal)outlineSources.push(obj);
             obj.castShadow = true;
             obj.frustumCulled = false;
-            if (/^(Petrol visor|Cyan indicators)$/.test(obj.material.name)) {
+            if (obj.material&&!Array.isArray(obj.material)&&obj.material.color&&obj.material.emissive&&/^(Petrol visor|Cyan indicators)$/.test(obj.material.name)) {
               obj.material = obj.material.clone();
               accents.push({ material: obj.material, color: obj.material.color.clone(), light: obj.material.emissive.clone() });
             }
@@ -3463,7 +3542,7 @@ window.setModeMaps=function(mode,select,wanted){
         }
       }
 
-      function createTacticalBotMesh(isAlly, onlineFacing = false) {
+      function createTacticalBotMesh(isAlly, onlineFacing = false, characterId = null) {
         const group = new THREE.Group();
         const hitMeshes = CharacterHitboxes.zones.map(({zone,min,max}) => {
           const color = zone==='head' ? (isAlly?0x5eead4:0xfda4af) : (isAlly?0x0d9488:0xe11d48);
@@ -3496,7 +3575,7 @@ window.setModeMaps=function(mode,select,wanted){
         hitGroup.add(...hitMeshes);group.add(hitGroup);group.userData.hitGroup=hitGroup;
         scene.add(group);
         group.userData.isEnemy = !isAlly;
-        mountCharacterVisual(group, hitMeshes, onlineFacing);
+        mountCharacterVisual(group, hitMeshes, onlineFacing, characterId);
         return { group, hitMeshes };
       }
 
@@ -3532,7 +3611,7 @@ window.setModeMaps=function(mode,select,wanted){
         const allyCallsigns = ['ALLY ALPHA #1', 'ALLY BRAVO #2', 'ALLY CHARLIE #3', 'ALLY DELTA #4'];
         const allyWeapons = ['vandal', 'phantom', 'spectre', 'guardian'];
         for (let i = 0; i < 4; i++) {
-          const m = createTacticalBotMesh(true);
+          const m = createTacticalBotMesh(true,false,window.MP.active?null:characterVisualIds[i]);
           const route = isAtk ? attackRoutes[i % attackRoutes.length] : defenseRoutes[i % defenseRoutes.length];
           const sx = route[0].x + (i-1.5)*.75;
           const sz = route[0].z;
@@ -3561,7 +3640,7 @@ window.setModeMaps=function(mode,select,wanted){
         const enemyCallsigns = ['ENEMY OMEGA #1', 'ENEMY SIGMA #2', 'ENEMY VECTOR #3', 'ENEMY COBRA #4', 'ENEMY VIPER #5'];
         const enemyWeapons = ['vandal', 'phantom', 'operator', 'spectre', 'vandal'];
         for (let i = 0; i < 5; i++) {
-          const m = createTacticalBotMesh(false);
+          const m = createTacticalBotMesh(false,false,window.MP.active?null:characterVisualIds[5+i]);
           const route = isAtk ? defenseRoutes[i % defenseRoutes.length] : attackRoutes[i % attackRoutes.length];
           const sx = route[0].x+(i-2)*.75;
           const sz = route[0].z;
@@ -4413,7 +4492,7 @@ window.setModeMaps=function(mode,select,wanted){
             player.primary=cloneWeaponInstance('vandal');player.activeSlot='primary';player.credits=9000;
             for(const b of bots.splice(0))scene.remove(b.group);
             for(let i=0;i<10;i++){
-              const m=createTacticalBotMesh(false);
+              const m=createTacticalBotMesh(false,false,'training_bot');
               bots.push({team:'enemy',name:'훈련 봇',footY:0,group:m.group,hitMeshes:m.hitMeshes});
             }
             player.vel.set(0,0,0);player.pendingReloadWeapon=null;viewmodel.stopReload();
@@ -7042,7 +7121,7 @@ window.setModeMaps=function(mode,select,wanted){
       }
 
       window.MP.install({prepareOnlineAscentMesh,disableAscentMesh:disableLocalAscentMesh,syncLoot,syncBlastVisual,spikeRoundResult,stopSpikeClip,gameSound,afterScopedShot,syncMapObjects,syncLotusDoors,selectMap,resetChat,appendChat,roomState,matchState,player,bots,scene,spikeMesh,barrierGroup,gunGroup,muzzleFlashMesh,viewmodel,gameSpikeSiteAt,sfx,
-        createTacticalBotMesh,setEnemyOutline,spawnBulletTracer,spawnHitBurst,drawLocalShot,currentMuzzlePosition,recordCameraVisual,
+        createTacticalBotMesh,preloadCharacterVisuals,setEnemyOutline,spawnBulletTracer,spawnHitBurst,drawLocalShot,currentMuzzlePosition,recordCameraVisual,
         cloneWeaponInstance,WEAPON_CATALOG,getActiveWeapon,startNewRound,
         updateHUD,flashDamage,showHitmarker,showRoundBanner,announceRoundResult,announceMatchResult,announceSpikeElimination,addKillFeed,syncCheatPermissionUI,
         launchAscentMatchImmediate,enterPostMatch,showGroundDisplay,openWaitingLobby:window.openWaitingLobby,openEntryScreen:window.openEntryScreen,
