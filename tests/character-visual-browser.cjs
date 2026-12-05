@@ -171,6 +171,10 @@ async function main(){
      const expectedLong=id==='raze'?7:8;
      if(Object.keys(longDigitAudit||{}).length!==expectedLong)throw Error('Incomplete long digit audit');
      const longDigitFitted=Object.values(longDigitAudit).filter(v=>v.fitted).length;
+     const unresolvedLongDigits=Object.entries(longDigitAudit).filter(([,v])=>!v.fitted).map(([name])=>name);
+     for(const [name,v] of Object.entries(longDigitAudit)){
+      if(v.fitted&&(!v.pivots?.every(p=>p.length===3&&p.every(Number.isFinite))||!(v.extent>.12)))throw Error('Invalid measured joint centers: '+name);
+     }
      const thumbRegion=model.userData.thumbRegionAudit;
      if(!thumbRegion?.L||!thumbRegion?.R)throw Error('Thumb exterior region missing');
      let webVertices=0,webThumbWeight=0;
@@ -350,7 +354,7 @@ async function main(){
      const pixels=new Uint8Array(180*180*4);gl.readPixels(0,0,180,180,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
      let drawn=0;
      for(let i=0;i<pixels.length;i+=4)if(Math.abs(pixels[i]-pixels[0])+Math.abs(pixels[i+1]-pixels[1])+Math.abs(pixels[i+2]-pixels[2])>12)drawn++;
-     rows.push({id,bones,meshes,textured,idleTracks:clip.tracks.length,motions,hands,carryLayers,fixedFingers,isolatedFingerInfluences,digitRepair,longDigitAudit,longDigitFitted,thumbRegion,webVertices,webThumbWeight,mixedDigits,invalidWeights,unusedJoints,independentJoints,maxForeignMotion,restError,drawn});
+     rows.push({id,bones,meshes,textured,idleTracks:clip.tracks.length,motions,hands,carryLayers,fixedFingers,isolatedFingerInfluences,digitRepair,longDigitAudit,longDigitFitted,unresolvedLongDigits,thumbRegion,webVertices,webThumbWeight,mixedDigits,invalidWeights,unusedJoints,independentJoints,maxForeignMotion,restError,drawn});
      mixer.stopAllAction();mixer.uncacheRoot(model);
      const geometries=new Set(),materials=new Set(),textures=new Set();
      model.traverse(o=>{if(o.geometry)geometries.add(o.geometry);for(const m of [].concat(o.material||[])){materials.add(m);for(const value of Object.values(m))if(value?.isTexture)textures.add(value);}});

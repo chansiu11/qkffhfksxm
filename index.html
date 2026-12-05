@@ -2892,6 +2892,42 @@ window.setModeMaps=function(mode,select,wanted){
                 }
               }
             }
+            // Sparse surfaces (especially narrow or segmented digits) may not contain
+            // enough vertices in a fixed-width slice. Use the nearest supported
+            // sections of the measured surface instead of moving an empty slice.
+            if(!report.fitted&&samples.length>=24&&c.span>.10){
+              const sorted=samples.slice().sort((a,b)=>a.along-b.along);
+              const low=quantile(sorted.map(s=>s.along),.04);
+              const high=quantile(sorted.map(s=>s.along),.96);
+              const extent=high-low;
+              if(extent>.12){
+                const support=[];
+                const targets=[.09,.47,.77].map(r=>{
+                  const at=low+extent*r;
+                  const nearest=sorted.slice().sort((a,b)=>Math.abs(a.along-at)-Math.abs(b.along-at));
+                  const count=Math.min(nearest.length,Math.max(8,Math.min(36,Math.ceil(nearest.length*.06))));
+                  const near=nearest.slice(0,count);
+                  const gap=Math.abs(near[count-1].along-at);
+                  support.push(gap);
+                  if(gap>Math.max(.085,extent*.24))return null;
+                  return new THREE.Vector3(
+                    quantile(near.map(s=>s.p.x).sort((a,b)=>a-b),.5),
+                    quantile(near.map(s=>s.p.y).sort((a,b)=>a-b),.5),
+                    quantile(near.map(s=>s.p.z).sort((a,b)=>a-b),.5));
+                });
+                if(targets.every(Boolean)){
+                  const first=targets[1].clone().sub(targets[0]);
+                  const second=targets[2].clone().sub(targets[1]);
+                  if(first.dot(c.axis)>.035&&second.dot(c.axis)>.025&&
+                     targets.every((p,i)=>p.distanceTo(c.p[i])<Math.max(.28,c.span*.52))){
+                    targets.forEach((p,i)=>table[c.digit+(i+1)+side]=p.toArray());
+                    report.fitted=true;report.method='adaptive-slice';
+                    report.pivots=targets.map(p=>p.toArray());report.extent=extent;report.support=support;
+                  }
+                }
+              }
+            }
+            if(report.fitted&&!report.method)report.method='fixed-slice';
             const radius=THREE.MathUtils.clamp(c.radius*.98,.06,.14);
             frames[side][c.digit]={radius};
             audit[name]={...report,radius};
