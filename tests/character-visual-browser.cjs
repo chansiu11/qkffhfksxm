@@ -320,6 +320,84 @@ async function main(){
       after.elements.forEach((v,k)=>{restError=Math.max(restError,Math.abs(v-before[i].elements[k]));});
      });
      if(!Number.isFinite(restError)||restError>1e-5)throw Error('Rest skin changed: '+restError);
+     // Measure actual triangle-edge distortion rather than only testing bone ownership.
+     const edgeMeshes=[];
+     model.traverse(mesh=>{
+      if(!mesh.isSkinnedMesh)return;
+      const {position,skinIndex,skinWeight}=mesh.geometry.attributes,index=mesh.geometry.index;
+      const active=new Uint8Array(position.count),families=new Array(position.count);
+      const reads=['getX','getY','getZ','getW'];
+      const p=new THREE.Vector3();
+      const base=new Float32Array(position.count*3);
+      mesh.skeleton.update();
+      for(let i=0;i<position.count;i++){
+       let family=null;
+       for(const get of reads){
+        const w=skinWeight[get](i),name=mesh.skeleton.bones[skinIndex[get](i)]?.name||'';
+        if(w<=1e-6)continue;
+        const m=fingerPattern.exec(name);
+        if(m)family=m[1]+m[3];
+       }
+       families[i]=family;
+       if(family)active[i]=1;
+       p.fromBufferAttribute(position,i);mesh.boneTransform(i,p);base.set(p.toArray(),i*3);
+      }
+      const length=(array,a,b)=>Math.hypot(array[a*3]-array[b*3],array[a*3+1]-array[b*3+1],array[a*3+2]-array[b*3+2]);
+      const edges=new Map(),vertexSet=new Set();
+      const extent=new THREE.Box3().setFromBufferAttribute(position).getSize(new THREE.Vector3()).length();
+      const minLength=extent*.0003;
+      for(let i=0;i<(index?.count??position.count);i+=3){
+       const triangle=[0,1,2].map(n=>index?index.getX(i+n):i+n);
+       for(const [a,b] of [[triangle[0],triangle[1]],[triangle[1],triangle[2]],[triangle[2],triangle[0]]]){
+        if(!active[a]&&!active[b])continue;
+        const key=Math.min(a,b)+':'+Math.max(a,b);
+        if(edges.has(key))continue;
+        const rest=length(base,a,b);
+        if(rest<minLength)continue;
+        edges.set(key,{a,b,rest,familyA:families[a],familyB:families[b]});
+        vertexSet.add(a);vertexSet.add(b);
+       }
+      }
+      if(edges.size)edgeMeshes.push({mesh,base,edges:[...edges.values()],vertices:[...vertexSet],length});
+     });
+     const edgeAudit={};
+     for(const side of ['L','R'])for(const digit of ['Thumb','Index','Middle','Ring','Pinky']){
+      const family=digit+side;
+      if(id==='raze'&&family==='PinkyL')continue;
+      for(const joint of [1,2,3]){
+       const name=digit+joint+side,bone=model.getObjectByName(name),rest=bone.quaternion.clone();
+       bone.rotateOnAxis(new THREE.Vector3(1,1,.5).normalize(),Math.PI/5);
+       model.updateMatrixWorld(true);
+       let own=[],boundary=[],max=0,extreme=0,worst=null;
+       for(const {mesh,base,edges,vertices,length} of edgeMeshes){
+        mesh.skeleton.update();
+        const p=new THREE.Vector3(),posed=new Float32Array(base.length);
+        for(const i of vertices){
+         p.fromBufferAttribute(mesh.geometry.attributes.position,i);
+         mesh.boneTransform(i,p);posed.set(p.toArray(),i*3);
+        }
+        for(const e of edges){
+         if(e.familyA!==family&&e.familyB!==family)continue;
+         const ratio=length(posed,e.a,e.b)/e.rest;
+         if(!Number.isFinite(ratio))throw Error('Invalid edge deformation '+name);
+         const within=e.familyA===family&&e.familyB===family;
+         (within?own:boundary).push(ratio);
+         if(ratio>2)extreme++;
+         if(ratio>max){
+          max=ratio;
+          worst={within,rest:e.rest,a:Array.from(base.slice(e.a*3,e.a*3+3)),b:Array.from(base.slice(e.b*3,e.b*3+3)),families:[e.familyA,e.familyB]};
+         }
+        }
+       }
+       bone.quaternion.copy(rest);model.updateMatrixWorld(true);
+       for(const {mesh} of edgeMeshes)mesh.skeleton.update();
+       const p95=values=>{values.sort((a,b)=>a-b);return values.length?values[Math.floor((values.length-1)*.95)]:null;};
+       edgeAudit[name]={edges:own.length+boundary.length,withinP95:p95(own),boundaryP95:p95(boundary),max,extreme,worst};
+      }
+     }
+     const worstEdges=Object.entries(edgeAudit).sort((a,b)=>b[1].max-a[1].max).slice(0,5);
+     const edgeSummary={joints:Object.keys(edgeAudit).length,edges:Object.values(edgeAudit).reduce((s,v)=>s+v.edges,0),extreme:Object.values(edgeAudit).reduce((s,v)=>s+v.extreme,0),worstEdges};
+     if(edgeSummary.joints!==(id==='raze'?27:30))throw Error('Incomplete deformation audit');
      captureJointViews(model,id,ids.indexOf(id));
      const clips=window.retargetVisualClips(source,model);
      let hands=null;
@@ -373,7 +451,7 @@ async function main(){
      const pixels=new Uint8Array(180*180*4);gl.readPixels(0,0,180,180,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
      let drawn=0;
      for(let i=0;i<pixels.length;i+=4)if(Math.abs(pixels[i]-pixels[0])+Math.abs(pixels[i+1]-pixels[1])+Math.abs(pixels[i+2]-pixels[2])>12)drawn++;
-     rows.push({id,bones,meshes,textured,idleTracks:clip.tracks.length,motions,hands,carryLayers,fixedFingers,isolatedFingerInfluences,digitRepair,longDigitAudit,longDigitFitted,unresolvedLongDigits,thumbRegion,webVertices,webThumbWeight,mixedDigits,invalidWeights,seamGroups,maxSeamDifference,unusedJoints,independentJoints,maxForeignMotion,restError,drawn});
+     rows.push({id,bones,meshes,textured,idleTracks:clip.tracks.length,motions,hands,carryLayers,fixedFingers,isolatedFingerInfluences,digitRepair,longDigitAudit,longDigitFitted,unresolvedLongDigits,thumbRegion,webVertices,webThumbWeight,mixedDigits,invalidWeights,seamGroups,maxSeamDifference,unusedJoints,independentJoints,maxForeignMotion,edgeSummary,restError,drawn});
      mixer.stopAllAction();mixer.uncacheRoot(model);
      const geometries=new Set(),materials=new Set(),textures=new Set();
      model.traverse(o=>{if(o.geometry)geometries.add(o.geometry);for(const m of [].concat(o.material||[])){materials.add(m);for(const value of Object.values(m))if(value?.isTexture)textures.add(value);}});
