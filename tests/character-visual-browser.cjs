@@ -204,11 +204,29 @@ async function main(){
      if(!webVertices||webThumbWeight>1e-6)throw Error('Thumb moves protected palm/web vertices: '+webThumbWeight);
      const fingerPattern=/^(Thumb|Index|Middle|Ring|Pinky)([123])([LR])$/;
      const jointMass={};
-     let mixedDigits=0,invalidWeights=0;
+     let mixedDigits=0,invalidWeights=0,seamGroups=0,maxSeamDifference=0;
      model.traverse(mesh=>{
       if(!mesh.isSkinnedMesh)return;
-      const {skinIndex,skinWeight}=mesh.geometry.attributes;
+      const {position,skinIndex,skinWeight}=mesh.geometry.attributes;
+      const seamMap=new Map();
       for(let i=0;i<skinIndex.count;i++){
+       const jointWeights=new Map();let isHand=false,hasDigit=false;
+       for(const get of ['getX','getY','getZ','getW']){
+        const w=skinWeight[get](i),index=skinIndex[get](i),name=mesh.skeleton.bones[index]?.name||'';
+        if(w<=1e-7)continue;
+        jointWeights.set(index,w);
+        if(fingerPattern.test(name)){isHand=true;hasDigit=true;}else if(/^Hand[LR]$/.test(name))isHand=true;
+       }
+       if(isHand){
+        const key=[position.getX(i),position.getY(i),position.getZ(i)].map(v=>Math.round(v*1e6)).join(',');
+        const old=seamMap.get(key);
+        if(old&&(old.hasDigit||hasDigit)){
+         seamGroups++;
+         for(const index of new Set([...old.weights.keys(),...jointWeights.keys()])){
+          maxSeamDifference=Math.max(maxSeamDifference,Math.abs((old.weights.get(index)||0)-(jointWeights.get(index)||0)));
+         }
+        }else if(!old)seamMap.set(key,{weights:jointWeights,hasDigit});
+       }
        const families=new Set();let sum=0;
        for(const get of ['getX','getY','getZ','getW']){
         const w=skinWeight[get](i);
@@ -221,6 +239,7 @@ async function main(){
       }
      });
      if(mixedDigits||invalidWeights)throw Error('Digit skin isolation failed: '+JSON.stringify({mixedDigits,invalidWeights}));
+     if(maxSeamDifference>1e-5)throw Error('Inconsistent weights across a digit texture seam: '+maxSeamDifference);
      const unusedJoints=[];
      for(const side of ['L','R'])for(const digit of ['Thumb','Index','Middle','Ring','Pinky'])for(let n=1;n<=3;n++){
       const name=digit+n+side;
@@ -354,7 +373,7 @@ async function main(){
      const pixels=new Uint8Array(180*180*4);gl.readPixels(0,0,180,180,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
      let drawn=0;
      for(let i=0;i<pixels.length;i+=4)if(Math.abs(pixels[i]-pixels[0])+Math.abs(pixels[i+1]-pixels[1])+Math.abs(pixels[i+2]-pixels[2])>12)drawn++;
-     rows.push({id,bones,meshes,textured,idleTracks:clip.tracks.length,motions,hands,carryLayers,fixedFingers,isolatedFingerInfluences,digitRepair,longDigitAudit,longDigitFitted,unresolvedLongDigits,thumbRegion,webVertices,webThumbWeight,mixedDigits,invalidWeights,unusedJoints,independentJoints,maxForeignMotion,restError,drawn});
+     rows.push({id,bones,meshes,textured,idleTracks:clip.tracks.length,motions,hands,carryLayers,fixedFingers,isolatedFingerInfluences,digitRepair,longDigitAudit,longDigitFitted,unresolvedLongDigits,thumbRegion,webVertices,webThumbWeight,mixedDigits,invalidWeights,seamGroups,maxSeamDifference,unusedJoints,independentJoints,maxForeignMotion,restError,drawn});
      mixer.stopAllAction();mixer.uncacheRoot(model);
      const geometries=new Set(),materials=new Set(),textures=new Set();
      model.traverse(o=>{if(o.geometry)geometries.add(o.geometry);for(const m of [].concat(o.material||[])){materials.add(m);for(const value of Object.values(m))if(value?.isTexture)textures.add(value);}});

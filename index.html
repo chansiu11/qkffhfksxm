@@ -2936,6 +2936,67 @@ window.setModeMaps=function(mode,select,wanted){
         model.userData.longDigitAudit=audit;
         return frames;
       }
+      // A texture seam can contain multiple vertices at the exact same rest position.
+      // Give those vertices identical digit weights without welding their UVs or normals.
+      // If digit ownership is ambiguous, preserve the palm rather than joining fingers.
+      function harmonizeDigitSeams(position,boneNames,outIndex,outWeight){
+        const groups=new Map(),pattern=/^(Thumb|Index|Middle|Ring|Pinky)[123]([LR])$/;
+        const handPattern=/^Hand[LR]$/;
+        const names=new Map(boneNames.map((n,i)=>[n,i]));
+        const stats={groups:0,changed:0,ambiguous:0};
+        const familyAt=i=>{
+          let family=null;
+          for(let k=0;k<4;k++){
+            if(outWeight[4*i+k]<=1e-7)continue;
+            const match=pattern.exec(boneNames[outIndex[4*i+k]]||'');
+            if(match)family=match[1]+match[2];
+          }
+          return family;
+        };
+        for(let i=0;i<position.count;i++){
+          let hand=false;
+          for(let k=0;k<4;k++){
+            if(outWeight[4*i+k]<=1e-7)continue;
+            const n=boneNames[outIndex[4*i+k]]||'';
+            if(pattern.test(n)||handPattern.test(n))hand=true;
+          }
+          if(!hand)continue;
+          const key=[position.getX(i),position.getY(i),position.getZ(i)].map(v=>Math.round(v*1e6)).join(',');
+          const group=groups.get(key);
+          if(group)group.push(i);else groups.set(key,[i]);
+        }
+        for(const indices of groups.values()){
+          if(indices.length<2)continue;
+          const families=new Set(indices.map(familyAt));
+          if(families.size===1&&families.has(null))continue;
+          stats.groups++;
+          // Never blend different digit families or transfer a digit onto stationary palm.
+          const ambiguous=families.size>1;
+          const weights=new Map();
+          for(const i of indices)for(let k=0;k<4;k++){
+            let index=outIndex[4*i+k],w=outWeight[4*i+k];
+            if(w<=1e-7)continue;
+            const match=pattern.exec(boneNames[index]||'');
+            if(ambiguous&&match){
+              const hand=names.get('Hand'+match[2]);
+              if(hand!==undefined)index=hand;
+            }
+            weights.set(index,(weights.get(index)||0)+w/indices.length);
+          }
+          const top=[...weights].sort((a,b)=>b[1]-a[1]).slice(0,4),sum=top.reduce((n,v)=>n+v[1],0);
+          if(!(sum>0))continue;
+          if(ambiguous)stats.ambiguous++;
+          for(const i of indices){
+            const previous=new Map();
+            for(let k=0;k<4;k++)if(outWeight[4*i+k]>1e-7)previous.set(outIndex[4*i+k],outWeight[4*i+k]);
+            if(top.some(([index,w])=>Math.abs((previous.get(index)||0)-w/sum)>1e-5)||previous.size!==top.length)stats.changed++;
+            for(let k=0;k<4;k++){
+              outIndex[4*i+k]=top[k]?.[0]??0;outWeight[4*i+k]=top[k]?top[k][1]/sum:0;
+            }
+          }
+        }
+        return stats;
+      }
       function isolateDigitSkin(model,id,table,thumbFrames,digitFrames){
         if(!table)return;
         const readers=['getX','getY','getZ','getW'];
@@ -2959,6 +3020,7 @@ window.setModeMaps=function(mode,select,wanted){
           sides[side]={wrist,size,chains};
         }
         let changed=0,palmProtected=0,thumbWebProtected=0;
+        const seams={groups:0,changed:0,ambiguous:0};
         const world=new THREE.Vector3(),point=new THREE.Vector3(),offset=new THREE.Vector3();
         const metric=(a,b)=>.55*(a.x-b.x)**2+(a.y-b.y)**2+(a.z-b.z)**2;
         model.traverse(mesh=>{
@@ -3061,11 +3123,13 @@ window.setModeMaps=function(mode,select,wanted){
             }
             if(!top.length){outIndex[i*4]=skinIndex.getX(i);outWeight[i*4]=1;}
           }
+          const seamResult=harmonizeDigitSeams(position,boneNames,outIndex,outWeight);
+          for(const key of Object.keys(seams))seams[key]+=seamResult[key];
           mesh.geometry=g.clone();
           mesh.geometry.setAttribute('skinIndex',new THREE.BufferAttribute(outIndex,4));
           mesh.geometry.setAttribute('skinWeight',new THREE.BufferAttribute(outWeight,4));
         });
-        model.userData.digitSkinRepair={changed,palmProtected,thumbWebProtected};
+        model.userData.digitSkinRepair={changed,palmProtected,thumbWebProtected,seams};
       }
       function applyFingerRestCorrections(model,id){
         const baseCorrections=fingerRestCorrections[id];
