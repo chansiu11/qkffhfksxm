@@ -39,7 +39,7 @@
   <script src="firebase-peer.js?v=lotus-interactives1"></script>
   <script src="host-transport.js?v=match-final-audio2"></script>
   <script src="movement-physics.js?v=move25"></script>
-  <script src="multiplayer-client.js?v=match-final-audio2"></script>
+  <script src="multiplayer-client.js?v=map-loading-screen1"></script>
   <link rel="stylesheet" href="menu.css" />
   <!-- Three.js r128 -->
   <script src="./vendor/ascent-gltf-r128.js"></script>
@@ -445,6 +445,50 @@
     }
     window.addEventListener('keydown',blockLoadingKeys,true);
     window.addEventListener('keyup',blockLoadingKeys,true);
+  </script>
+
+  <div id="match-map-loading" hidden role="status" aria-live="polite" style="position:fixed;inset:0;z-index:2147483646;display:none;align-items:flex-end;background:#101921 center/cover no-repeat;color:white;font-family:system-ui,sans-serif">
+    <div style="width:100%;box-sizing:border-box;padding:clamp(24px,6vw,85px);background:linear-gradient(transparent,rgba(6,15,23,.94))">
+      <div style="font-size:13px;letter-spacing:.2em;color:#9ce8e0">MAP LOADING</div>
+      <div id="match-map-loading-name" style="font-size:clamp(38px,8vw,92px);font-weight:900;line-height:1.15"></div>
+      <div style="font-size:16px;margin-top:12px">맵을 준비하고 있습니다…</div>
+      <progress aria-label="맵 로딩 중" style="width:min(320px,75vw);margin-top:16px;accent-color:#38e2c7"></progress>
+    </div>
+  </div>
+  <script>
+    (() => {
+      const maps = Object.freeze({ascent:'어센트',haven:'헤이븐',pearl:'펄',lotus:'로터스'});
+      const images = new Map();
+      let startTimeout;
+      function preload(map) {
+        if (!Object.hasOwn(maps,map)) return;
+        if (!images.has(map)) {
+          const image = new Image();
+          image.src = './assets/loading/' + map + '.webp';
+          images.set(map,image);
+        }
+        return images.get(map);
+      }
+      function hide() {
+        clearTimeout(startTimeout);
+        const el=document.getElementById('match-map-loading');
+        el.hidden=true;el.style.display='none';el.style.backgroundImage='';
+      }
+      function show(map, pendingRequest=false) {
+        if (!Object.hasOwn(maps,map)) return;
+        clearTimeout(startTimeout);
+        preload(map);
+        const el=document.getElementById('match-map-loading');
+        document.getElementById('match-map-loading-name').textContent=maps[map]+' / '+map.toUpperCase();
+        el.style.backgroundImage='url("./assets/loading/'+map+'.webp")';
+        el.hidden=false;el.style.display='flex';
+        // Only a start request that never receives a response is allowed to time out.
+        // Actual map preparation remains visible until its completion or failure.
+        if(pendingRequest) startTimeout=setTimeout(hide,20000);
+      }
+      window.MatchMapLoading={show,hide,preload};
+      assetCacheReady.then(()=>Object.keys(maps).forEach(preload));
+    })();
   </script>
 
   <!-- 3D WebGL Canvas -->
@@ -4292,13 +4336,14 @@ window.setModeMaps=function(mode,select,wanted){
           if (preparingLocalAscent) return;
           preparingLocalAscent = true;
           try {
+            window.MatchMapLoading?.show(map);
             window.MP.status(map.toUpperCase()+' 3D 맵을 준비하는 중…');
             await enableLocalAscentMesh(map);
           } catch (error) {
             window.MP.status('3D 맵 준비 실패 · '+error.message,true);
             console.error(error);
             return;
-          } finally { preparingLocalAscent = false; }
+          } finally { preparingLocalAscent = false; window.MatchMapLoading?.hide(); }
         } else selectMap(map);
         window.MP.status('로컬 AI 게임 · Render 연결 없음');
         launchAscentMatchImmediate();
@@ -4371,7 +4416,7 @@ window.setModeMaps=function(mode,select,wanted){
           tryLockPointerSafe();
         } catch (err) {
           console.error('Match start error:', err);
-        }
+        } finally { window.MatchMapLoading?.hide(); }
       }
 
       const rangeOptions = document.getElementById('range-options');
@@ -4545,7 +4590,10 @@ window.setModeMaps=function(mode,select,wanted){
 
       window.startMatchFromLobby = function (e) {
         if (e) e.stopPropagation();
-        if (window.MP.active) { window.MP.send({type:'start'}); return; }
+        if (window.MP.active) {
+          if(window.MP.send({type:'start'})) window.MatchMapLoading?.show(window.MP.room?.map || activeMap,true);
+          return;
+        }
         launchAscentMatchImmediate();
       };
 

@@ -45,6 +45,7 @@
       return false;
     },
     disconnect() {
+      window.MatchMapLoading?.hide();
       this.firebasePeer?.close();
       this.firebasePeer=null;
       this.hostTransport?.reset();
@@ -234,7 +235,7 @@
             }
           }
           break;
-        case 'error': this.status(data.message || '서버 요청 실패', true); break;
+        case 'error': window.MatchMapLoading?.hide(); this.status(data.message || '서버 요청 실패', true); break;
         case 'joined':
           a.selectMap?.(data.room.map);
           this.token = data.token || null;
@@ -427,6 +428,7 @@
       }
     },
     renderLobby(room) {
+      if(room.started && !this.started) window.MatchMapLoading?.show(room.map);
       if (!room) return;
       const mode=room.mode||'normal';
       const dm=mode==='deathmatch', duel=mode==='duel';
@@ -533,6 +535,7 @@
       }
       const pending = { code: state.code, state };
       this.pendingGeometry = pending;
+      window.MatchMapLoading?.show(state.mapGeometry.split('-')[0]);
       this.status('3D 맵을 준비하는 중…');
       this.api.prepareOnlineAscentMesh(state.mapGeometry.split('-')[0],state.lotusLayout||state.pearlLayout||null).then(apply => {
         if (this.pendingGeometry !== pending || this.roomCode !== pending.code || !this.active) return;
@@ -552,6 +555,7 @@
         if (this.pendingGeometry !== pending) return;
         this.pendingGeometry = null;
         this.failedGeometryRoom = state.code;
+        window.MatchMapLoading?.hide();
         this.status('3D 맵 준비 실패 · '+error.message, true);
         console.error(error);
       });
