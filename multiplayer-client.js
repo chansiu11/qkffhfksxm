@@ -214,7 +214,10 @@
             this.removePeers();
             a.bots.splice(0).forEach(b => a.scene.remove(b.group));
             this.lastRound = 0;
-          } else if (!returnToMatch) {this.started = false; a.openWaitingLobby();}
+          } else if (!returnToMatch) {
+            this.started=false;this.preparedMapStart=null;this.pendingGeometry=null;this.meshGeometryReady=false;this.failedGeometryRoom=null;
+            window.MatchMapLoading?.hide();a.openWaitingLobby();
+          }
           this.renderLobby(data.room);
           if(data.room.hostMode&&!this.hostTransport?.active)this.hostTransport?.begin(data.room);
           this.status('다시 연결되었습니다 · ROOM #' + data.room.code);
@@ -478,6 +481,8 @@
           a.resetChat();
           a.showRoundBanner('대전 종료',data.winner?'데스매치 1위 · '+data.winner:'경기 종료');
           this.started = false; this.lastRound = 0;
+          this.preparedMapStart=null;this.pendingGeometry=null;this.meshGeometryReady=false;this.failedGeometryRoom=null;
+          window.MatchMapLoading?.hide();
           a.enterPostMatch(outcome);
           break;
       }

@@ -168,3 +168,28 @@ test('map barrier timeout clears pending preparation and ignores old geometry',a
  f.ready('host');f.ready('guest1');f.ready('guest2');
  assert.equal(f.starts.length,1);
 });
+
+
+test('character assignment reserves one distinct choice per participant',()=>{
+ const source=fs.readFileSync(path.join(root,'server/room-core.js'),'utf8');
+ const from=source.indexOf('function roomUsers(r)');
+ const to=source.indexOf('function emitRoom(',from);
+ assert.ok(from>=0&&to>from);
+ const context=vm.createContext({});
+ vm.runInContext(source.slice(from,to)+'\nthis.selection={characterIds,availableCharacters,randomCharacter};',context);
+ const {characterIds,availableCharacters,randomCharacter}=context.selection;
+ assert.equal(characterIds.length,10);
+ const room={players:new Map()};
+ for(let i=0;i<10;i++){
+  const id='p'+i,character=randomCharacter(room,id);
+  assert.ok(characterIds.includes(character));
+  assert.ok(![...room.players.values()].some(p=>p.character===character));
+  room.players.set(id,{id,character});
+ }
+ assert.equal(new Set([...room.players.values()].map(p=>p.character)).size,10);
+ assert.equal(availableCharacters(room,'new').length,0);
+ const current=room.players.get('p0').character;
+ assert.equal(randomCharacter(room,'p0',current),current);
+ room.players.delete('p1');
+ assert.notEqual(randomCharacter(room,'p0',current),current);
+});

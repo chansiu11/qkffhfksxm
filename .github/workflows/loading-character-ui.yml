@@ -5,6 +5,7 @@ on:
       - 'index.html'
       - 'multiplayer-client.js'
       - 'host-runtime.js'
+      - 'server/room-core.js'
       - 'assets/loading/**'
       - 'assets/characters/**'
       - 'tests/loading-character-ui.test.js'
