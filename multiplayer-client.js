@@ -60,7 +60,7 @@
         ws.onclose = null; try { ws.close(); } catch (_) {}
       }
       this.active = false; this.started = false; this.myId = null;
-      this.pendingGeometry = null; this.failedGeometryRoom = null; this.meshGeometryReady = false;
+      this.pendingGeometry = null; this.preparedMapStart=null; this.failedGeometryRoom = null; this.meshGeometryReady = false;
       this.state = null; this.lastRound = 0; this.lastLife = null; this.lastSpike = null; this.spikePlanter=null;
       this.lastMoveKey = null;
       this.moveSequence=0;
@@ -253,8 +253,54 @@
         case 'lobby':
           this.renderLobby(data.room);
           break;
+        case 'map_prepare': {
+          const pending={id:data.id,map:data.map,apply:null};
+          this.preparedMapStart=pending;
+          this.failedGeometryRoom=null;
+          window.MatchMapLoading?.show(data.map);
+          this.status('3D 맵을 준비하는 중…');
+          a.prepareOnlineAscentMesh(data.map,data.layout||null).then(apply=>{
+            if(this.preparedMapStart!==pending||!this.active)return;
+            pending.apply=apply;
+            this.status('맵 준비 완료 · 다른 참가자를 기다리는 중');
+            this.send({type:'map_prepare_ready',id:pending.id});
+          }).catch(error=>{
+            if(this.preparedMapStart!==pending)return;
+            this.send({type:'map_prepare_failed',id:pending.id});
+            this.preparedMapStart=null;
+            window.MatchMapLoading?.hide();
+            this.status('3D 맵 준비 실패 · '+error.message,true);
+          });
+          break;
+        }
+        case 'map_prepare_cancel':
+          if(this.preparedMapStart?.id===data.id||!this.preparedMapStart){
+            this.preparedMapStart=null;
+            window.MatchMapLoading?.hide();
+            this.status(data.message||'맵 로딩이 취소되었습니다.',true);
+          }
+          break;
         case 'started':
-          if (data.mapGeometry || this.room?.mapGeometry) break;
+          if (data.mapGeometry || this.room?.mapGeometry) {
+            const pending=this.preparedMapStart;
+            if(pending?.apply&&data.mapGeometry?.split('-')[0]===pending.map&&!this.started){
+              try{
+                pending.apply();
+                this.meshGeometryReady=true;
+                this.preparedMapStart=null;
+                this.started=true;
+                a.launchAscentMatchImmediate();
+                this.removePeers();
+                a.bots.splice(0).forEach(b=>a.scene.remove(b.group));
+                this.lastRound=0;
+                this.status('3D 경기 진행 중');
+              }catch(error){
+                this.meshGeometryReady=false;this.started=false;this.preparedMapStart=null;
+                this.status('3D 맵 시작 실패 · '+error.message,true);
+              }
+            }
+            break;
+          }
           if (!this.started) {
             this.started = true;
             a.launchAscentMatchImmediate();
@@ -428,8 +474,8 @@
       }
     },
     renderLobby(room) {
-      if(room.started && !this.started) window.MatchMapLoading?.show(room.map);
       if (!room) return;
+      if(room.started && !this.started) window.MatchMapLoading?.show(room.map);
       const mode=room.mode||'normal';
       const dm=mode==='deathmatch', duel=mode==='duel';
       this.api.selectMap?.(room.map);

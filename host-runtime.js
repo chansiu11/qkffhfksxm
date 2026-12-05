@@ -11,7 +11,7 @@ const standalone=new URL(self.location.href).searchParams.has('standalone');
 let core=null,room=null,timer=null;
 const useAscentMesh = new URL(self.location.href).searchParams.get('ascent-mesh-test') === '1';
 const ground = { ...AscentGround };
-let ascentReady, startingAscent = false;
+let ascentReady, pendingMapStart = null, loadSequence = 0;
 const modelMaps = ['ascent','haven','pearl','lotus'];
 function prepareAscent() {
   return ascentReady ??= loadTestGround('ascent').then(attach => {
@@ -41,6 +41,47 @@ function prepareMap(map,layout){
     return editableModels.get(map).then(attach=>{Object.assign(ground,attach({...ground},layout));return true;});
   }
   return map==='haven'?prepareHaven():prepareAscent();}
+function sameLoadingRoster(pending) {
+  const r=pending.room;
+  return !r.started && r.map===pending.map && r.host===pending.host.id &&
+    r.players.size===pending.ids.size && [...pending.ids].every(id=>{
+      const p=r.players.get(id);return p?.client && !p.client.closed;
+    });
+}
+function cancelMapStart(message) {
+  const p=pendingMapStart;
+  if(!p)return;
+  pendingMapStart=null;clearTimeout(p.timeout);
+  for(const player of p.room.players.values())send(player.client,{type:'map_prepare_cancel',id:p.id,message});
+}
+function maybeStartPrepared() {
+  const p=pendingMapStart;
+  if(!p)return;
+  if(!sameLoadingRoster(p)){cancelMapStart('참가자 또는 맵이 변경되었습니다. 다시 시작해 주세요.');return;}
+  if(!p.geometryReady||p.ready.size!==p.ids.size)return;
+  pendingMapStart=null;clearTimeout(p.timeout);
+  core.receive(p.host,p.data);
+  if(!p.room.started)for(const player of p.room.players.values())send(player.client,{type:'map_prepare_cancel',id:p.id,message:'경기를 시작하지 못했습니다.'});
+}
+function beginMapStart(c,data) {
+  if(pendingMapStart)return;
+  const r=c.room,map=r.map;
+  const ids=new Set([...r.players.keys()]);
+  if(r.mode==='duel'&&ids.size>4){send(c,{type:'error',message:'난투는 4명 이하만 가능합니다.'});return;}
+  if([...r.players.values()].some(p=>!p.client||p.client.closed)){send(c,{type:'error',message:'연결이 끊긴 참가자가 있습니다. 재접속 후 시작해 주세요.'});return;}
+  const layout=map==='lotus'?data.lotusLayout:map==='pearl'?data.pearlLayout:null;
+  const p={id:++loadSequence,room:r,map,host:c,data,ids,ready:new Set(),geometryReady:false};
+  pendingMapStart=p;
+  p.timeout=setTimeout(()=>{if(pendingMapStart===p)cancelMapStart('맵 로딩 시간이 초과되었습니다. 다시 시도해 주세요.');},120000);
+  for(const player of r.players.values())send(player.client,{type:'map_prepare',id:p.id,map,layout:layout||null});
+  Promise.resolve().then(()=>prepareMap(map,layout)).then(ok=>{
+    if(pendingMapStart!==p)return;
+    if(!ok){cancelMapStart('방장 맵 준비 실패. 다시 시도해 주세요.');return;}
+    if(map==='lotus')r.lotusLayout=layout||undefined;
+    if(map==='pearl')r.pearlLayout=layout||undefined;
+    p.geometryReady=true;maybeStartPrepared();
+  }).catch(error=>{if(pendingMapStart===p)cancelMapStart('맵 준비 실패 · '+error.message);});
+}
 const forbidden=new Set(['create','join','resume','leave','start','host_opt','host_signal','host_input','host_output','host_abort','host_finish']);
 function send(peer,data){if(!peer||peer.closed)return false;postMessage({type:'output',to:peer.id,data});return true;}
 function remove(peer){if(!peer||peer.closed)return;peer.closed=true;peers.delete(peer.id);room?.players.delete(peer.id);if(room)core.broadcastLobby(room);}
@@ -60,7 +101,7 @@ onmessage=ev=>{
   const m=ev.data;
   if(!core)return;
   if(standalone){
-    if(m.type==='offline'){detach(peers.get(m.id),false);return;}
+    if(m.type==='offline'){if(pendingMapStart?.ids.has(m.id))cancelMapStart('참가자 연결이 끊겼습니다. 재접속 후 다시 시작해 주세요.');detach(peers.get(m.id),false);return;}
     if(m.type!=='packet'||!m.data||typeof m.data.type!=='string')return;
     let c=peers.get(m.from);
     if(!c){c={id:m.from,room:null,closed:false};peers.set(m.from,c);}
@@ -70,28 +111,21 @@ onmessage=ev=>{
     if(data.type==='resume'&&rooms.get(data.code)?.players.get(c.id)?.sessionToken!==data.token){
       send(c,{type:'resume_failed',message:'재접속 인증이 만료되었습니다.'});return;
     }
-    if (useAscentMesh && modelMaps.includes(c.room?.map) && data.type === 'start' &&
-        c.room.host === c.id && !c.room.started && (['pearl','lotus'].includes(c.room.map)||!ground.geometryVersion?.(c.room.map))) {
-      if (startingAscent) return;
-      startingAscent = true;
-      const currentRoom = c.room;
-      send(c,{type:'status',message:'Firebase 연결 완료 · 3D 맵 준비 중…'});
-      const requestedMap=currentRoom.map;
-      if(requestedMap==='lotus')currentRoom.lotusLayout=data.lotusLayout||undefined;
-      if(requestedMap==='pearl')currentRoom.pearlLayout=data.pearlLayout||undefined;
-      void prepareMap(requestedMap,requestedMap==='lotus'?currentRoom.lotusLayout:currentRoom.pearlLayout).then(ready => {
-        startingAscent = false;
-        if (c.closed || c.room !== currentRoom || currentRoom.host !== c.id || currentRoom.started) return;
-        if (currentRoom.map !== requestedMap) return;
-        if (ready) core.receive(c,data);
-        else send(c,{type:'error',message:'3D 맵을 불러오지 못했습니다. 경기 시작을 다시 눌러 주세요.'});
-      }).catch(error=>{
-        startingAscent=false;
-        if(!c.closed && c.room===currentRoom)send(c,{type:'error',message:'3D 맵 준비 실패 · '+error.message});
-      });
-      return;
+    if(data.type==='map_prepare_ready'||data.type==='map_prepare_failed'){
+      const p=pendingMapStart;
+      if(!p||data.id!==p.id||c.room!==p.room||!p.ids.has(c.id)||c.closed)return;
+      if(data.type==='map_prepare_failed'){cancelMapStart('참가자의 맵 로딩에 실패했습니다. 다시 시도해 주세요.');return;}
+      p.ready.add(c.id);maybeStartPrepared();return;
+    }
+    if (useAscentMesh && modelMaps.includes(c.room?.map) && data.type==='start' && c.room.host===c.id && !c.room.started) {
+      beginMapStart(c,data);return;
+    }
+    if(pendingMapStart && c.room===pendingMapStart.room && ['set_map','set_mode','team','leave'].includes(data.type)){
+      if(data.type==='leave'||(c.id===pendingMapStart.host.id&&['set_map','set_mode'].includes(data.type)))cancelMapStart('방 설정 또는 참가자가 변경되었습니다. 다시 시작해 주세요.');
+      else return;
     }
     core.receive(c,data);
+    if(pendingMapStart&&!sameLoadingRoster(pendingMapStart))cancelMapStart('참가자 또는 맵이 변경되었습니다. 다시 시작해 주세요.');
     if (useAscentMesh && data.type === 'create' && c.room?.map === 'ascent' && !ground.geometryVersion)
       setTimeout(() => { void prepareAscent(); },0);
     if(c.room&&!timer)timer=setInterval(()=>{for(const r of rooms.values())if(r.started)core.step(r,Date.now());},50);
