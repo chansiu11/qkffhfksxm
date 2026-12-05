@@ -3300,7 +3300,211 @@ window.setModeMaps=function(mode,select,wanted){
         });
         model.userData.digitSkinRepair={changed,palmProtected,thumbWebProtected,seams,transitions};
       }
+      // Jett-only replacement rig. Old finger bones are discarded, not shifted.
+      // Source skin labels are used as broad surface sampling masks only.
+      // No old digit joint positions or individual skin weights are copied.
+      function rebuildJettDigitRig(model){
+        const digits=['Thumb','Index','Middle','Ring','Pinky'],reads=['getX','getY','getZ','getW'];
+        const digitPattern=/^(Thumb|Index|Middle|Ring|Pinky)([123])([LR])$/;
+        const quantile=(a,t)=>a[Math.round((a.length-1)*t)];
+        const median=p=>new THREE.Vector3(...['x','y','z'].map(k=>quantile(p.map(v=>v[k]).sort((a,b)=>a-b),.5)));
+        const frames={},meshes=[],oldBones=new Map(),newBones=new Map(),skinSnapshots=new Map();
+        model.updateMatrixWorld(true);
+        for(const side of ['L','R']){
+          const hand=model.getObjectByName('Hand'+side),arm=model.getObjectByName('Forearm'+side);
+          const wrist=hand.getWorldPosition(new THREE.Vector3()),size=arm.getWorldPosition(new THREE.Vector3()).distanceTo(wrist);
+          if(!(size>0))throw Error('Jett hand frame missing');
+          frames[side]={hand,wrist,size,chains:[],samples:Object.fromEntries(digits.map(d=>[d,[]]))};
+          for(const digit of digits)for(let n=1;n<=3;n++){
+            const name=digit+n+side,bone=model.getObjectByName(name);
+            if(!bone?.isBone)throw Error('Missing old digit '+name);
+            oldBones.set(name,bone);
+          }
+        }
+        // Collect surface cross sections from the original mesh, before deleting the rig.
+        model.traverse(mesh=>{
+          if(!mesh.isSkinnedMesh)return;
+          const geometry=mesh.geometry,{position,skinIndex,skinWeight}=geometry.attributes;
+          const names=mesh.skeleton.bones.map(b=>b.name);
+          meshes.push({mesh,geometry,position,skinIndex,skinWeight,names});
+          const skeleton=mesh.skeleton;
+          if(!skinSnapshots.has(skeleton))skinSnapshots.set(skeleton,skeleton.bones.map((bone,i)=>({bone,name:bone.name,transform:bone.matrixWorld.clone().multiply(skeleton.boneInverses[i])})));
+          for(let i=0;i<position.count;i++){
+            let total=0;const masses=new Map(),sections=new Map();
+            for(const read of reads){
+              const w=Math.max(0,skinWeight[read](i));total+=w;
+              const name=names[skinIndex[read](i)],m=digitPattern.exec(name||'');
+              if(!m||w<=0)continue;
+              const key=m[1]+m[3];masses.set(key,(masses.get(key)||0)+w);sections.set(name,w);
+            }
+            if(!total)continue;
+            const world=mesh.localToWorld(new THREE.Vector3().fromBufferAttribute(position,i));
+            for(const [key,mass] of masses){
+              if(mass/total<.60)continue;
+              const side=key.slice(-1),digit=key.slice(0,-1),frame=frames[side];
+              const p=world.clone().sub(frame.wrist).divideScalar(frame.size);
+              frame.samples[digit].push({p,section:[1,2,3].map(n=>(sections.get(digit+n+side)||0)/total)});
+            }
+          }
+        });
+        const longDigitAudit={},thumbRegionAudit={};
+        for(const side of ['L','R']){
+          const frame=frames[side];
+          for(const digit of digits){
+            const samples=frame.samples[digit];
+            if(samples.length<24)throw Error('Insufficient Jett surface samples '+digit+side);
+            const centers=[0,1,2].map(j=>{
+              const section=samples.filter(s=>s.section[j]>.52).map(s=>s.p);
+              if(section.length<6)throw Error('Missing Jett digit section '+digit+j+side);
+              return median(section);
+            });
+            const origin=centers[0],axis=centers[2].clone().sub(origin).normalize();
+            if(axis.lengthSq()<.9)throw Error('Degenerate Jett digit '+digit+side);
+            const measures=samples.map(s=>({p:s.p,t:s.p.clone().sub(origin).dot(axis)}));
+            const extent=measures.map(s=>s.t).sort((a,b)=>a-b);
+            // Avoid wristward outliers in the original broad mask.
+            const first=Math.max(quantile(extent,.10),-centers[0].distanceTo(centers[1])*.52);
+            const last=quantile(extent,.97),length=last-first;
+            if(length<.09)throw Error('Short Jett digit surface '+digit+side);
+            const section=at=>{
+              const near=measures.slice().sort((a,b)=>Math.abs(a.t-at)-Math.abs(b.t-at)).slice(0,Math.max(10,Math.min(70,Math.ceil(measures.length*.08))));
+              const center=median(near.map(s=>s.p));
+              return center.addScaledVector(axis,at-center.clone().sub(origin).dot(axis));
+            };
+            const pivots=[0,.44,.76].map(r=>section(first+length*r)),tip=section(last);
+            const points=[...pivots,tip];
+            const radiusValues=measures.map(s=>Math.min(...[0,1,2].map(j=>new THREE.Line3(points[j],points[j+1]).closestPointToPoint(s.p,true,new THREE.Vector3()).distanceTo(s.p)))).sort((a,b)=>a-b);
+            const radius=THREE.MathUtils.clamp(quantile(radiusValues,.85)*1.12,.05,digit==='Thumb'?.14:.13);
+            frame.chains.push({digit,pivots,tip,points,axis,origin,first,last,length,radius});
+            if(digit!=='Thumb')longDigitAudit[digit+side]={fitted:true,method:'new-rig-surface-sections',samples:samples.length,pivots:pivots.map(p=>p.toArray()),extent:length,radius};
+          }
+          const index=frame.chains.find(c=>c.digit==='Index'),middle=frame.chains.find(c=>c.digit==='Middle'),thumb=frame.chains[0];
+          const down=middle.tip.clone().sub(middle.pivots[0]).normalize();
+          const lateral=thumb.pivots[1].clone().sub(index.pivots[0]);
+          lateral.addScaledVector(down,-lateral.dot(down)).normalize();
+          const idxDelta=index.tip.clone().sub(index.pivots[0]),indexSpan=Math.max(.15,idxDelta.dot(down));
+          const indexSlope=THREE.MathUtils.clamp(idxDelta.dot(lateral)/indexSpan,-.5,.5);
+          const thumbFrame={index:index.pivots[0],down,lateral,indexSpan,indexSlope,cutoff:.025};
+          frame.thumbFrame=thumbFrame;
+          thumbRegionAudit[side]={...thumbFrame,index:thumbFrame.index.toArray(),down:down.toArray(),lateral:lateral.toArray(),
+            fitted:true,pivots:thumb.pivots.map(p=>p.toArray()),tip:thumb.tip.toArray(),radius:thumb.radius,
+            origin:thumb.origin.toArray(),axis:thumb.axis.toArray(),depthMin:thumb.first,depthMax:thumb.last};
+          // Construct new bones and a new local orientation from the measured centerline.
+          // Preserve the asset's axis convention for named animation channels.
+          const across=index.pivots[1].clone().sub(middle.pivots[1]).normalize();
+          const palmNormal=down.clone().cross(across).normalize();
+          for(const chain of frame.chains){
+            let parent=frame.hand;
+            for(let n=0;n<3;n++){
+              const name=chain.digit+(n+1)+side;
+              const bone=new THREE.Bone();bone.name=name;
+              parent.add(bone);parent.updateWorldMatrix(true,false);
+              const world=chain.pivots[n].clone().multiplyScalar(frame.size).add(frame.wrist);
+              bone.position.copy(parent.worldToLocal(world));
+              // Use the original coordinate convention, but align its longitudinal axis
+              // with this newly measured segment rather than its old pivot position.
+              const tangent=chain.points[n+1].clone().sub(chain.points[n]).normalize();
+              const old=oldBones.get(name),oldWorld=old.getWorldQuaternion(new THREE.Quaternion());
+              const axes=[new THREE.Vector3(1,0,0),new THREE.Vector3(0,1,0),new THREE.Vector3(0,0,1)];
+              const axis=axes.map(v=>v.applyQuaternion(oldWorld)).sort((a,b)=>Math.abs(b.dot(tangent))-Math.abs(a.dot(tangent)))[0];
+              if(axis.dot(tangent)<0)axis.negate();
+              const orientation=new THREE.Quaternion().setFromUnitVectors(axis,tangent).multiply(oldWorld);
+              bone.quaternion.copy(parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(orientation)).normalize();
+              bone.updateMatrixWorld(true);newBones.set(name,bone);parent=bone;
+            }
+          }
+        }
+        // Detach the old finger chains from both palms, then replace their skeleton slots.
+        for(const [name,bone] of oldBones)if(/1[LR]$/.test(name))bone.removeFromParent();
+        model.updateMatrixWorld(true);
+        for(const [skeleton,snapshot] of skinSnapshots){
+          for(let i=0;i<snapshot.length;i++){
+            const old=snapshot[i],next=newBones.get(old.name);
+            if(!next)continue;
+            skeleton.bones[i]=next;
+            skeleton.boneInverses[i].copy(next.matrixWorld).invert().multiply(old.transform);
+          }
+          skeleton.update();
+        }
+        // New longitudinal weights are computed from the new centers. Old per-joint
+        // weights are never used as output; only broad digit and non-hand ownership.
+        const transitions={boundaryNodes:0,softenedVertices:0,maxRemoved:0},seams={groups:0,changed:0,ambiguous:0};
+        let changed=0,palmProtected=0,thumbWebProtected=0;
+        for(const {mesh,geometry,position,skinIndex,skinWeight,names} of meshes){
+          const lookup=new Map(names.map((n,i)=>[n,i]));
+          const outIndex=new Uint16Array(position.count*4),outWeight=new Float32Array(position.count*4);
+          for(let i=0;i<position.count;i++){
+            const body=new Map(),family=new Map(),sideMass={L:0,R:0};
+            let sum=0;
+            for(const read of reads){
+              const w=Math.max(0,skinWeight[read](i)),j=skinIndex[read](i),name=names[j];
+              if(!w||!name)continue;
+              sum+=w;
+              const m=digitPattern.exec(name);
+              if(m){const key=m[1]+m[3];family.set(key,(family.get(key)||0)+w);sideMass[m[3]]+=w;}
+              else if(/^Hand[LR]$/.test(name))sideMass[name.slice(-1)]+=w;
+              else body.set(j,(body.get(j)||0)+w);
+            }
+            if(!sum){outIndex[i*4]=skinIndex.getX(i);outWeight[i*4]=1;continue;}
+            const output=new Map([...body].map(([j,w])=>[j,w/sum]));
+            for(const side of ['L','R']){
+              const mass=sideMass[side]/sum,frame=frames[side],hand=lookup.get('Hand'+side);
+              if(!mass||hand===undefined)continue;
+              const p=mesh.localToWorld(new THREE.Vector3().fromBufferAttribute(position,i)).sub(frame.wrist).divideScalar(frame.size);
+              let best=null;
+              for(const c of frame.chains){
+                const prior=(family.get(c.digit+side)||0)/sum;
+                if(prior<.12)continue;
+                if(c.digit==='Thumb'&&((family.get('Index'+side)||0)/sum>.18||thumbExteriorOffset(p,frame.thumbFrame)<=frame.thumbFrame.cutoff)){
+                  thumbWebProtected++;continue;
+                }
+                const along=p.clone().sub(c.origin).dot(c.axis);
+                if(along<c.first-.055||along>c.last+.08)continue;
+                let near=null;
+                for(let j=0;j<3;j++){
+                  const line=new THREE.Line3(c.points[j],c.points[j+1]),t=line.closestPointToPointParameter(p,true);
+                  const d=line.at(t,new THREE.Vector3()).distanceTo(p);
+                  if(!near||d<near.d)near={d,j,t};
+                }
+                if(near.d>c.radius*1.5)continue;
+                const score=near.d/c.radius+.32*(1-prior);
+                if(!best||score<best.score)best={c,...near,along,score};
+              }
+              let assigned=0;
+              if(best){
+                const c=best.c;
+                const root=THREE.MathUtils.smoothstep(best.along,c.first-.025,c.first+Math.min(.10,c.length*.24));
+                const radial=1-THREE.MathUtils.smoothstep(best.d,c.radius,c.radius*1.5);
+                const exterior=c.digit==='Thumb'?THREE.MathUtils.smoothstep(thumbExteriorOffset(p,frame.thumbFrame),frame.thumbFrame.cutoff,frame.thumbFrame.cutoff+.045):1;
+                assigned=mass*root*radial*exterior;
+                const a=lookup.get(c.digit+(best.j+1)+side),b=lookup.get(c.digit+Math.min(3,best.j+2)+side);
+                const blend=best.j===2?0:THREE.MathUtils.smoothstep(best.t,.66,1);
+                output.set(a,(output.get(a)||0)+assigned*(1-blend));
+                if(blend)output.set(b,(output.get(b)||0)+assigned*blend);
+                changed++;
+              }else if(family.size)palmProtected++;
+              output.set(hand,(output.get(hand)||0)+Math.max(0,mass-assigned));
+            }
+            const top=[...output].filter(([,w])=>w>1e-7).sort((a,b)=>b[1]-a[1]).slice(0,4),total=top.reduce((s,v)=>s+v[1],0);
+            for(let k=0;k<top.length;k++){outIndex[i*4+k]=top[k][0];outWeight[i*4+k]=top[k][1]/total;}
+            if(!top.length){outIndex[i*4]=skinIndex.getX(i);outWeight[i*4]=1;}
+          }
+          const seam=harmonizeDigitSeams(position,names,outIndex,outWeight);
+          for(const key of Object.keys(seams))seams[key]+=seam[key];
+          const transition=softenDigitBoundaries(mesh,names,outIndex,outWeight,frames);
+          transitions.boundaryNodes+=transition.boundaryNodes;transitions.softenedVertices+=transition.softenedVertices;
+          transitions.maxRemoved=Math.max(transitions.maxRemoved,transition.maxRemoved);
+          mesh.geometry=geometry.clone();
+          mesh.geometry.setAttribute('skinIndex',new THREE.BufferAttribute(outIndex,4));
+          mesh.geometry.setAttribute('skinWeight',new THREE.BufferAttribute(outWeight,4));
+        }
+        model.userData.longDigitAudit=longDigitAudit;model.userData.thumbRegionAudit=thumbRegionAudit;
+        model.userData.digitSkinRepair={changed,palmProtected,thumbWebProtected,seams,transitions};
+        model.userData.newDigitRig={replaced:newBones.size,detached:[...oldBones.values()].filter(b=>!model.getObjectById(b.id)).length,method:'Jett surface reconstruction'};
+        return newBones.size;
+      }
       function applyFingerRestCorrections(model,id){
+        if(id==='jett')return rebuildJettDigitRig(model);
         const baseCorrections=fingerRestCorrections[id];
         if(!baseCorrections)return 0;
         const corrections=Object.fromEntries(Object.entries(baseCorrections).map(([key,value])=>[key,[...value]]));

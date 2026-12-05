@@ -181,7 +181,19 @@ async function main(){
        originalIndexProbes.push({mesh,i,side,rest:mesh.localToWorld(mesh.boneTransform(i,p)).clone()});
       }
      });
+     const oldJettBones=id==='jett'?Object.fromEntries(['L','R'].flatMap(side=>['Thumb','Index','Middle','Ring','Pinky'].flatMap(digit=>[1,2,3].map(n=>[digit+n+side,model.getObjectByName(digit+n+side)])))):null;
      const fixedFingers=window.applyFingerRestCorrections(model,id);
+     const newDigitRig=model.userData.newDigitRig||null;
+     if(id==='jett'){
+      if(newDigitRig?.replaced!==30||newDigitRig.detached!==30)throw Error('Jett original finger bones not fully removed');
+      for(const [name,old] of Object.entries(oldJettBones)){
+       const next=model.getObjectByName(name);
+       if(next===old||!next?.isBone||model.getObjectById(old.id))throw Error('Old Jett bone remains '+name);
+       const expected=name.replace(/[123]([LR])$/,(_,side)=>name.endsWith('1'+side)?'':(Number(name.slice(-2,-1))-1)+side);
+       const parent=name.slice(-2,-1)==='1'?'Hand'+name.slice(-1):expected;
+       if(next.parent?.name!==parent)throw Error('Wrong new Jett joint parent '+name);
+      }
+     }
      const isolatedFingerInfluences=model.userData.isolatedFingerInfluences||0;
      const digitRepair=model.userData.digitSkinRepair;
      if(!digitRepair?.changed)throw Error('No digit skin vertices repaired');
@@ -534,7 +546,7 @@ async function main(){
      const pixels=new Uint8Array(180*180*4);gl.readPixels(0,0,180,180,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
      let drawn=0;
      for(let i=0;i<pixels.length;i+=4)if(Math.abs(pixels[i]-pixels[0])+Math.abs(pixels[i+1]-pixels[1])+Math.abs(pixels[i+2]-pixels[2])>12)drawn++;
-     rows.push({id,bones,meshes,textured,idleTracks:clip.tracks.length,motions,hands,carryLayers,fixedFingers,isolatedFingerInfluences,digitRepair,longDigitAudit,longDigitFitted,unresolvedLongDigits,thumbRegion,thumbTipAudit,webVertices,webThumbWeight,mixedDigits,invalidWeights,seamGroups,maxSeamDifference,unusedJoints,independentJoints,maxForeignMotion,edgeSummary,restError,drawn});
+     rows.push({id,bones,meshes,textured,idleTracks:clip.tracks.length,motions,hands,carryLayers,fixedFingers,newDigitRig,isolatedFingerInfluences,digitRepair,longDigitAudit,longDigitFitted,unresolvedLongDigits,thumbRegion,thumbTipAudit,webVertices,webThumbWeight,mixedDigits,invalidWeights,seamGroups,maxSeamDifference,unusedJoints,independentJoints,maxForeignMotion,edgeSummary,restError,drawn});
      mixer.stopAllAction();mixer.uncacheRoot(model);
      const geometries=new Set(),materials=new Set(),textures=new Set();
      model.traverse(o=>{if(o.geometry)geometries.add(o.geometry);for(const m of [].concat(o.material||[])){materials.add(m);for(const value of Object.values(m))if(value?.isTexture)textures.add(value);}});
