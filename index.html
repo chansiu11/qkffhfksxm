@@ -3355,8 +3355,23 @@ window.setModeMaps=function(mode,select,wanted){
             if(samples.length<24)throw Error('Insufficient Jett surface samples '+digit+side);
             const centers=[0,1,2].map(j=>{
               const section=samples.filter(s=>s.section[j]>.52).map(s=>s.p);
-              if(section.length<6)throw Error('Missing Jett digit section '+digit+j+side);
-              return median(section);
+              if(section.length>=6)return median(section);
+              // Some source joints share their weights with an adjacent segment.
+              // Use the strongest available samples rather than demanding a majority.
+              const ranked=samples.filter(s=>s.section[j]>1e-5)
+                .sort((a,b)=>b.section[j]-a.section[j]);
+              if(ranked.length){
+                const selected=ranked.slice(0,Math.min(ranked.length,Math.max(8,Math.ceil(ranked.length*.35))));
+                const center=new THREE.Vector3();let mass=0;
+                for(const s of selected){center.addScaledVector(s.p,s.section[j]);mass+=s.section[j];}
+                if(mass>0)return center.divideScalar(mass);
+              }
+              // A shared middle section can be reconstructed from the other two
+              // ends without borrowing a vertex from a different finger.
+              const order=samples.slice().sort((a,b)=>
+                (a.section[2]-a.section[0])-(b.section[2]-b.section[0]));
+              const at=Math.round((order.length-1)*j/2);
+              return median(order.slice(Math.max(0,at-5),Math.min(order.length,at+6)).map(s=>s.p));
             });
             const origin=centers[0],axis=centers[2].clone().sub(origin).normalize();
             if(axis.lengthSq()<.9)throw Error('Degenerate Jett digit '+digit+side);
@@ -3415,7 +3430,7 @@ window.setModeMaps=function(mode,select,wanted){
           }
         }
         // Detach the old finger chains from both palms, then replace their skeleton slots.
-        for(const [name,bone] of oldBones)if(/1[LR]$/.test(name))bone.removeFromParent();
+        for(const [name,bone] of oldBones)if(/1[LR]$/.test(name)&&bone.parent)bone.parent.remove(bone);
         model.updateMatrixWorld(true);
         for(const [skeleton,snapshot] of skinSnapshots){
           for(let i=0;i<snapshot.length;i++){
@@ -3503,8 +3518,8 @@ window.setModeMaps=function(mode,select,wanted){
         model.userData.newDigitRig={replaced:newBones.size,detached:[...oldBones.values()].filter(b=>!model.getObjectById(b.id)).length,method:'Jett surface reconstruction'};
         return newBones.size;
       }
-      function applyFingerRestCorrections(model,id){
-        if(id==='jett')return rebuildJettDigitRig(model);
+      function applyFingerRestCorrections(model,id,previousRig=false){
+        if(id==='jett'&&!previousRig)return rebuildJettDigitRig(model);
         const baseCorrections=fingerRestCorrections[id];
         if(!baseCorrections)return 0;
         const corrections=Object.fromEntries(Object.entries(baseCorrections).map(([key,value])=>[key,[...value]]));
@@ -3627,8 +3642,19 @@ window.setModeMaps=function(mode,select,wanted){
             if(!base)throw Error('Base animation unavailable');
             let skinned=false;asset.scene.traverse(o=>{if(o.isSkinnedMesh)skinned=true;});
             if(!skinned)throw Error('Character has no skin');
-            applyFingerRestCorrections(asset.scene,id);
-            return {scene:asset.scene,clips:retargetVisualClips(base,asset.scene),cosmetic:true,id};
+            let model=asset.scene;
+            try{
+              applyFingerRestCorrections(model,id);
+            }catch(error){
+              if(id!=='jett')throw error;
+              // Discard any partially rebuilt scene. Preserve Jett's own appearance,
+              // not the unrelated legacy character, if reconstruction fails.
+              console.warn('Jett digit reconstruction fallback:',error);
+              model=(await new THREE.GLTFLoader().loadAsync('assets/characters/jett_rigged.glb')).scene;
+              applyFingerRestCorrections(model,id,true);
+              model.userData.digitRigFallback=true;
+            }
+            return {scene:model,clips:retargetVisualClips(base,model),cosmetic:true,id};
           })().catch(error=>{
             console.warn('Character visual fallback:',id,error);
             characterVisualAssets.delete(id);
@@ -8396,7 +8422,7 @@ window.setModeMaps=function(mode,select,wanted){
             pending.clear();
             asset=loaded;editorCharacter=requested;characterSelect.value=requested;
             rebuildParts();
-            status.textContent=loaded.scene.userData.unmappedFingerJoints?.length?'캐릭터 외형 적용 완료 · 원본 메시가 없는 관절은 편집할 수 없습니다.':'캐릭터 외형 적용 완료';
+            status.textContent=loaded.scene.userData.digitRigFallback?'제트 외형 적용 완료 · 이전 관절 사용 중':loaded.scene.userData.unmappedFingerJoints?.length?'캐릭터 외형 적용 완료 · 원본 메시가 없는 관절은 편집할 수 없습니다.':'캐릭터 외형 적용 완료';
             return true;
           }catch(error){
             if(serial!==editorCharacterSerial)return false;
