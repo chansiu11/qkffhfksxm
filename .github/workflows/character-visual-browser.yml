@@ -1,0 +1,23 @@
+name: Browser visual asset checks
+on:
+  push:
+    paths:
+      - 'index.html'
+      - 'assets/characters/**'
+      - 'assets/loading/**'
+      - 'vendor/ascent-gltf-r128.js'
+      - 'tests/character-visual-browser.cjs'
+      - '.github/workflows/character-visual-browser.yml'
+  workflow_dispatch:
+jobs:
+  visuals:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --package-lock=false playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/character-visual-browser.cjs

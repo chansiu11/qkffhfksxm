@@ -1,0 +1,104 @@
+// Isolated visual asset check: no room connection or game simulation.
+const {chromium}=require('playwright');
+const assert=require('node:assert/strict');
+const http=require('node:http');
+const fs=require('node:fs');
+const path=require('node:path');
+const root=path.resolve(__dirname,'..');
+const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
+const from=html.indexOf('function retargetVisualClips(');
+const to=html.indexOf('function loadCharacterVisual(',from);
+assert.ok(from>=0&&to>from);
+const retarget=html.slice(from,to);
+const ids=['jett','sage','omen','reyna','chamber','cypher','kayo','viper','sova','raze','training_bot'];
+async function main(){
+ const server=http.createServer((req,res)=>{
+  const url=new URL(req.url,'http://localhost');
+  if(url.pathname==='/'){
+   res.setHeader('Content-Type','text/html');
+   res.end('<!doctype html><html><body><script src="/vendor/ascent-gltf-r128.js"></script></body></html>');return;
+  }
+  const file=path.resolve(root,'.'+url.pathname);
+  if(!file.startsWith(root+path.sep)||!fs.existsSync(file)||!fs.statSync(file).isFile()){res.writeHead(404);res.end();return;}
+  res.setHeader('Content-Type',file.endsWith('.js')?'application/javascript':file.endsWith('.webp')?'image/webp':'application/octet-stream');
+  fs.createReadStream(file).pipe(res);
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ let browser;
+ try{
+  browser=await chromium.launch({headless:true,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+  const page=await browser.newPage();
+  page.setDefaultTimeout(120000);
+  await page.goto('http://127.0.0.1:'+server.address().port+'/');
+  await page.addScriptTag({content:retarget+'\nwindow.retargetVisualClips=retargetVisualClips;'});
+  const result=await page.evaluate(async ids=>{
+   const THREE=window.THREE;
+   const loader=new THREE.GLTFLoader();
+   const base=await loader.loadAsync('/assets/characters/kayo-grip.glb');
+   const idle=base.animations.find(clip=>clip.name==='Idle');
+   if(!idle)throw Error('Original idle clip missing');
+   const source={scene:base.scene,clips:new Map([['Idle',idle]])};
+   const renderer=new THREE.WebGLRenderer({preserveDrawingBuffer:true,antialias:false});
+   renderer.setSize(180,180,false);
+   const camera=new THREE.PerspectiveCamera(40,1,.01,1000);
+   const gl=renderer.getContext();
+   const rows=[];
+   for(const id of ids){
+    try{
+     const asset=await loader.loadAsync('/assets/characters/'+id+'_rigged.glb');
+     const model=asset.scene;
+     let meshes=0,textured=0,bones=0;
+     model.traverse(obj=>{
+      if(obj.isBone)bones++;
+      if(obj.isSkinnedMesh){
+       meshes++;obj.frustumCulled=false;
+       for(const m of [].concat(obj.material||[]))if(m.map?.image)textured++;
+      }
+     });
+     const clips=window.retargetVisualClips(source,model);
+     const clip=clips.get('Idle');
+     if(!clip?.tracks.length)throw Error('No idle animation tracks');
+     const mixer=new THREE.AnimationMixer(model);
+     mixer.clipAction(clip).play();mixer.update(.15);
+     model.updateMatrixWorld(true);
+     const bounds=new THREE.Box3().setFromObject(model);
+     const size=bounds.getSize(new THREE.Vector3()),center=bounds.getCenter(new THREE.Vector3());
+     if(!Number.isFinite(size.y)||size.y<=0)throw Error('Invalid model bounds');
+     const scene=new THREE.Scene();scene.background=new THREE.Color(0x101923);
+     scene.add(new THREE.HemisphereLight(0xffffff,0x555555,1.5));
+     const light=new THREE.DirectionalLight(0xffffff,1.2);light.position.set(3,4,5);scene.add(light,model);
+     const extent=Math.max(size.x,size.y,size.z,.1);
+     camera.position.copy(center).add(new THREE.Vector3(extent*.15,extent*.03,extent*2.4));
+     camera.lookAt(center);
+     renderer.render(scene,camera);
+     const pixels=new Uint8Array(180*180*4);gl.readPixels(0,0,180,180,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+     let drawn=0;
+     for(let i=0;i<pixels.length;i+=4)if(Math.abs(pixels[i]-pixels[0])+Math.abs(pixels[i+1]-pixels[1])+Math.abs(pixels[i+2]-pixels[2])>12)drawn++;
+     rows.push({id,bones,meshes,textured,idleTracks:clip.tracks.length,drawn});
+     mixer.stopAllAction();mixer.uncacheRoot(model);
+     const geometries=new Set(),materials=new Set(),textures=new Set();
+     model.traverse(o=>{if(o.geometry)geometries.add(o.geometry);for(const m of [].concat(o.material||[])){materials.add(m);for(const value of Object.values(m))if(value?.isTexture)textures.add(value);}});
+     for(const item of [...geometries,...materials,...textures])item.dispose();
+    }catch(error){rows.push({id,error:String(error)});}
+   }
+   renderer.dispose();
+   const maps=[];
+   for(const id of ['ascent','haven','pearl','lotus']){
+    const image=new Image();image.src='/assets/loading/'+id+'.webp';await image.decode();
+    maps.push({id,width:image.naturalWidth,height:image.naturalHeight});
+   }
+   return {rows,maps};
+  },ids);
+  console.log(JSON.stringify(result,null,2));
+  for(const row of result.rows){
+   assert.ok(!row.error,row.id+': '+row.error);
+   assert.ok(row.bones>=51&&row.meshes>0&&row.textured>0&&row.idleTracks>0&&row.drawn>100,row.id+': '+JSON.stringify(row));
+  }
+  assert.equal(result.rows.length,11);
+  for(const map of result.maps)assert.ok(map.width>0&&map.height>0,map.id);
+  console.log('Browser visual assets: 11 models and 4 images loaded and checked');
+ }finally{
+  await browser?.close();await new Promise(resolve=>server.close(resolve));
+ }
+}
+main().catch(error=>{console.error(error);process.exitCode=1;});
