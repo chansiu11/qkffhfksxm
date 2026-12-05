@@ -53,7 +53,7 @@
   <script src="crosshair-profile.js?v=visibility3"></script>
   <script src="crosshair-ui.js?v=nickname1" defer></script>
   <script src="ads-system.js?v=armory20"></script>
-  <script src="weapon-viewmodels.js?v=character-hands1"></script>
+  <script src="weapon-viewmodels.js?v=forearm-diagonal2"></script>
 
   <style>
     #hud-spike-timer { color: #d50028; width: 28px; height: 28px; margin: 2px 0; animation: spike-timer-pulse 1s ease-in-out infinite; }
@@ -8445,10 +8445,10 @@ window.setModeMaps=function(mode,select,wanted){
             label.textContent='팔이 이어지는 화면 가장자리';
             label.style.display='block';
             const input=document.createElement('select');
-            for(const [value,name] of [['bottom','아래'],['left','왼쪽'],['right','오른쪽']]){
+            for(const [value,name] of [['auto','자동 (바깥쪽 대각선)'],['bottom-left','왼쪽 아래'],['bottom-right','오른쪽 아래'],['bottom','아래'],['left','왼쪽'],['right','오른쪽']]){
               input.append(new Option(name,value));
             }
-            const sync=()=>{input.value=edits[selected]?.[7]??'bottom';};
+            const sync=()=>{input.value=edits[selected]?.[7]??'auto';};
             sync();partFields.push(sync);
             input.addEventListener('change',()=>{
               (edits[selected]??=[...neutral])[7]=input.value;
@@ -8548,7 +8548,7 @@ window.setModeMaps=function(mode,select,wanted){
               continue;
             }
             const hasEdge=Array.isArray(values)&&values.length===8&&/^forearm[LR]$/.test(key)
-              &&['bottom','left','right'].includes(values[7]);
+              &&['auto','bottom-left','bottom-right','bottom','left','right'].includes(values[7]);
             if(!Array.isArray(values)||(values.length!==7&&!hasEdge)
               ||!values.slice(0,7).every(Number.isFinite)||values[6]<=0){
               throw new Error(key+'의 위치, 회전 또는 크기 값을 확인하세요.');
