@@ -193,3 +193,86 @@ test('character assignment reserves one distinct choice per participant',()=>{
  room.players.delete('p1');
  assert.notEqual(randomCharacter(room,'p0',current),current);
 });
+
+
+// Anatomical audit of rest-pose finger chains and assigned skin vertices.
+test('finger joints are distinct and connected to the corresponding hand',()=>{
+ const context=vm.createContext({console});
+ vm.runInContext(fs.readFileSync(path.join(root,'vendor/ascent-gltf-r128.js'),'utf8'),context);
+ const T=context.THREE;
+ const names=['Thumb','Index','Middle','Ring','Pinky'];
+ const ids=['legacy','jett','sage','omen','reyna','chamber','cypher','kayo','viper','sova','raze','training_bot'];
+ const issues=[];
+ for(const id of ids){
+  const filename=id==='legacy'?'kayo-grip.glb':id+'_rigged.glb';
+  const file=path.join(root,'assets/characters',filename);
+  const model=readGlb(file),buffer=fs.readFileSync(file),nodes=model.nodes;
+  const bin=20+buffer.readUInt32LE(12)+8;
+  const parent=new Map();
+  nodes.forEach((n,i)=>(n.children||[]).forEach(c=>parent.set(c,i)));
+  const world=new Map();
+  function matrix(i){
+   if(world.has(i))return world.get(i);
+   const n=nodes[i];
+   const local=n.matrix?new T.Matrix4().fromArray(n.matrix):new T.Matrix4().compose(
+    new T.Vector3(...(n.translation||[0,0,0])),new T.Quaternion(...(n.rotation||[0,0,0,1])),new T.Vector3(...(n.scale||[1,1,1])));
+   if(parent.has(i))local.premultiply(matrix(parent.get(i)));
+   world.set(i,local);return local;
+  }
+  const skin=model.skins[0],joints=skin.joints;
+  const byName=new Map(joints.map(i=>[T.PropertyBinding.sanitizeNodeName(nodes[i].name),i]));
+  const pos=i=>new T.Vector3().setFromMatrixPosition(matrix(i));
+  const mass=new Float64Array(joints.length);
+  const means=joints.map(()=>new T.Vector3());
+  function accessor(id){
+   const a=model.accessors[id],v=model.bufferViews[a.bufferView],size=({5121:1,5123:2,5125:4,5126:4})[a.componentType];
+   const width=({SCALAR:1,VEC2:2,VEC3:3,VEC4:4})[a.type],stride=v.byteStride||width*size;
+   const offset=bin+(v.byteOffset||0)+(a.byteOffset||0);
+   return {count:a.count,get(i,c){
+    const p=offset+i*stride+c*size;
+    let n=a.componentType===5121?buffer.readUInt8(p):a.componentType===5123?buffer.readUInt16LE(p):a.componentType===5125?buffer.readUInt32LE(p):buffer.readFloatLE(p);
+    if(a.normalized)n/=a.componentType===5121?255:a.componentType===5123?65535:1;
+    return n;
+   }};
+  }
+  nodes.forEach((node,ni)=>{
+   if(node.skin!==0||!Number.isInteger(node.mesh))return;
+   for(const primitive of model.meshes[node.mesh].primitives){
+    const a=primitive.attributes;
+    if(a.JOINTS_0===undefined||a.WEIGHTS_0===undefined)continue;
+    const j=accessor(a.JOINTS_0),w=accessor(a.WEIGHTS_0),p=accessor(a.POSITION);
+    const point=new T.Vector3();
+    for(let i=0;i<j.count;i++){
+     point.set(p.get(i,0),p.get(i,1),p.get(i,2)).applyMatrix4(matrix(ni));
+     for(let k=0;k<4;k++){
+      const index=j.get(i,k),weight=w.get(i,k);
+      if(weight>0&&means[index]){mass[index]+=weight;means[index].addScaledVector(point,weight);}
+     }
+    }
+   }
+  });
+  const result={};
+  for(const side of ['L','R']){
+   const hand=byName.get('Hand'+side);
+   if(hand===undefined){issues.push(id+' missing hand '+side);continue;}
+   const wrist=pos(hand);
+   const scale=pos(byName.get('Forearm'+side)).distanceTo(wrist)||1;
+   const q=v=>v.toArray().map(x=>Math.round(x*1000)/1000);
+   result[side]={wrist:q(wrist),fingers:{}};
+   for(const name of names){
+    const chain=[1,2,3].map(n=>byName.get(name+n+side));
+    if(chain.some(i=>i===undefined)){issues.push(id+' missing '+name+side);continue;}
+    const expected=[hand,chain[0],chain[1]];
+    const linked=chain.every((i,n)=>parent.get(i)===expected[n]);
+    const relative=chain.map(i=>q(pos(i).sub(wrist).divideScalar(scale)));
+    const lengths=[pos(chain[0]).distanceTo(pos(chain[1])),pos(chain[1]).distanceTo(pos(chain[2]))].map(x=>Math.round(x/scale*1000)/1000);
+    const weights=chain.map(i=>Math.round(mass[joints.indexOf(i)]));
+    const centers=chain.map(i=>{const k=joints.indexOf(i);return mass[k]?q(means[k].clone().divideScalar(mass[k]).sub(wrist).divideScalar(scale)):null;});
+    if(!linked||lengths.some(x=>x<=0))issues.push(id+' invalid chain '+name+side);
+    result[side].fingers[name]={linked,relative,lengths,weights,centers};
+   }
+  }
+  console.log('FINGER_AUDIT '+id+' '+JSON.stringify(result));
+ }
+ assert.deepEqual(issues,[]);
+});
