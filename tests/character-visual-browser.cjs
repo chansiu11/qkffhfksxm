@@ -167,6 +167,10 @@ async function main(){
      const isolatedFingerInfluences=model.userData.isolatedFingerInfluences||0;
      const digitRepair=model.userData.digitSkinRepair;
      if(!digitRepair?.changed)throw Error('No digit skin vertices repaired');
+     const longDigitAudit=model.userData.longDigitAudit;
+     const expectedLong=id==='raze'?7:8;
+     if(Object.keys(longDigitAudit||{}).length!==expectedLong)throw Error('Incomplete long digit audit');
+     const longDigitFitted=Object.values(longDigitAudit).filter(v=>v.fitted).length;
      const thumbRegion=model.userData.thumbRegionAudit;
      if(!thumbRegion?.L||!thumbRegion?.R)throw Error('Thumb exterior region missing');
      let webVertices=0,webThumbWeight=0;
@@ -346,7 +350,7 @@ async function main(){
      const pixels=new Uint8Array(180*180*4);gl.readPixels(0,0,180,180,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
      let drawn=0;
      for(let i=0;i<pixels.length;i+=4)if(Math.abs(pixels[i]-pixels[0])+Math.abs(pixels[i+1]-pixels[1])+Math.abs(pixels[i+2]-pixels[2])>12)drawn++;
-     rows.push({id,bones,meshes,textured,idleTracks:clip.tracks.length,motions,hands,carryLayers,fixedFingers,isolatedFingerInfluences,digitRepair,thumbRegion,webVertices,webThumbWeight,mixedDigits,invalidWeights,unusedJoints,independentJoints,maxForeignMotion,restError,drawn});
+     rows.push({id,bones,meshes,textured,idleTracks:clip.tracks.length,motions,hands,carryLayers,fixedFingers,isolatedFingerInfluences,digitRepair,longDigitAudit,longDigitFitted,thumbRegion,webVertices,webThumbWeight,mixedDigits,invalidWeights,unusedJoints,independentJoints,maxForeignMotion,restError,drawn});
      mixer.stopAllAction();mixer.uncacheRoot(model);
      const geometries=new Set(),materials=new Set(),textures=new Set();
      model.traverse(o=>{if(o.geometry)geometries.add(o.geometry);for(const m of [].concat(o.material||[])){materials.add(m);for(const value of Object.values(m))if(value?.isTexture)textures.add(value);}});
