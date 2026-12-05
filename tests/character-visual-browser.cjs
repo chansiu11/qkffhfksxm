@@ -184,7 +184,7 @@ async function main(){
       if(!mesh.isSkinnedMesh)return;
       const {position,skinIndex,skinWeight}=mesh.geometry.attributes;
       for(const side of ['L','R']){
-       const region=thumbRegion[side],index=new THREE.Vector3(...region.index),lateral=new THREE.Vector3(...region.lateral);
+       const region=thumbRegion[side],index=new THREE.Vector3(...region.index),lateral=new THREE.Vector3(...region.lateral),down=new THREE.Vector3(...region.down);
        const wrist=model.getObjectByName('Hand'+side).getWorldPosition(new THREE.Vector3());
        const size=model.getObjectByName('Forearm'+side).getWorldPosition(new THREE.Vector3()).distanceTo(wrist);
        const p=new THREE.Vector3(),pattern=new RegExp('^Thumb[123]'+side+'$');
@@ -197,12 +197,55 @@ async function main(){
         }
         if(handMass<.1)continue;
         p.fromBufferAttribute(position,i);mesh.localToWorld(p);p.sub(wrist).divideScalar(size);
-        if(p.clone().sub(index).dot(lateral)>region.cutoff-1e-6)continue;
+        const delta=p.clone().sub(index);
+        const outside=delta.dot(lateral)-THREE.MathUtils.clamp(delta.dot(down),0,region.indexSpan)*region.indexSlope;
+        if(outside>region.cutoff-1e-6)continue;
         webVertices++;webThumbWeight=Math.max(webThumbWeight,thumbMass);
        }
       }
      });
      if(!webVertices||webThumbWeight>1e-6)throw Error('Thumb moves protected palm/web vertices: '+webThumbWeight);
+     // Test motion of the exterior tip, selected geometrically, not by its assigned bone.
+     const thumbTipAudit={};
+     for(const side of ['L','R']){
+      const region=thumbRegion[side];
+      const wrist=model.getObjectByName('Hand'+side).getWorldPosition(new THREE.Vector3());
+      const size=model.getObjectByName('Forearm'+side).getWorldPosition(new THREE.Vector3()).distanceTo(wrist);
+      const tip=new THREE.Vector3(...region.tip),basePoint=new THREE.Vector3(...region.pivots[0]);
+      const probes=[];
+      model.traverse(mesh=>{
+       if(!mesh.isSkinnedMesh)return;
+       const {position,skinIndex,skinWeight}=mesh.geometry.attributes;
+       mesh.skeleton.update();
+       for(let i=0;i<position.count;i++){
+        const p=new THREE.Vector3().fromBufferAttribute(position,i),world=mesh.localToWorld(p.clone()).sub(wrist).divideScalar(size);
+        if(world.distanceTo(tip)>region.radius*.70)continue;
+        let handMass=0,thumbMass=0;
+        for(const get of ['getX','getY','getZ','getW']){
+         const w=skinWeight[get](i),name=mesh.skeleton.bones[skinIndex[get](i)]?.name||'';
+         if(name.endsWith(side)&&/^(Hand|Thumb|Index|Middle|Ring|Pinky)/.test(name))handMass+=w;
+         if(new RegExp('^Thumb[123]'+side+'$').test(name))thumbMass+=w;
+        }
+        if(handMass<.6)continue;
+        probes.push({mesh,i,thumbMass,rest:mesh.localToWorld(mesh.boneTransform(i,p)).clone(),distance:world.distanceTo(basePoint)});
+       }
+      });
+      const bone=model.getObjectByName('Thumb1'+side),rest=bone.quaternion.clone();
+      bone.rotateOnAxis(new THREE.Vector3(1,1,.5).normalize(),Math.PI/5);
+      model.updateMatrixWorld(true);
+      let moving=0,strong=0,max=0,sum=0;
+      for(const probe of probes){
+       probe.mesh.skeleton.update();
+       const p=new THREE.Vector3().fromBufferAttribute(probe.mesh.geometry.attributes.position,probe.i);
+       const move=probe.mesh.localToWorld(probe.mesh.boneTransform(probe.i,p)).distanceTo(probe.rest)/size;
+       if(move>.025)moving++;
+       if(probe.thumbMass>.5)strong++;
+       max=Math.max(max,move);sum+=move;
+      }
+      bone.quaternion.copy(rest);model.updateMatrixWorld(true);
+      for(const probe of probes)probe.mesh.skeleton.update();
+      thumbTipAudit[side]={fitted:region.fitted,vertices:probes.length,moving,strong,max,mean:probes.length?sum/probes.length:0};
+     }
      const fingerPattern=/^(Thumb|Index|Middle|Ring|Pinky)([123])([LR])$/;
      const jointMass={};
      let mixedDigits=0,invalidWeights=0,seamGroups=0,maxSeamDifference=0;
@@ -452,7 +495,7 @@ async function main(){
      const pixels=new Uint8Array(180*180*4);gl.readPixels(0,0,180,180,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
      let drawn=0;
      for(let i=0;i<pixels.length;i+=4)if(Math.abs(pixels[i]-pixels[0])+Math.abs(pixels[i+1]-pixels[1])+Math.abs(pixels[i+2]-pixels[2])>12)drawn++;
-     rows.push({id,bones,meshes,textured,idleTracks:clip.tracks.length,motions,hands,carryLayers,fixedFingers,isolatedFingerInfluences,digitRepair,longDigitAudit,longDigitFitted,unresolvedLongDigits,thumbRegion,webVertices,webThumbWeight,mixedDigits,invalidWeights,seamGroups,maxSeamDifference,unusedJoints,independentJoints,maxForeignMotion,edgeSummary,restError,drawn});
+     rows.push({id,bones,meshes,textured,idleTracks:clip.tracks.length,motions,hands,carryLayers,fixedFingers,isolatedFingerInfluences,digitRepair,longDigitAudit,longDigitFitted,unresolvedLongDigits,thumbRegion,thumbTipAudit,webVertices,webThumbWeight,mixedDigits,invalidWeights,seamGroups,maxSeamDifference,unusedJoints,independentJoints,maxForeignMotion,edgeSummary,restError,drawn});
      mixer.stopAllAction();mixer.uncacheRoot(model);
      const geometries=new Set(),materials=new Set(),textures=new Set();
      model.traverse(o=>{if(o.geometry)geometries.add(o.geometry);for(const m of [].concat(o.material||[])){materials.add(m);for(const value of Object.values(m))if(value?.isTexture)textures.add(value);}});

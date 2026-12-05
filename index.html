@@ -2750,62 +2750,108 @@ window.setModeMaps=function(mode,select,wanted){
       // Cosmetic skin repair: each vertex can belong to only one digit family.
       // Positions are measured in the same rest-space coordinates as the pivot audit.
       // Fit the thumb from the exterior surface, excluding its index-facing web.
+      // The thumb is on the outside of the index finger in the palm plane.
+      // Do not use the old thumb weight centroid as the across-hand direction:
+      // it can point through the thickness of the palm instead of toward the thumb.
+      function thumbExteriorOffset(point,frame){
+        const delta=point.clone().sub(frame.index);
+        return delta.dot(frame.lateral)-THREE.MathUtils.clamp(delta.dot(frame.down),0,frame.indexSpan)*frame.indexSlope;
+      }
       function fitExteriorThumbs(model,table){
         const frames={};
         model.updateMatrixWorld(true);
-        const readers=['getX','getY','getZ','getW'],v=new THREE.Vector3();
+        const reads=['getX','getY','getZ','getW'],v=new THREE.Vector3();
+        const quantile=(a,t)=>a[Math.round((a.length-1)*t)];
         for(const side of ['L','R']){
           const wrist=model.getObjectByName('Hand'+side).getWorldPosition(new THREE.Vector3());
           const size=model.getObjectByName('Forearm'+side).getWorldPosition(new THREE.Vector3()).distanceTo(wrist);
           if(!(size>0))continue;
           const index=new THREE.Vector3(...table['Index1'+side]);
+          const indexTip=new THREE.Vector3(...table['Index3'+side]);
           const down=new THREE.Vector3(...table['Middle3'+side]).sub(new THREE.Vector3(...table['Middle1'+side])).normalize();
-          const old=[1,2,3].map(n=>new THREE.Vector3(...table['Thumb'+n+side]));
-          const lateral=old[0].clone().add(old[2]).multiplyScalar(.5).sub(index);
+          const lateral=new THREE.Vector3(...table['Index2'+side]).sub(new THREE.Vector3(...table['Middle2'+side]));
           lateral.addScaledVector(down,-lateral.dot(down)).normalize();
-          const axis=old[2].clone().sub(old[0]).normalize();
-          const pattern=new RegExp('^Thumb[123]'+side+'$'),samples=[];
+          const indexDelta=indexTip.clone().sub(index),indexSpan=Math.max(.15,indexDelta.dot(down));
+          const indexSlope=THREE.MathUtils.clamp(indexDelta.dot(lateral)/indexSpan,-.3,.4);
+          const frame={index,down,lateral,indexSpan,indexSlope};
+          const samples=[],handPattern=new RegExp('^(Hand|Thumb[123]|Index[123])'+side+'$');
           model.traverse(mesh=>{
             if(!mesh.isSkinnedMesh)return;
             const {position,skinIndex,skinWeight}=mesh.geometry.attributes;
-            if(!position||!skinIndex||!skinWeight)return;
             const names=mesh.skeleton.bones.map(b=>b.name);
             for(let i=0;i<position.count;i++){
-              let w=0,sum=0;
-              for(const get of readers){
-                const value=Math.max(0,skinWeight[get](i));sum+=value;
-                if(pattern.test(names[skinIndex[get](i)]||''))w+=value;
+              let eligible=0,total=0;
+              for(const read of reads){
+                const w=Math.max(0,skinWeight[read](i));total+=w;
+                if(handPattern.test(names[skinIndex[read](i)]||''))eligible+=w;
               }
-              if(!sum||w/sum<.24)continue;
+              if(!total||eligible/total<.62)continue;
               v.fromBufferAttribute(position,i);mesh.localToWorld(v);
               const p=v.clone().sub(wrist).divideScalar(size);
-              const out=p.clone().sub(index).dot(lateral),along=p.clone().sub(old[0]).dot(axis);
-              if(out>.025&&along>-.26&&along<.65&&Math.abs(p.clone().sub(index).dot(down))<.52)samples.push({p,out,along});
+              const depth=p.clone().sub(index).dot(down),out=thumbExteriorOffset(p,frame);
+              if(depth<-.45||depth>indexSpan*.90+.09||out<.025||out>.7||p.length()>1.65)continue;
+              samples.push({p,depth,out});
             }
           });
           const sorted=samples.map(s=>s.out).sort((a,b)=>a-b);
-          const reach=sorted[Math.floor((sorted.length-1)*.94)]||Math.max(.14,old[0].clone().sub(index).dot(lateral));
-          const cutoff=Math.max(.055,reach*.48);
-          const core=samples.filter(s=>s.out>=cutoff);
-          const lengths=core.map(s=>s.along).sort((a,b)=>a-b);
-          let fitted=false;
-          if(lengths.length>=12){
-            const low=lengths[Math.floor((lengths.length-1)*.08)],high=lengths[Math.floor((lengths.length-1)*.94)],span=high-low;
-            if(span>.09){
-              const targets=[.12,.43,.72].map(t=>{
-                const near=core.filter(s=>Math.abs(s.along-(low+span*t))<=Math.max(.026,span*.18));
-                if(!near.length)return null;
-                const p=new THREE.Vector3();for(const s of near)p.add(s.p);return p.divideScalar(near.length);
-              });
+          const reach=sorted.length?quantile(sorted,.94):.18;
+          const cutoff=Math.max(.035,Math.min(.105,reach*.26));
+          const core=samples.filter(s=>s.out>=cutoff+.02);
+          const lengths=core.map(s=>s.depth).sort((a,b)=>a-b);
+          let fitted=false,depthMin=-.30,depthMax=indexSpan*.80,radius=.14;
+          const previous=[1,2,3].map(n=>new THREE.Vector3(...table['Thumb'+n+side]));
+          let pivots=previous,tip=previous[2].clone().addScaledVector(previous[2].clone().sub(previous[1]),.66);
+          if(lengths.length>=20){
+            const low=quantile(lengths,.06),high=quantile(lengths,.97),span=high-low;
+            if(span>.10){
+              const section=at=>{
+                const near=core.filter(s=>Math.abs(s.depth-at)<=Math.max(.035,span*.15));
+                if(near.length<5)return null;
+                // Interior of each cross section; not just one outer surface.
+                return new THREE.Vector3(...['x','y','z'].map(k=>quantile(near.map(s=>s.p[k]).sort((a,b)=>a-b),.5)));
+              };
+              const targets=[.08,.43,.73,.94].map(r=>section(low+span*r));
               if(targets.every(Boolean)&&targets[0].distanceTo(targets[1])>.025&&targets[1].distanceTo(targets[2])>.025){
-                targets.forEach((p,i)=>table['Thumb'+(i+1)+side]=p.toArray());fitted=true;
+                pivots=targets.slice(0,3);tip=targets[3];fitted=true;
+                depthMin=low;depthMax=high;
+                const distances=core.map(s=>{
+                  let best=Infinity;
+                  for(let j=0;j<3;j++){
+                    const line=new THREE.Line3(targets[j],targets[j+1]);
+                    best=Math.min(best,line.closestPointToPoint(s.p,true,new THREE.Vector3()).distanceTo(s.p));
+                  }
+                  return best;
+                }).sort((a,b)=>a-b);
+                radius=THREE.MathUtils.clamp(quantile(distances,.84)*1.2,.075,.20);
+                pivots.forEach((p,i)=>table['Thumb'+(i+1)+side]=p.toArray());
               }
             }
           }
-          frames[side]={index,lateral,cutoff,reach,fitted,samples:samples.length,core:core.length};
+          frames[side]={...frame,cutoff,reach,depthMin,depthMax,radius,pivots,tip,fitted,samples:samples.length,core:core.length};
         }
-        model.userData.thumbRegionAudit=Object.fromEntries(Object.entries(frames).map(([side,f])=>[side,{...f,index:f.index.toArray(),lateral:f.lateral.toArray()}]));
+        model.userData.thumbRegionAudit=Object.fromEntries(Object.entries(frames).map(([side,f])=>[side,{
+          ...f,index:f.index.toArray(),down:f.down.toArray(),lateral:f.lateral.toArray(),
+          pivots:f.pivots.map(p=>p.toArray()),tip:f.tip.toArray()
+        }]));
         return frames;
+      }
+      function thumbSurfaceAt(point,frame){
+        if(!frame)return {gate:0,outside:0,depth:0,near:Infinity,segment:0,t:0};
+        const outside=thumbExteriorOffset(point,frame),depth=point.clone().sub(frame.index).dot(frame.down);
+        const points=[...frame.pivots,frame.tip];
+        let best=null;
+        for(let i=0;i<3;i++){
+          const a=points[i],b=points[i+1],line=new THREE.Line3(a,b);
+          const t=line.closestPointToPointParameter(point,true);
+          const near=line.at(t,new THREE.Vector3()).distanceTo(point);
+          if(!best||near<best.near)best={near,segment:i,t};
+        }
+        const width=Math.max(.03,frame.radius*.45);
+        const gate=THREE.MathUtils.smoothstep(outside,frame.cutoff,frame.cutoff+width)*
+          THREE.MathUtils.smoothstep(depth,frame.depthMin-.045,frame.depthMin+.07)*
+          (1-THREE.MathUtils.smoothstep(depth,frame.depthMax+.025,frame.depthMax+.12))*
+          (1-THREE.MathUtils.smoothstep(best.near,frame.radius,frame.radius*1.5));
+        return {...best,gate,outside,depth};
       }
       // Fit each long digit to cross sections of its actual rest-pose surface.
       // Use the previous rig as a seed only; do not average palm/decoration vertices into a joint.
@@ -3074,7 +3120,10 @@ window.setModeMaps=function(mode,select,wanted){
         for(const n of nodes){
           const side=n.family.slice(-1),width=widths[side],hand=names.get('Hand'+side);
           if(!width||hand===undefined||n.distance>=width)continue;
-          const gate=THREE.MathUtils.smoothstep(n.distance,0,width);
+          // The thumb is short: a full-width taper can immobilize its entire surface.
+          // Its own geometric root/exterior gates already keep the web fixed.
+          const localWidth=n.family.startsWith('Thumb')?width*.33:width;
+          const gate=THREE.MathUtils.smoothstep(n.distance,0,localWidth);
           for(const i of n.vertices){
             const weights=new Map();let removed=0;
             for(let k=0;k<4;k++){
@@ -3131,7 +3180,7 @@ window.setModeMaps=function(mode,select,wanted){
           const boneIndex=new Map(boneNames.map((n,i)=>[n,i]));
           const outIndex=new Uint16Array(position.count*4),outWeight=new Float32Array(position.count*4);
           for(let i=0;i<position.count;i++){
-            const original=new Map(),family=new Map(),sideMass={L:0,R:0};
+            const original=new Map(),family=new Map(),sideMass={L:0,R:0},handMass={L:0,R:0};
             let total=0;
             for(const get of readers){
               const index=skinIndex[get](i),w=Math.max(0,skinWeight[get](i));
@@ -3142,11 +3191,12 @@ window.setModeMaps=function(mode,select,wanted){
             for(const [index,weight] of original){
               const w=weight/total;original.set(index,w);
               const name=boneNames[index],match=fingerName.exec(name);
-              if(match){const key=match[1]+match[3];family.set(key,(family.get(key)||0)+w);sideMass[match[3]]+=w;}
+              if(match){const key=match[1]+match[3];family.set(key,(family.get(key)||0)+w);sideMass[match[3]]+=w;handMass[match[3]]+=w;}
+              else if(/^Hand[LR]$/.test(name))handMass[name.slice(-1)]+=w;
             }
             const output=new Map(original);
-            if(family.size){
-              const side=sideMass.L>=sideMass.R?'L':'R',frame=sides[side],handIndex=boneIndex.get('Hand'+side);
+            if(family.size||Math.max(handMass.L,handMass.R)>.62){
+              const side=handMass.L>=handMass.R?'L':'R',frame=sides[side],handIndex=boneIndex.get('Hand'+side);
               if(frame&&handIndex!==undefined){
                 world.fromBufferAttribute(position,i);mesh.localToWorld(world);
                 point.copy(world).sub(frame.wrist).divideScalar(frame.size);
@@ -3167,11 +3217,19 @@ window.setModeMaps=function(mode,select,wanted){
                 // Prefer spatial proximity, with existing skin labels as a small tie-breaker.
                 let best=null;
                 const thumbFrame=thumbFrames[side];
-                const exterior=thumbFrame?point.clone().sub(thumbFrame.index).dot(thumbFrame.lateral):Infinity;
-                const thumbGate=thumbFrame?THREE.MathUtils.smoothstep(exterior,thumbFrame.cutoff,thumbFrame.cutoff+Math.max(.025,thumbFrame.reach*.12)):1;
+                const thumbSurface=thumbSurfaceAt(point,thumbFrame);
+                const thumbGate=thumbSurface.gate;
                 if(thumbGate===0&&(family.get('Thumb'+side)||0)>0)thumbWebProtected++;
+                const thumbChain=frame.chains.find(c=>c.digit==='Thumb');
+                // Real thumb surface may have been labelled as palm or index in the source.
+                // Classify it by position in the fitted exterior tube, not by that label.
+                const thumbEligible=(family.get('Thumb'+side)||0)+(family.get('Index'+side)||0)+palm;
+                if(thumbChain&&thumbEligible>.55&&thumbGate>.02){
+                  best={chain:thumbChain,segment:thumbSurface.segment,t:thumbSurface.t,advance:.2,score:-1};
+                }
                 for(const chain of frame.chains){
-                  if(chain.digit==='Thumb'&&thumbGate===0)continue;
+                  if(chain.digit==='Thumb')continue;
+                  if(best?.chain.digit==='Thumb')break;
                   const prior=family.get(chain.digit+side)||0;
                   if(prior<.025)continue;
                   const advance=offset.copy(point).sub(chain.p[0]).dot(chain.dir);
@@ -3199,8 +3257,8 @@ window.setModeMaps=function(mode,select,wanted){
                   const rootBlend=THREE.MathUtils.smoothstep(best.advance,-.018,.075);
                   const distal=THREE.MathUtils.smoothstep(best.advance,0,.20);
                   // Distal digit surfaces must move with the digit, not be held back by a palm residual.
-                  const share=best.chain.digit==='Thumb'?.65:.35+.65*distal;
-                  amount=(fingerMass+palm*share)*rootBlend*(best.chain.digit==='Thumb'?thumbGate:1);
+                  const share=.35+.65*distal;
+                  amount=best.chain.digit==='Thumb'?(fingerMass+palm)*thumbGate:(fingerMass+palm*share)*rootBlend;
                   amount=Math.min(fingerMass+palm,amount);
                   const segment=best.segment;
                   // Blend only neighboring joints of this one digit; never another finger.
