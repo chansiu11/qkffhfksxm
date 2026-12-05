@@ -108,3 +108,63 @@ test('loading images have valid WebP signatures',()=>{
   assert.equal(b.readUInt32LE(4)+8,b.length,id);
  }
 });
+
+
+// Verify the actual preparation barrier in isolation, with no match simulation.
+const hostSource=fs.readFileSync(path.join(root,'host-runtime.js'),'utf8');
+const barrierStart=hostSource.indexOf('function sameLoadingRoster(');
+const barrierEnd=hostSource.indexOf('const forbidden=',barrierStart);
+assert.ok(barrierStart>=0&&barrierEnd>barrierStart);
+function barrierFixture(){
+ const messages=[],starts=[],timers=new Map(),geometry=[];
+ let timerId=0;
+ const room={started:false,map:'ascent',host:'host',mode:'normal',players:new Map()};
+ for(const id of ['host','guest1','guest2']){
+  const client={id,room,closed:false};room.players.set(id,{client});
+ }
+ const context=vm.createContext({
+  send(client,data){if(client)messages.push({id:client.id,data});},
+  core:{receive(client,data){starts.push({client,data});room.started=true;}},
+  prepareMap(){return new Promise(resolve=>geometry.push(resolve));},
+  setTimeout(fn){timers.set(++timerId,fn);return timerId;},
+  clearTimeout(id){timers.delete(id);}
+ });
+ vm.runInContext('let pendingMapStart=null,loadSequence=0;\n'+hostSource.slice(barrierStart,barrierEnd)+
+  '\nthis.barrier={beginMapStart,cancelMapStart,maybeStartPrepared,get pending(){return pendingMapStart;}};',context);
+ const barrier=context.barrier;
+ const host=room.players.get('host').client;
+ const begin=()=>barrier.beginMapStart(host,{type:'start'});
+ const ready=id=>{if(barrier.pending){barrier.pending.ready.add(id);barrier.maybeStartPrepared();}};
+ const flush=()=>new Promise(resolve=>setImmediate(resolve));
+ return {barrier,room,messages,starts,timers,geometry,begin,ready,flush};
+}
+test('map barrier waits for all three devices and host geometry',async()=>{
+ const f=barrierFixture();f.begin();await f.flush();
+ assert.equal(f.messages.filter(m=>m.data.type==='map_prepare').length,3);
+ f.ready('host');f.ready('guest1');f.ready('guest1');
+ assert.equal(f.starts.length,0);
+ f.geometry[0](true);await f.flush();assert.equal(f.starts.length,0);
+ f.ready('guest2');assert.equal(f.starts.length,1);
+ assert.equal(f.barrier.pending,null);assert.equal(f.timers.size,0);
+});
+test('map barrier cancels on roster change without starting',async()=>{
+ const f=barrierFixture();f.begin();await f.flush();
+ f.ready('host');f.room.players.get('guest2').client.closed=true;
+ f.barrier.maybeStartPrepared();
+ assert.equal(f.barrier.pending,null);
+ assert.equal(f.messages.filter(m=>m.data.type==='map_prepare_cancel').length,3);
+ f.geometry[0](true);await f.flush();
+ assert.equal(f.starts.length,0);
+});
+test('map barrier timeout clears pending preparation and ignores old geometry',async()=>{
+ const f=barrierFixture();f.begin();await f.flush();
+ [...f.timers.values()][0]();
+ assert.equal(f.barrier.pending,null);
+ f.begin();await f.flush();
+ assert.equal(f.barrier.pending.id,2);
+ f.geometry[0](true);await f.flush();
+ assert.equal(f.barrier.pending.geometryReady,false);
+ f.geometry[1](true);await f.flush();
+ f.ready('host');f.ready('guest1');f.ready('guest2');
+ assert.equal(f.starts.length,1);
+});

@@ -37,7 +37,9 @@ async function main(){
    const base=await loader.loadAsync('/assets/characters/kayo-grip.glb');
    const idle=base.animations.find(clip=>clip.name==='Idle');
    if(!idle)throw Error('Original idle clip missing');
-   const source={scene:base.scene,clips:new Map([['Idle',idle]])};
+   const motionNames=['Idle','Walk','Run','Strafe','Crouch'];
+   const source={scene:base.scene,clips:new Map(base.animations.filter(clip=>motionNames.includes(clip.name)).map(clip=>[clip.name,clip]))};
+   for(const name of motionNames)if(!source.clips.has(name))throw Error('Original clip missing: '+name);
    const renderer=new THREE.WebGLRenderer({preserveDrawingBuffer:true,antialias:false});
    renderer.setSize(180,180,false);
    const camera=new THREE.PerspectiveCamera(40,1,.01,1000);
@@ -59,7 +61,20 @@ async function main(){
      const clip=clips.get('Idle');
      if(!clip?.tracks.length)throw Error('No idle animation tracks');
      const mixer=new THREE.AnimationMixer(model);
-     mixer.clipAction(clip).play();mixer.update(.15);
+     const motions={};
+     for(const name of motionNames){
+      const motion=clips.get(name);
+      if(!motion?.tracks.length)throw Error('No matching '+name+' tracks');
+      if(motion.tracks.some(t=>!Array.from(t.values).every(Number.isFinite)))throw Error('Invalid '+name+' values');
+      const action=mixer.clipAction(motion);
+      action.reset().play();mixer.update(Math.min(.2,motion.duration*.3));
+      let finite=true;
+      model.traverse(o=>{if(o.isBone&&![...o.position.toArray(),...o.quaternion.toArray(),...o.scale.toArray()].every(Number.isFinite))finite=false;});
+      if(!finite)throw Error('Invalid '+name+' bone transforms');
+      motions[name]=motion.tracks.length;
+      action.stop();
+     }
+     mixer.clipAction(clip).reset().play();mixer.update(.15);
      model.updateMatrixWorld(true);
      const bounds=new THREE.Box3().setFromObject(model);
      const size=bounds.getSize(new THREE.Vector3()),center=bounds.getCenter(new THREE.Vector3());
@@ -74,7 +89,7 @@ async function main(){
      const pixels=new Uint8Array(180*180*4);gl.readPixels(0,0,180,180,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
      let drawn=0;
      for(let i=0;i<pixels.length;i+=4)if(Math.abs(pixels[i]-pixels[0])+Math.abs(pixels[i+1]-pixels[1])+Math.abs(pixels[i+2]-pixels[2])>12)drawn++;
-     rows.push({id,bones,meshes,textured,idleTracks:clip.tracks.length,drawn});
+     rows.push({id,bones,meshes,textured,idleTracks:clip.tracks.length,motions,drawn});
      mixer.stopAllAction();mixer.uncacheRoot(model);
      const geometries=new Set(),materials=new Set(),textures=new Set();
      model.traverse(o=>{if(o.geometry)geometries.add(o.geometry);for(const m of [].concat(o.material||[])){materials.add(m);for(const value of Object.values(m))if(value?.isTexture)textures.add(value);}});

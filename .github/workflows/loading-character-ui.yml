@@ -4,6 +4,7 @@ on:
     paths:
       - 'index.html'
       - 'multiplayer-client.js'
+      - 'host-runtime.js'
       - 'assets/loading/**'
       - 'assets/characters/**'
       - 'tests/loading-character-ui.test.js'
