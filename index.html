@@ -2997,6 +2997,105 @@ window.setModeMaps=function(mode,select,wanted){
         }
         return stats;
       }
+      // Cosmetic hand skin: taper digit weights along the actual mesh connectivity
+      // near the palm/web and other digits, rather than across unrelated nearby surfaces.
+      function softenDigitBoundaries(mesh,boneNames,outIndex,outWeight,frames){
+        const position=mesh.geometry.attributes.position,index=mesh.geometry.index;
+        const pattern=/^(Thumb|Index|Middle|Ring|Pinky)[123]([LR])$/;
+        const names=new Map(boneNames.map((name,i)=>[name,i]));
+        const vertexNode=new Int32Array(position.count).fill(-1),byPosition=new Map(),nodes=[];
+        const stats={boundaryNodes:0,softenedVertices:0,maxRemoved:0};
+        for(let i=0;i<position.count;i++){
+          let family=null;
+          for(let k=0;k<4;k++){
+            if(outWeight[i*4+k]<=1e-7)continue;
+            const m=pattern.exec(boneNames[outIndex[i*4+k]]||'');
+            if(m)family=m[1]+m[2];
+          }
+          if(!family)continue;
+          const p=new THREE.Vector3().fromBufferAttribute(position,i);
+          const key=family+':'+p.toArray().map(v=>Math.round(v*1e6)).join(',');
+          let n=byPosition.get(key);
+          if(n===undefined){
+            n=nodes.length;byPosition.set(key,n);
+            nodes.push({family,p,vertices:[],neighbors:new Map(),distance:Infinity});
+          }
+          nodes[n].vertices.push(i);vertexNode[i]=n;
+        }
+        if(!nodes.length)return stats;
+        // All edge lengths are in the mesh's own coordinate system.
+        const widths={};
+        for(const side of ['L','R']){
+          const frame=frames[side];
+          if(!frame)continue;
+          const wrist=mesh.worldToLocal(frame.wrist.clone());
+          const end=mesh.worldToLocal(frame.wrist.clone().add(new THREE.Vector3(0,frame.size,0)));
+          widths[side]=Math.max(1e-6,wrist.distanceTo(end)*.19);
+        }
+        const p=new THREE.Vector3();
+        function link(a,b){
+          const ai=vertexNode[a],bi=vertexNode[b];
+          if(ai<0&&bi<0)return;
+          if(ai>=0&&bi>=0&&ai===bi)return;
+          const aa=ai>=0?nodes[ai].p:new THREE.Vector3().fromBufferAttribute(position,a);
+          const bb=bi>=0?nodes[bi].p:new THREE.Vector3().fromBufferAttribute(position,b);
+          const length=aa.distanceTo(bb);
+          if(ai>=0&&bi>=0&&nodes[ai].family===nodes[bi].family){
+            const an=nodes[ai],bn=nodes[bi];
+            an.neighbors.set(bi,Math.min(length,an.neighbors.get(bi)??Infinity));
+            bn.neighbors.set(ai,Math.min(length,bn.neighbors.get(ai)??Infinity));
+          }else{
+            // Start with a tiny half-edge offset so that the weight approaches zero at the shared edge.
+            if(ai>=0)nodes[ai].distance=Math.min(nodes[ai].distance,length*.5);
+            if(bi>=0)nodes[bi].distance=Math.min(nodes[bi].distance,length*.5);
+          }
+        }
+        for(let j=0;j<(index?.count??position.count);j+=3){
+          const a=index?index.getX(j):j,b=index?index.getX(j+1):j+1,c=index?index.getX(j+2):j+2;
+          link(a,b);link(b,c);link(c,a);
+        }
+        // Multi-source shortest path through each digit's connected triangles.
+        // The queue only visits a small band near the boundary.
+        const queue=[],queued=new Uint8Array(nodes.length);
+        for(let i=0;i<nodes.length;i++)if(Number.isFinite(nodes[i].distance)){
+          stats.boundaryNodes++;queue.push(i);queued[i]=1;
+        }
+        for(let cursor=0;cursor<queue.length;cursor++){
+          const i=queue[cursor],n=nodes[i];queued[i]=0;
+          const width=widths[n.family.slice(-1)];
+          if(!width||n.distance>=width)continue;
+          for(const [j,length] of n.neighbors){
+            const d=n.distance+length;
+            if(d>=width||d+1e-9>=nodes[j].distance)continue;
+            nodes[j].distance=d;
+            if(!queued[j]){queued[j]=1;queue.push(j);}
+          }
+        }
+        for(const n of nodes){
+          const side=n.family.slice(-1),width=widths[side],hand=names.get('Hand'+side);
+          if(!width||hand===undefined||n.distance>=width)continue;
+          const gate=THREE.MathUtils.smoothstep(n.distance,0,width);
+          for(const i of n.vertices){
+            const weights=new Map();let removed=0;
+            for(let k=0;k<4;k++){
+              const id=outIndex[i*4+k],w=outWeight[i*4+k];
+              if(w<=1e-7)continue;
+              const m=pattern.exec(boneNames[id]||'');
+              const value=m?w*gate:w;
+              removed+=w-value;
+              if(value>1e-7)weights.set(id,(weights.get(id)||0)+value);
+            }
+            if(removed<=1e-7)continue;
+            weights.set(hand,(weights.get(hand)||0)+removed);
+            const top=[...weights].sort((a,b)=>b[1]-a[1]).slice(0,4),sum=top.reduce((s,v)=>s+v[1],0);
+            for(let k=0;k<4;k++){
+              outIndex[i*4+k]=top[k]?.[0]??0;outWeight[i*4+k]=top[k]?top[k][1]/sum:0;
+            }
+            stats.softenedVertices++;stats.maxRemoved=Math.max(stats.maxRemoved,removed);
+          }
+        }
+        return stats;
+      }
       function isolateDigitSkin(model,id,table,thumbFrames,digitFrames){
         if(!table)return;
         const readers=['getX','getY','getZ','getW'];
@@ -3021,6 +3120,7 @@ window.setModeMaps=function(mode,select,wanted){
         }
         let changed=0,palmProtected=0,thumbWebProtected=0;
         const seams={groups:0,changed:0,ambiguous:0};
+        const transitions={boundaryNodes:0,softenedVertices:0,maxRemoved:0};
         const world=new THREE.Vector3(),point=new THREE.Vector3(),offset=new THREE.Vector3();
         const metric=(a,b)=>.55*(a.x-b.x)**2+(a.y-b.y)**2+(a.z-b.z)**2;
         model.traverse(mesh=>{
@@ -3125,11 +3225,15 @@ window.setModeMaps=function(mode,select,wanted){
           }
           const seamResult=harmonizeDigitSeams(position,boneNames,outIndex,outWeight);
           for(const key of Object.keys(seams))seams[key]+=seamResult[key];
+          const transition=softenDigitBoundaries(mesh,boneNames,outIndex,outWeight,sides);
+          transitions.boundaryNodes+=transition.boundaryNodes;
+          transitions.softenedVertices+=transition.softenedVertices;
+          transitions.maxRemoved=Math.max(transitions.maxRemoved,transition.maxRemoved);
           mesh.geometry=g.clone();
           mesh.geometry.setAttribute('skinIndex',new THREE.BufferAttribute(outIndex,4));
           mesh.geometry.setAttribute('skinWeight',new THREE.BufferAttribute(outWeight,4));
         });
-        model.userData.digitSkinRepair={changed,palmProtected,thumbWebProtected,seams};
+        model.userData.digitSkinRepair={changed,palmProtected,thumbWebProtected,seams,transitions};
       }
       function applyFingerRestCorrections(model,id){
         const baseCorrections=fingerRestCorrections[id];

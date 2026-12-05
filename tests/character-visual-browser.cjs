@@ -167,6 +167,7 @@ async function main(){
      const isolatedFingerInfluences=model.userData.isolatedFingerInfluences||0;
      const digitRepair=model.userData.digitSkinRepair;
      if(!digitRepair?.changed)throw Error('No digit skin vertices repaired');
+     if(!digitRepair.transitions?.softenedVertices)throw Error('No digit boundary transitions applied');
      const longDigitAudit=model.userData.longDigitAudit;
      const expectedLong=id==='raze'?7:8;
      if(Object.keys(longDigitAudit||{}).length!==expectedLong)throw Error('Incomplete long digit audit');
