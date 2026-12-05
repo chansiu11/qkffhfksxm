@@ -10,6 +10,13 @@ const from=html.indexOf('function retargetVisualClips(');
 const to=html.indexOf('function loadCharacterVisual(',from);
 assert.ok(from>=0&&to>from);
 const retarget=html.slice(from,to);
+const baseFrom=html.indexOf('let characterAsset;');
+const baseTo=html.indexOf('// Cosmetic character assets',baseFrom);
+const poseFrom=html.indexOf('function applyCharacterCarryPreview(');
+const poseTo=html.indexOf('const enemyOutlineMaterial=',poseFrom);
+assert.ok(baseFrom>=0&&baseTo>baseFrom&&poseFrom>=0&&poseTo>poseFrom);
+const baseSource=html.slice(baseFrom,baseTo);
+const poseSource=html.slice(poseFrom,poseTo);
 const handsFrom=html.indexOf('function buildFirstPersonHands(');
 const handsTo=html.indexOf('// Only the current character',handsFrom);
 assert.ok(handsFrom>=0&&handsTo>handsFrom);
@@ -35,15 +42,13 @@ async function main(){
   page.setDefaultTimeout(120000);
   await page.goto('http://127.0.0.1:'+server.address().port+'/');
   await page.addScriptTag({path:path.join(root,'node_modules/three/examples/js/utils/SkeletonUtils.js')});
-  await page.addScriptTag({content:retarget+'\n'+handsSource+'\nwindow.retargetVisualClips=retargetVisualClips;window.buildFirstPersonHands=buildFirstPersonHands;'});
+  await page.addScriptTag({content:baseSource+'\n'+retarget+'\n'+handsSource+'\n'+poseSource+'\nwindow.loadCharacterAsset=loadCharacterAsset;window.retargetVisualClips=retargetVisualClips;window.buildFirstPersonHands=buildFirstPersonHands;window.applyCharacterCarryPreview=applyCharacterCarryPreview;'});
   const result=await page.evaluate(async ids=>{
    const THREE=window.THREE;
    const loader=new THREE.GLTFLoader();
-   const base=await loader.loadAsync('/assets/characters/kayo-grip.glb');
-   const idle=base.animations.find(clip=>clip.name==='Idle');
-   if(!idle)throw Error('Original idle clip missing');
+   const source=await window.loadCharacterAsset();
+   if(!source?.clips.get('Idle'))throw Error('Original idle clip missing');
    const motionNames=['Idle','Walk','Run','Strafe','Crouch'];
-   const source={scene:base.scene,clips:new Map(base.animations.filter(clip=>[...motionNames,'GripL','GripR'].includes(clip.name)).map(clip=>[clip.name,clip]))};
    for(const name of motionNames)if(!source.clips.has(name))throw Error('Original clip missing: '+name);
    const renderer=new THREE.WebGLRenderer({preserveDrawingBuffer:true,antialias:false});
    renderer.setSize(180,180,false);
@@ -92,7 +97,14 @@ async function main(){
       motions[name]=motion.tracks.length;
       action.stop();
      }
-     mixer.clipAction(clip).reset().play();mixer.update(.15);
+     let carryLayers=null;
+     if(id!=='training_bot'){
+      const layers=['IdleHeld','WeaponReady','GripL','GripR'];
+      carryLayers=Object.fromEntries(layers.map(name=>[name,clips.get(name)?.tracks.length||0]));
+      if(Object.values(carryLayers).some(n=>n===0))throw Error('Missing carry preview layer');
+      window.applyCharacterCarryPreview({clips},model,mixer);
+      if(layers.some(name=>!mixer.clipAction(clips.get(name)).isRunning()))throw Error('Carry preview layer not playing');
+     }else mixer.clipAction(clip).reset().play(),mixer.update(.15);
      model.updateMatrixWorld(true);
      const bounds=new THREE.Box3().setFromObject(model);
      const size=bounds.getSize(new THREE.Vector3()),center=bounds.getCenter(new THREE.Vector3());
@@ -107,7 +119,7 @@ async function main(){
      const pixels=new Uint8Array(180*180*4);gl.readPixels(0,0,180,180,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
      let drawn=0;
      for(let i=0;i<pixels.length;i+=4)if(Math.abs(pixels[i]-pixels[0])+Math.abs(pixels[i+1]-pixels[1])+Math.abs(pixels[i+2]-pixels[2])>12)drawn++;
-     rows.push({id,bones,meshes,textured,idleTracks:clip.tracks.length,motions,hands,drawn});
+     rows.push({id,bones,meshes,textured,idleTracks:clip.tracks.length,motions,hands,carryLayers,drawn});
      mixer.stopAllAction();mixer.uncacheRoot(model);
      const geometries=new Set(),materials=new Set(),textures=new Set();
      model.traverse(o=>{if(o.geometry)geometries.add(o.geometry);for(const m of [].concat(o.material||[])){materials.add(m);for(const value of Object.values(m))if(value?.isTexture)textures.add(value);}});

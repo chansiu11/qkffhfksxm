@@ -3376,6 +3376,20 @@ window.setModeMaps=function(mode,select,wanted){
         return firstPersonTask;
       }
 
+      // Display-only preview: reuse the game's existing avatar pose layers.
+      function applyCharacterCarryPreview(asset,model,mixer) {
+        const layers=['IdleHeld','WeaponReady','GripL','GripR'];
+        const clips=layers.map(name=>asset.clips.get(name));
+        if(clips.every(clip=>clip?.tracks.length)){
+          for(const clip of clips)mixer.clipAction(clip).reset().play();
+        }else{
+          const idle=asset.clips.get('Idle');
+          if(idle?.tracks.length)mixer.clipAction(idle).reset().play();
+        }
+        mixer.update(.15);
+        model.updateMatrixWorld(true);
+      }
+
       const enemyOutlineMaterial=new THREE.MeshBasicMaterial({
         color:0xffda42, side:THREE.BackSide, depthTest:true, depthWrite:false
       });
@@ -3434,7 +3448,7 @@ window.setModeMaps=function(mode,select,wanted){
           group.userData.character = {
             hips:model.getObjectByName('Hips'),restHipY:model.getObjectByName('Hips').position.y,bodyScaleY:model.scale.y,
             mixer, actions, accents, outlines, motion: null, isEnemy: null,
-            visualModel:model, previousAlive:null, previousVisible:false,
+            visualModel:model, visualCharacterId:characterId, previousAlive:null, previousVisible:false,
             hand: model.getObjectByName('HandL'),
             support: model.getObjectByName('HandR'),
             rightPalm: new THREE.Vector3(-.036,-.064,.072), leftPalm: new THREE.Vector3(.036,-.064,.072),
@@ -3606,8 +3620,12 @@ window.setModeMaps=function(mode,select,wanted){
           if (!group.visible || !bot.alive) {rig.speed=0;continue;}
           const speed = distance < 1 ? distance / Math.max(dt,.005) : 0;
           rig.speed += (Math.min(speed,8)-rig.speed)*Math.min(1,dt*15);
-          const armed = !!(bot.hold?.children.length && !bot.displayWeapon?.startsWith('spike'));
-          const knife = bot.weapon?.slot==='knife';
+          // Use the selected cosmetic equipment state even while its mesh is loading.
+          // Practice targets retain their own neutral pose.
+          const propReady=!!bot.hold?.children.length;
+          const equipmentVisible=!!bot.displayWeapon || propReady;
+          const armed=activeMap!=='range'&&rig.visualCharacterId!=='training_bot'&&equipmentVisible&&!bot.displayWeapon?.startsWith('spike');
+          const knife = bot.weapon?.slot==='knife'||bot.displayWeapon==='knife';
           const twoHanded = armed && !knife;
           const facing = rig.onlineFacing ? 1 : -1;
           const yaw=group.rotation.y;
@@ -3648,7 +3666,7 @@ window.setModeMaps=function(mode,select,wanted){
             rig[key]=closed;
           }
           rig.mixer.update(dt);
-          if (armed) placeHeldCharacterWeapon(bot,rig,twoHanded,knife);
+          if (armed && propReady) placeHeldCharacterWeapon(bot,rig,twoHanded,knife);
         }
       }
 
@@ -4654,7 +4672,7 @@ window.setModeMaps=function(mode,select,wanted){
           const center=bounds.getCenter(new THREE.Vector3()),size=bounds.getSize(new THREE.Vector3());
           const extent=Math.max(size.x,size.y,size.z,.1);
           const mixer=new THREE.AnimationMixer(model);
-          const idle=asset.clips.get('Idle');if(idle){mixer.clipAction(idle).play();mixer.update(.15);}
+          applyCharacterCarryPreview(asset,model,mixer);
           const panel=setting('character-preview');
           rangePreviewRenderer=new THREE.WebGLRenderer({antialias:true});
           rangePreviewRenderer.setPixelRatio(Math.min(devicePixelRatio||1,1.5));
