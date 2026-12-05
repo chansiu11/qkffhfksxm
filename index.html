@@ -7375,6 +7375,8 @@ window.setModeMaps=function(mode,select,wanted){
         panel.innerHTML=`
           <summary>1인칭 무기 · 조준 포즈 편집</summary>
           <fieldset disabled style="margin:0;padding:0;border:0">
+            <label for="grip-character">캐릭터 외형</label>
+            <select id="grip-character"></select>
             <label for="grip-weapon">무기</label>
             <select id="grip-weapon"></select>
             <label for="grip-pose">미리보기 포즈</label>
@@ -7408,6 +7410,9 @@ window.setModeMaps=function(mode,select,wanted){
         const fields=panel.querySelector('[data-controls]');
         const partSelect=panel.querySelector('#grip-part');
         const weaponSelect=panel.querySelector('#grip-weapon');
+        const characterSelect=panel.querySelector('#grip-character');
+        characterSelect.replaceChildren(new Option('기존 케이오 모델','legacy'),...Object.entries(playableCharacterNames).map(([id,name])=>new Option(name,id)));
+        let editorCharacter='legacy',editorCharacterSerial=0;
         const poseSelect=panel.querySelector('#grip-pose');
         const adsEditing=()=>poseSelect.value==='ads';
         const supportsAds=()=>WEAPON_CATALOG[weapon]?.canScope&&!GameADS.isSniper(WEAPON_CATALOG[weapon]);
@@ -7478,16 +7483,59 @@ window.setModeMaps=function(mode,select,wanted){
         ];
         let zoom=1.8, asset;
         const hands={}, pending=new Set();
-        function rebuildHands(){
-          for(const side of pending){
-            const previous=hands[side];
-            [hands[side]]=buildFirstPersonHands(asset,settings,[side],edits);
-            for(const mesh of previous.children){mesh.geometry.dispose();mesh.material.dispose();}
-            for(const mesh of previous.forearm.children)mesh.geometry.dispose();
-          }
-          pending.clear();
-          viewmodel.setHands(hands.L,hands.R);
+        function releaseEditorHand(hand){
+          for(const root of [hand,hand?.forearm])root?.traverse(obj=>{
+            obj.geometry?.dispose();
+            for(const material of [].concat(obj.material||[]))material.dispose();
+          });
         }
+        function replaceEditorHands(next){
+          const old=[hands.L,hands.R];
+          [hands.L,hands.R]=next;
+          viewmodel.setHands(hands.L,hands.R);
+          for(const hand of old)releaseEditorHand(hand);
+        }
+        function rebuildHands(){
+          if(!asset){pending.clear();return;}
+          const next={...hands},created=[];
+          try{
+            for(const side of pending){
+              [next[side]]=buildFirstPersonHands(asset,settings,[side],edits);
+              created.push(next[side]);
+            }
+            if(!validFirstPersonHands([next.L,next.R]))throw Error('Invalid preview appearance');
+            const old=[hands.L,hands.R].filter(hand=>hand!==next.L&&hand!==next.R);
+            hands.L=next.L;hands.R=next.R;
+            viewmodel.setHands(hands.L,hands.R);
+            for(const hand of old)releaseEditorHand(hand);
+          }catch(error){
+            for(const hand of created)releaseEditorHand(hand);
+            status.textContent='손 모델 갱신 실패 · 이전 외형을 유지합니다.';
+            console.warn('Editor hand appearance:',error);
+          }finally{pending.clear();}
+        }
+        async function loadEditorCharacter(requested){
+          const serial=++editorCharacterSerial;
+          status.textContent='캐릭터 외형을 불러오는 중…';
+          try{
+            const loaded=await (requested==='legacy'?loadCharacterAsset():loadCharacterVisual(requested));
+            if(serial!==editorCharacterSerial)return false;
+            if(!loaded||(requested!=='legacy'&&loaded.id!==requested))throw Error('Character appearance unavailable');
+            const next=buildFirstPersonHands(loaded,settings,['L','R'],edits);
+            if(!validFirstPersonHands(next)){next.forEach(releaseEditorHand);throw Error('Invalid hand appearance');}
+            replaceEditorHands(next);
+            asset=loaded;editorCharacter=requested;characterSelect.value=requested;
+            status.textContent='캐릭터 외형 적용 완료';
+            return true;
+          }catch(error){
+            if(serial!==editorCharacterSerial)return false;
+            characterSelect.value=editorCharacter;
+            status.textContent='손 모델 로딩 실패 · 다른 캐릭터를 선택해 주세요.';
+            console.warn('Editor character appearance:',error);
+            return false;
+          }
+        }
+        characterSelect.onchange=()=>void loadEditorCharacter(characterSelect.value);
         function rebuildControls(){
           fields.replaceChildren();
           partFields.length=0;
@@ -7661,16 +7709,13 @@ window.setModeMaps=function(mode,select,wanted){
           }
         };
         try{
-          const [character,knife]=await Promise.all([
-            loadCharacterAsset(),jobs.get('knife')()
-          ]);
-          if(!character||!knife?.userData.inspectCorners?.length)throw new Error('Missing preview model');
-          asset=character;
-          [hands.L,hands.R]=buildFirstPersonHands(asset,settings,['L','R'],edits);
-          viewmodel.setHands(hands.L,hands.R);
+          const knife=await jobs.get('knife')();
+          if(!knife)throw new Error('Missing preview model');
           viewmodel.setPreviewEdits(edits);
           viewmodel.setWeapon('knife');
           viewmodel.enableModelLoading();
+          // A failed hand asset must not block the object preview or the selector.
+          const handsReady=await loadEditorCharacter('legacy');
           weaponSelect.onchange=async()=>{
             const requested=weaponSelect.value;
             status.textContent='모델을 불러오는 중…';
@@ -7697,7 +7742,7 @@ window.setModeMaps=function(mode,select,wanted){
           };
           renderer.setClearColor(0x293743);
           panel.querySelector('fieldset').disabled=false;
-          status.textContent='방향키로 슬라이더를 한 칸씩 조정할 수 있어요.';
+          if(handsReady)status.textContent='방향키로 슬라이더를 한 칸씩 조정할 수 있어요.';
           const previewPlayer={alive:true,vel:{x:0,z:0}},previewMatch={inMatch:true};
           let lastUpdate=-Infinity;
           function preview(now){
@@ -7713,10 +7758,16 @@ window.setModeMaps=function(mode,select,wanted){
             viewmodel.setPreviewAdsRotation(aiming?adsAngles():null);
             updateAdsDecoration(aiming?1:0);
             viewmodel.setPreviewEdits(edits,support);
-            viewmodel.update(.016,previewPlayer,previewMatch);
-            renderer.clear();
-            const focusX=support&&weapon==='knife'?.30:.69;
-            viewmodel.renderModel(renderer,aiming||zoom===1?undefined:{zoom,x:focusX,y:.82});
+            try{
+              viewmodel.update(.016,previewPlayer,previewMatch);
+              renderer.clear();
+              const focusX=support&&weapon==='knife'?.30:.69;
+              viewmodel.renderModel(renderer,aiming||zoom===1?undefined:{zoom,x:focusX,y:.82});
+            }catch(error){
+              status.textContent='미리보기 렌더링 오류 · 다른 캐릭터를 선택하거나 새로고침해 주세요.';
+              console.warn('Editor visual render:',error);
+              return;
+            }
             requestAnimationFrame(preview);
           }
           requestAnimationFrame(preview);
