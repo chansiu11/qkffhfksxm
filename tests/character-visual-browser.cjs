@@ -75,7 +75,33 @@ async function main(){
      model.traverse(o=>{
       if(o.isSkinnedMesh)skinMatrices.push({mesh:o,before:o.skeleton.bones.map((bone,i)=>bone.matrixWorld.clone().multiply(o.skeleton.boneInverses[i]))});
      });
+     const originalDigitSamples=[];
+     if(id==='raze')model.traverse(mesh=>{
+      if(!mesh.isSkinnedMesh)return;
+      const fingerIds=new Set(mesh.skeleton.bones.map((b,i)=>/^Pinky[123]L$/.test(b.name)?i:-1).filter(i=>i>=0));
+      const index=mesh.geometry.attributes.skinIndex,weights=mesh.geometry.attributes.skinWeight,position=mesh.geometry.attributes.position;
+      const readers=['getX','getY','getZ','getW'];
+      mesh.skeleton.update();
+      for(let i=0;i<position.count;i++){
+       if(!readers.some(get=>fingerIds.has(index[get](i))&&weights[get](i)>0))continue;
+       const point=new THREE.Vector3().fromBufferAttribute(position,i);
+       originalDigitSamples.push({mesh,i,before:mesh.boneTransform(i,point).clone()});
+      }
+     });
      const fixedFingers=window.applyFingerRestCorrections(model,id);
+     const isolatedFingerInfluences=model.userData.isolatedFingerInfluences||0;
+     if(id==='raze'){
+      if(!originalDigitSamples.length||!isolatedFingerInfluences)throw Error('Expected unmapped digit influences');
+      for(const {mesh,i,before} of originalDigitSamples){
+       const point=new THREE.Vector3().fromBufferAttribute(mesh.geometry.attributes.position,i);
+       mesh.skeleton.update();
+       if(mesh.boneTransform(i,point).distanceTo(before)>1e-4)throw Error('Unmapped digit repair changed rest geometry');
+       const index=mesh.geometry.attributes.skinIndex,weights=mesh.geometry.attributes.skinWeight;
+       for(const get of ['getX','getY','getZ','getW']){
+        if(weights[get](i)>0&&/^Pinky[123]L$/.test(mesh.skeleton.bones[index[get](i)].name))throw Error('Unmapped digit still influences skin');
+       }
+      }
+     }
      if(fixedFingers!==(id==='raze'?27:30))throw Error('Unexpected finger correction count: '+fixedFingers);
      let restError=0;
      for(const {mesh,before} of skinMatrices)mesh.skeleton.bones.forEach((bone,i)=>{
@@ -135,7 +161,7 @@ async function main(){
      const pixels=new Uint8Array(180*180*4);gl.readPixels(0,0,180,180,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
      let drawn=0;
      for(let i=0;i<pixels.length;i+=4)if(Math.abs(pixels[i]-pixels[0])+Math.abs(pixels[i+1]-pixels[1])+Math.abs(pixels[i+2]-pixels[2])>12)drawn++;
-     rows.push({id,bones,meshes,textured,idleTracks:clip.tracks.length,motions,hands,carryLayers,fixedFingers,restError,drawn});
+     rows.push({id,bones,meshes,textured,idleTracks:clip.tracks.length,motions,hands,carryLayers,fixedFingers,isolatedFingerInfluences,restError,drawn});
      mixer.stopAllAction();mixer.uncacheRoot(model);
      const geometries=new Set(),materials=new Set(),textures=new Set();
      model.traverse(o=>{if(o.geometry)geometries.add(o.geometry);for(const m of [].concat(o.material||[])){materials.add(m);for(const value of Object.values(m))if(value?.isTexture)textures.add(value);}});

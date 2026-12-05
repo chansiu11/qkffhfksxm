@@ -2785,6 +2785,35 @@ window.setModeMaps=function(mode,select,wanted){
           }
           skeleton.update();
         }
+        // Raze's source mesh has no independently weighted distal digit on this side.
+        // Do not fabricate a finger by moving the wrist/glove vertices.
+        if(id==='raze'){
+          const unmapped=['Pinky1L','Pinky2L','Pinky3L'];
+          let isolated=0;
+          model.traverse(mesh=>{
+            if(!mesh.isSkinnedMesh)return;
+            const skeleton=mesh.skeleton;
+            const handIndex=skeleton.bones.findIndex(b=>b.name==='HandL');
+            const fingerIndices=new Set(skeleton.bones.map((b,i)=>unmapped.includes(b.name)?i:-1).filter(i=>i>=0));
+            const old=mesh.geometry.attributes.skinIndex,weights=mesh.geometry.attributes.skinWeight;
+            if(handIndex<0||!old||!weights||!fingerIndices.size)return;
+            let copied=null;
+            const readers=['getX','getY','getZ','getW'],writers=['setX','setY','setZ','setW'];
+            for(let i=0;i<old.count;i++){
+              for(let k=0;k<4;k++){
+                if(!fingerIndices.has(old[readers[k]](i))||weights[readers[k]](i)<=0)continue;
+                if(!copied){
+                  mesh.geometry=mesh.geometry.clone();
+                  copied=mesh.geometry.attributes.skinIndex;
+                }
+                copied[writers[k]](i,handIndex);isolated++;
+              }
+            }
+            if(copied)copied.needsUpdate=true;
+          });
+          model.userData.unmappedFingerJoints=unmapped;
+          model.userData.isolatedFingerInfluences=isolated;
+        }
         return changed;
       }
       function retargetVisualClips(source,target) {
@@ -7508,11 +7537,17 @@ window.setModeMaps=function(mode,select,wanted){
         function addParts(label,entries){
           const group=document.createElement('optgroup');
           group.label=label;
-          for(const [key,label] of entries)group.append(new Option(label,key));
+          const unavailable=new Set(asset?.scene?.userData?.unmappedFingerJoints||[]);
+          for(const [key,label] of entries){
+            const blocked=unavailable.has(key);
+            const option=new Option(label+(blocked?' · 원본 메시 미연결':''),key);
+            option.disabled=blocked;group.append(option);
+          }
           partSelect.append(group);
         }
         const fingers=[['Thumb','엄지'],['Index','검지'],['Middle','중지'],['Ring','약지'],['Pinky','새끼손가락']];
         function rebuildParts(){
+          const previous=partSelect.value;
           partSelect.replaceChildren();
           if(weapon==='knife')addParts('검지 빠른 조정',[['quick','오른손 검지 · 홈 맞춤']]);
           for(const [side,label] of [['L','오른쪽'],['R','왼쪽']]){
@@ -7523,6 +7558,8 @@ window.setModeMaps=function(mode,select,wanted){
           }
           if(weapon==='knife')addParts('칼',[['weapon','칼 전체'],['blade','칼날'],['guard','가드'],['handle','손잡이']]);
           else addParts('무기',[['weapon','무기 전체'],['front','앞부분'],['body','몸체'],['grip','손잡이']]);
+          if([...partSelect.options].some(o=>o.value===previous&&!o.disabled))partSelect.value=previous;
+          else partSelect.value=[...partSelect.options].find(o=>!o.disabled)?.value||'';
           rebuildControls();
         }
         const quickControls=[
@@ -7581,7 +7618,8 @@ window.setModeMaps=function(mode,select,wanted){
             if(!validFirstPersonHands(next)){next.forEach(releaseEditorHand);throw Error('Invalid hand appearance');}
             replaceEditorHands(next);
             asset=loaded;editorCharacter=requested;characterSelect.value=requested;
-            status.textContent='캐릭터 외형 적용 완료';
+            rebuildParts();
+            status.textContent=loaded.scene.userData.unmappedFingerJoints?.length?'캐릭터 외형 적용 완료 · 원본 메시가 없는 관절은 편집할 수 없습니다.':'캐릭터 외형 적용 완료';
             return true;
           }catch(error){
             if(serial!==editorCharacterSerial)return false;
