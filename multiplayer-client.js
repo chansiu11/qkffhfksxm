@@ -1,6 +1,7 @@
 /* Realtime bridge for the supplied Three.js game. No changes to map geometry or PC/mobile controls. */
 (function () {
   'use strict';
+  const characterNames=Object.freeze({jett:'제트',sage:'세이지',omen:'오멘',reyna:'레이나',chamber:'체임버',cypher:'사이퍼',kayo:'케이오',viper:'바이퍼',sova:'소바',raze:'레이즈'});
   const MP = {
     active: false, started: false, myId: null, socket: null, api: null,
     state: null, room: null, lastLife: null, lastRound: 0, lastSent: 0, lastSpike: null, spikePlanter:null,
@@ -256,6 +257,7 @@
         case 'map_prepare': {
           const pending={id:data.id,map:data.map,apply:null};
           this.preparedMapStart=pending;
+          const picker=document.getElementById('room-character-select');if(picker)picker.disabled=true;
           this.failedGeometryRoom=null;
           window.MatchMapLoading?.show(data.map);
           this.status('3D 맵을 준비하는 중…');
@@ -269,6 +271,7 @@
             this.send({type:'map_prepare_failed',id:pending.id});
             this.preparedMapStart=null;
             window.MatchMapLoading?.hide();
+            const picker=document.getElementById('room-character-select');if(picker)picker.disabled=!!this.room?.started;
             this.status('3D 맵 준비 실패 · '+error.message,true);
           });
           break;
@@ -277,6 +280,7 @@
           if(this.preparedMapStart?.id===data.id||!this.preparedMapStart){
             this.preparedMapStart=null;
             window.MatchMapLoading?.hide();
+            const picker=document.getElementById('room-character-select');if(picker)picker.disabled=!!this.room?.started;
             this.status(data.message||'맵 로딩이 취소되었습니다.',true);
           }
           break;
@@ -505,6 +509,24 @@
       a.roomState.isHost = room.host === this.myId;
       const me = room.players.find(p => p.id === this.myId);
       if (me) a.roomState.playerSide = me.team;
+      const characterSelect=document.getElementById('room-character-select');
+      const characterCurrent=document.getElementById('room-character-current');
+      if(characterSelect){
+        const taken=new Set(room.players.filter(p=>p.id!==this.myId).map(p=>p.character));
+        const options=Object.entries(characterNames).map(([id,label])=>{
+          const option=new Option(label+(taken.has(id)?' · 선택됨':''),id);
+          option.disabled=taken.has(id);return option;
+        });
+        characterSelect.replaceChildren(new Option('랜덤 선택','random'),...options);
+        characterSelect.value=me?.character||'random';
+        characterSelect.disabled=!me||!!room.started||!!this.preparedMapStart;
+        characterSelect.onchange=()=>{
+          const choice=characterSelect.value;
+          characterSelect.value=me?.character||'random';
+          if(!this.send({type:'set_character',character:choice}))this.status('캐릭터 변경 전송 실패',true);
+        };
+      }
+      if(characterCurrent)characterCurrent.textContent=me?.character?'내 캐릭터: '+(characterNames[me.character]||me.character):'자동 배정 중…';
       const codeEl = document.getElementById('lobby-code-display');
       if (codeEl) codeEl.textContent = room.code;
       const full=document.getElementById('lobby-full-code');
@@ -535,7 +557,7 @@
             avatar.textContent = p ? String(i + 1).padStart(2, '0') : '+';
             const name = document.createElement('span');
             name.className = 'room-slot-name';
-            name.textContent = p ? p.name : '빈 자리';
+            name.textContent = p ? p.name+(p.character&&characterNames[p.character]?' · '+characterNames[p.character]:'') : '빈 자리';
             row.append(avatar, name);
             if (p && (p.id === this.myId || p.id === room.host)) {
               const badge = document.createElement('span');

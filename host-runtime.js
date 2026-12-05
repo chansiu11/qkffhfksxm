@@ -1,7 +1,7 @@
 /* Dedicated browser worker: uses the same room engine as Render. */
 'use strict';
 self.window=self;
-importScripts('lotus-doors.js?v=rotation-audio3','match-plans.js?v=audio22','config.js?v=lotus-map1','shotgun-pellets.js','shooting-spread.js?v=weapon-leg-values2','melee-rules.js','server/room-core.js?v=match-final-audio2');
+importScripts('lotus-doors.js?v=rotation-audio3','match-plans.js?v=audio22','config.js?v=lotus-map1','shotgun-pellets.js','shooting-spread.js?v=weapon-leg-values2','melee-rules.js','server/room-core.js?v=character-select1');
 self.module={exports:{}};
 importScripts('server/hit-registry.js?v=remote-pose-sync');
 const registry=self.module.exports;
@@ -120,7 +120,7 @@ onmessage=ev=>{
     if (useAscentMesh && modelMaps.includes(c.room?.map) && data.type==='start' && c.room.host===c.id && !c.room.started) {
       beginMapStart(c,data);return;
     }
-    if(pendingMapStart && c.room===pendingMapStart.room && ['set_map','set_mode','team','leave'].includes(data.type)){
+    if(pendingMapStart && c.room===pendingMapStart.room && ['set_map','set_mode','team','set_character','leave'].includes(data.type)){
       if(data.type==='leave'||(c.id===pendingMapStart.host.id&&['set_map','set_mode'].includes(data.type)))cancelMapStart('방 설정 또는 참가자가 변경되었습니다. 다시 시작해 주세요.');
       else return;
     }

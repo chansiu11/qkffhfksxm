@@ -49,9 +49,20 @@ function clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }
 function finite(v, lo, hi, fallback) { return typeof v === 'number' && Number.isFinite(v) ? clamp(v, lo, hi) : fallback; }
 function otherTeam(t) { return t === 'attack' ? 'defense' : 'attack'; }
 function roomUsers(r) { return [...r.players.values()]; }
+const characterIds=Object.freeze(['jett','sage','omen','reyna','chamber','cypher','kayo','viper','sova','raze']);
+function availableCharacters(r,id) {
+  const used=new Set(roomUsers(r).filter(p=>p.id!==id).map(p=>p.character));
+  return characterIds.filter(character=>!used.has(character));
+}
+function randomCharacter(r,id,previous) {
+  const available=availableCharacters(r,id);
+  const alternatives=available.filter(character=>character!==previous);
+  const choices=alternatives.length?alternatives:available;
+  return choices[Math.floor(Math.random()*choices.length)]||previous||null;
+}
 function emitRoom(r, m) { for (const p of r.players.values()) send(p.client, m); }
 function lobbyInfo(r) { return { mode:r.mode,map:r.map,mapGeometry:ground.geometryVersion?.(r.map), code: r.code, host: r.host, winRounds: r.winRounds, started: r.started, phase: r.phase, hostMode:!!r.hostMode, hostRun:r.hostMode?r.hostRun:null,
-  players: roomUsers(r).map(p => ({ id: p.id, name: p.name, team: p.team, online: !!p.client, direct:!!p.direct })) }; }
+  players: roomUsers(r).map(p => ({ id: p.id, name: p.name, team: p.team, character:p.character||null, online: !!p.client, direct:!!p.direct })) }; }
 function broadcastLobby(r) { emitRoom(r, { type: 'lobby', room: lobbyInfo(r) }); }
 function notify(c, message) { send(c, { type: 'error', message }); }
 function dropDefeatedWeapon(r,p){
@@ -127,6 +138,7 @@ function createRoom(c, msg) {
   const nickname=typeof msg.name==='string'?normalizeNickname(msg.name.slice(0,128)):'';
   const p = { id: c.id, client: c, name: nickname || `PLAYER ${r.players.size + 1}`, team, credits: 800,
     sessionToken: crypto.randomBytes(24).toString('hex'), disconnectedAt: 0, rejoinTimer: null };
+  p.character=randomCharacter(r,p.id);
   spawn(p, r.players.size,r.map);
   r.players.set(c.id, p);
   c.room = r;
@@ -446,6 +458,19 @@ function receive(c,m) {
     const door=r.objects?.[m.id];
     if (r.started && p.alive && ['buy','combat','planted'].includes(r.phase) && item?.switchAt && door?.hp>0 &&
         Math.hypot(p.x-item.switchAt[0],p.z-item.switchAt[1])<=3) door.closed=true;
+    return;
+  }
+  if(m.type==='set_character'){
+    if(r.started)return;
+    const available=availableCharacters(r,p.id);
+    const choice=m.character==='random'?randomCharacter(r,p.id,p.character):m.character;
+    if(!available.includes(choice)){
+      notify(c,'다른 참가자가 이미 선택한 캐릭터입니다.');
+      send(c,{type:'lobby',room:lobbyInfo(r)});
+      return;
+    }
+    if(p.character!==choice){p.character=choice;broadcastLobby(r);}
+    else send(c,{type:'lobby',room:lobbyInfo(r)});
     return;
   }
   if(m.type==='set_mode'){
