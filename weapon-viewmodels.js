@@ -817,8 +817,18 @@
       const depth=T.MathUtils.clamp(-wristSocket.z*.7-armShift.z,.25,.55);
       const halfHeight=depth*Math.tan(T.MathUtils.degToRad(camera.fov/2));
       const halfWidth=halfHeight*camera.aspect;
-      const edge=values?.[7];
-      if(edge==='left'||edge==='right'){
+      // Default to an outward diagonal; retain explicit edge settings from older poses.
+      const edge=values?.[7]??'auto';
+      if(edge==='auto'||edge==='bottom-left'||edge==='bottom-right'){
+        const sign=edge==='bottom-left'?-1:edge==='bottom-right'?1:side;
+        // Anchor well outside the frustum so the entire cut end stays off-screen.
+        // Keep the wrist socket fixed and stretch only along the forearm axis.
+        takeoff.set(
+          sign*(halfWidth*1.55+.08)+T.MathUtils.clamp(armShift.x,-.06,.06),
+          -halfHeight*1.12-.05+T.MathUtils.clamp(armShift.y,-.06,.06),
+          -depth
+        );
+      }else if(edge==='left'||edge==='right'){
         const sign=edge==='left'?-1:1;
         takeoff.set(
           sign*(halfWidth+.10+T.MathUtils.clamp(sign*armShift.x,-.045,.045)),
