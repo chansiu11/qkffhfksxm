@@ -10,6 +10,9 @@ const from=html.indexOf('function retargetVisualClips(');
 const to=html.indexOf('function loadCharacterVisual(',from);
 assert.ok(from>=0&&to>from);
 const retarget=html.slice(from,to);
+const fingerStart=html.indexOf('const fingerRestCorrections=');
+assert.ok(fingerStart>=0&&fingerStart<from);
+const fingerSource=html.slice(fingerStart,from);
 const baseFrom=html.indexOf('let characterAsset;');
 const baseTo=html.indexOf('// Cosmetic character assets',baseFrom);
 const poseFrom=html.indexOf('function applyCharacterCarryPreview(');
@@ -42,7 +45,7 @@ async function main(){
   page.setDefaultTimeout(120000);
   await page.goto('http://127.0.0.1:'+server.address().port+'/');
   await page.addScriptTag({path:path.join(root,'node_modules/three/examples/js/utils/SkeletonUtils.js')});
-  await page.addScriptTag({content:baseSource+'\n'+retarget+'\n'+handsSource+'\n'+poseSource+'\nwindow.loadCharacterAsset=loadCharacterAsset;window.retargetVisualClips=retargetVisualClips;window.buildFirstPersonHands=buildFirstPersonHands;window.applyCharacterCarryPreview=applyCharacterCarryPreview;'});
+  await page.addScriptTag({content:baseSource+'\n'+fingerSource+'\n'+retarget+'\n'+handsSource+'\n'+poseSource+'\nwindow.loadCharacterAsset=loadCharacterAsset;window.applyFingerRestCorrections=applyFingerRestCorrections;window.retargetVisualClips=retargetVisualClips;window.buildFirstPersonHands=buildFirstPersonHands;window.applyCharacterCarryPreview=applyCharacterCarryPreview;'});
   const result=await page.evaluate(async ids=>{
    const THREE=window.THREE;
    const loader=new THREE.GLTFLoader();
@@ -67,6 +70,19 @@ async function main(){
        for(const m of [].concat(obj.material||[]))if(m.map?.image)textured++;
       }
      });
+     model.updateMatrixWorld(true);
+     const skinMatrices=[];
+     model.traverse(o=>{
+      if(o.isSkinnedMesh)skinMatrices.push({mesh:o,before:o.skeleton.bones.map((bone,i)=>bone.matrixWorld.clone().multiply(o.skeleton.boneInverses[i]))});
+     });
+     const fixedFingers=window.applyFingerRestCorrections(model,id);
+     if(fixedFingers!==(id==='raze'?27:30))throw Error('Unexpected finger correction count: '+fixedFingers);
+     let restError=0;
+     for(const {mesh,before} of skinMatrices)mesh.skeleton.bones.forEach((bone,i)=>{
+      const after=bone.matrixWorld.clone().multiply(mesh.skeleton.boneInverses[i]);
+      after.elements.forEach((v,k)=>{restError=Math.max(restError,Math.abs(v-before[i].elements[k]));});
+     });
+     if(!Number.isFinite(restError)||restError>1e-5)throw Error('Rest skin changed: '+restError);
      const clips=window.retargetVisualClips(source,model);
      let hands=null;
      if(id!=='training_bot'){
@@ -119,7 +135,7 @@ async function main(){
      const pixels=new Uint8Array(180*180*4);gl.readPixels(0,0,180,180,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
      let drawn=0;
      for(let i=0;i<pixels.length;i+=4)if(Math.abs(pixels[i]-pixels[0])+Math.abs(pixels[i+1]-pixels[1])+Math.abs(pixels[i+2]-pixels[2])>12)drawn++;
-     rows.push({id,bones,meshes,textured,idleTracks:clip.tracks.length,motions,hands,carryLayers,drawn});
+     rows.push({id,bones,meshes,textured,idleTracks:clip.tracks.length,motions,hands,carryLayers,fixedFingers,restError,drawn});
      mixer.stopAllAction();mixer.uncacheRoot(model);
      const geometries=new Set(),materials=new Set(),textures=new Set();
      model.traverse(o=>{if(o.geometry)geometries.add(o.geometry);for(const m of [].concat(o.material||[])){materials.add(m);for(const value of Object.values(m))if(value?.isTexture)textures.add(value);}});
