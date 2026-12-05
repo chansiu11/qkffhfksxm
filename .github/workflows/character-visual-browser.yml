@@ -18,6 +18,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm install --no-save --package-lock=false playwright@1.51.1
+      - run: npm install --no-save --package-lock=false playwright@1.51.1 three@0.128.0
       - run: npx playwright install --with-deps chromium
       - run: node tests/character-visual-browser.cjs

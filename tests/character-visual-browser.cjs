@@ -10,6 +10,10 @@ const from=html.indexOf('function retargetVisualClips(');
 const to=html.indexOf('function loadCharacterVisual(',from);
 assert.ok(from>=0&&to>from);
 const retarget=html.slice(from,to);
+const handsFrom=html.indexOf('function buildFirstPersonHands(');
+const handsTo=html.indexOf('// Only the current character',handsFrom);
+assert.ok(handsFrom>=0&&handsTo>handsFrom);
+const handsSource=html.slice(handsFrom,handsTo);
 const ids=['jett','sage','omen','reyna','chamber','cypher','kayo','viper','sova','raze','training_bot'];
 async function main(){
  const server=http.createServer((req,res)=>{
@@ -30,7 +34,8 @@ async function main(){
   const page=await browser.newPage();
   page.setDefaultTimeout(120000);
   await page.goto('http://127.0.0.1:'+server.address().port+'/');
-  await page.addScriptTag({content:retarget+'\nwindow.retargetVisualClips=retargetVisualClips;'});
+  await page.addScriptTag({path:path.join(root,'node_modules/three/examples/js/utils/SkeletonUtils.js')});
+  await page.addScriptTag({content:retarget+'\n'+handsSource+'\nwindow.retargetVisualClips=retargetVisualClips;window.buildFirstPersonHands=buildFirstPersonHands;'});
   const result=await page.evaluate(async ids=>{
    const THREE=window.THREE;
    const loader=new THREE.GLTFLoader();
@@ -38,7 +43,7 @@ async function main(){
    const idle=base.animations.find(clip=>clip.name==='Idle');
    if(!idle)throw Error('Original idle clip missing');
    const motionNames=['Idle','Walk','Run','Strafe','Crouch'];
-   const source={scene:base.scene,clips:new Map(base.animations.filter(clip=>motionNames.includes(clip.name)).map(clip=>[clip.name,clip]))};
+   const source={scene:base.scene,clips:new Map(base.animations.filter(clip=>[...motionNames,'GripL','GripR'].includes(clip.name)).map(clip=>[clip.name,clip]))};
    for(const name of motionNames)if(!source.clips.has(name))throw Error('Original clip missing: '+name);
    const renderer=new THREE.WebGLRenderer({preserveDrawingBuffer:true,antialias:false});
    renderer.setSize(180,180,false);
@@ -58,6 +63,19 @@ async function main(){
       }
      });
      const clips=window.retargetVisualClips(source,model);
+     let hands=null;
+     if(id!=='training_bot'){
+      const groups=window.buildFirstPersonHands({scene:model,clips}, {forward:.019,inward:-.009,along:-.005,angle:.42});
+      hands=groups.map(hand=>{
+       const meshes=hand.children.filter(o=>o.isMesh);
+       const vertices=meshes.reduce((sum,o)=>sum+o.geometry.attributes.position.count,0);
+       const textured=meshes.some(o=>o.material.map?.image&&o.geometry.attributes.uv?.count===o.geometry.attributes.position.count);
+       const finite=meshes.every(o=>Array.from(o.geometry.attributes.position.array).every(Number.isFinite));
+       const metadata=[hand.userData.wrist,hand.userData.palmDirection,hand.userData.palmNormal,hand.userData.gripCenter,hand.userData.gripFrame].every(v=>v?.toArray().every(Number.isFinite));
+       for(const root of [hand,hand.forearm])root?.traverse(o=>{o.geometry?.dispose();o.material?.dispose();});
+       return {vertices,textured,finite,metadata};
+      });
+     }
      const clip=clips.get('Idle');
      if(!clip?.tracks.length)throw Error('No idle animation tracks');
      const mixer=new THREE.AnimationMixer(model);
@@ -89,7 +107,7 @@ async function main(){
      const pixels=new Uint8Array(180*180*4);gl.readPixels(0,0,180,180,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
      let drawn=0;
      for(let i=0;i<pixels.length;i+=4)if(Math.abs(pixels[i]-pixels[0])+Math.abs(pixels[i+1]-pixels[1])+Math.abs(pixels[i+2]-pixels[2])>12)drawn++;
-     rows.push({id,bones,meshes,textured,idleTracks:clip.tracks.length,motions,drawn});
+     rows.push({id,bones,meshes,textured,idleTracks:clip.tracks.length,motions,hands,drawn});
      mixer.stopAllAction();mixer.uncacheRoot(model);
      const geometries=new Set(),materials=new Set(),textures=new Set();
      model.traverse(o=>{if(o.geometry)geometries.add(o.geometry);for(const m of [].concat(o.material||[])){materials.add(m);for(const value of Object.values(m))if(value?.isTexture)textures.add(value);}});
@@ -108,6 +126,7 @@ async function main(){
   for(const row of result.rows){
    assert.ok(!row.error,row.id+': '+row.error);
    assert.ok(row.bones>=51&&row.meshes>0&&row.textured>0&&row.idleTracks>0&&row.drawn>100,row.id+': '+JSON.stringify(row));
+   if(row.id!=='training_bot')assert.ok(row.hands?.length===2&&row.hands.every(h=>h.vertices>0&&h.textured&&h.finite&&h.metadata),row.id+' first-person hands: '+JSON.stringify(row.hands));
   }
   assert.equal(result.rows.length,11);
   for(const map of result.maps)assert.ok(map.width>0&&map.height>0,map.id);
