@@ -5,6 +5,7 @@ const vm=require('node:vm');
 const path=require('node:path');
 const root=path.resolve(__dirname,'..');
 const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
+const modelFiles=JSON.parse(html.match(/const characterModelFiles=Object\.freeze\((\{[^\n]+\})\);/)[1]);
 const script=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>m[1]).find(s=>s.includes('window.MatchMapLoading='));
 assert.ok(script,'loading UI script found');
 function fixture(){
@@ -42,7 +43,7 @@ test('confirmed preparation stays visible and reports waiting status',()=>{
 });
 test('all character files and selection UI exist',()=>{
  for(const id of ['jett','sage','omen','reyna','chamber','cypher','kayo','viper','sova','raze','training_bot']){
-  assert.ok(fs.statSync(path.join(root,'assets/characters',id+(id==='training_bot'?'_rigged.glb':'_rigged_repainted.glb'))).size>0);
+  assert.ok(fs.statSync(path.join(root,'assets/characters',modelFiles[id])).size>0);
  }
  for(const id of ['room-character-select','range-character-dialog','range-character-preview','range-character-choice']){
   assert.ok(html.includes('id="'+id+'"'));
@@ -85,7 +86,7 @@ test('uploaded GLB rigs match the actual Three.js runtime naming rules',()=>{
  assert.equal(required.length,51);
  const incompatible=[];
  for(const id of ['jett','sage','omen','reyna','chamber','cypher','kayo','viper','sova','raze','training_bot']){
-  const model=readGlb(path.join(root,'assets/characters',id+(id==='training_bot'?'_rigged.glb':'_rigged_repainted.glb')));
+  const model=readGlb(path.join(root,'assets/characters',modelFiles[id]));
   const nodes=model.nodes||[],skins=model.skins||[];
   assert.ok(skins.length,id+' skin');
   const joints=new Set(skins.flatMap(s=>s.joints||[]));
@@ -204,7 +205,7 @@ test('finger joints are distinct and connected to the corresponding hand',()=>{
  const ids=['legacy','jett','sage','omen','reyna','chamber','cypher','kayo','viper','sova','raze','training_bot'];
  const issues=[];
  for(const id of ids){
-  const filename=id==='legacy'?'kayo-grip.glb':id+(id==='training_bot'?'_rigged.glb':'_rigged_repainted.glb');
+  const filename=id==='legacy'?'kayo-grip.glb':modelFiles[id];
   const file=path.join(root,'assets/characters',filename);
   const model=readGlb(file),buffer=fs.readFileSync(file),nodes=model.nodes;
   const bin=20+buffer.readUInt32LE(12)+8;
