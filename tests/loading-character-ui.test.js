@@ -42,7 +42,7 @@ test('confirmed preparation stays visible and reports waiting status',()=>{
 });
 test('all character files and selection UI exist',()=>{
  for(const id of ['jett','sage','omen','reyna','chamber','cypher','kayo','viper','sova','raze','training_bot']){
-  assert.ok(fs.statSync(path.join(root,'assets/characters',id+'_rigged.glb')).size>0);
+  assert.ok(fs.statSync(path.join(root,'assets/characters',id+(id==='training_bot'?'_rigged.glb':'_rigged_repainted.glb'))).size>0);
  }
  for(const id of ['room-character-select','range-character-dialog','range-character-preview','range-character-choice']){
   assert.ok(html.includes('id="'+id+'"'));
@@ -85,7 +85,7 @@ test('uploaded GLB rigs match the actual Three.js runtime naming rules',()=>{
  assert.equal(required.length,51);
  const incompatible=[];
  for(const id of ['jett','sage','omen','reyna','chamber','cypher','kayo','viper','sova','raze','training_bot']){
-  const model=readGlb(path.join(root,'assets/characters',id+'_rigged.glb'));
+  const model=readGlb(path.join(root,'assets/characters',id+(id==='training_bot'?'_rigged.glb':'_rigged_repainted.glb')));
   const nodes=model.nodes||[],skins=model.skins||[];
   assert.ok(skins.length,id+' skin');
   const joints=new Set(skins.flatMap(s=>s.joints||[]));
@@ -204,7 +204,7 @@ test('finger joints are distinct and connected to the corresponding hand',()=>{
  const ids=['legacy','jett','sage','omen','reyna','chamber','cypher','kayo','viper','sova','raze','training_bot'];
  const issues=[];
  for(const id of ids){
-  const filename=id==='legacy'?'kayo-grip.glb':id+'_rigged.glb';
+  const filename=id==='legacy'?'kayo-grip.glb':id+(id==='training_bot'?'_rigged.glb':'_rigged_repainted.glb');
   const file=path.join(root,'assets/characters',filename);
   const model=readGlb(file),buffer=fs.readFileSync(file),nodes=model.nodes;
   const bin=20+buffer.readUInt32LE(12)+8;
