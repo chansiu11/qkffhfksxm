@@ -4053,10 +4053,42 @@ window.setModeMaps=function(mode,select,wanted){
         ares:aresPartDefaults,
         odin:odinPartDefaults
       };
+      // Character-specific first-person cosmetic presets; keep original rigs and shared ADS values intact.
+      const jettFirstPersonParts={
+        "knife":{"handL":[0.031,-0.024,0.131,-25,-8,-9,1.5],"forearmL":[-0.197,0.007,-0.077,41,0,3,1,"bottom"],"forearmR":[-0.013,0.059,0,-26,-22,-4,1,129],"weapon":[0.039,-0.007,0.009,-34,-14,-8,1.3],"handR":[-0.058,-0.037,0,15,-5,4,1.5],"Thumb1L":[-0.006,-0.025,0.024,-17,-22,7,1],"Thumb2L":[0,0,0,-14,-16,-14,1],"Index1L":[0.009,-0.031,0.007,7,17,0,1],"Middle1L":[0,-0.013,0.007,23,-12,-31,1],"Ring1L":[0,0,0,0,-19,-34,1],"Pinky1L":[0,0,0,-3,17,-36,1]},
+        "classic":{"weapon":[-0.015,-0.013,-0.007,4,-20,7,1.26],"forearmL":[-0.053,0.07,0.085,89,-66,28,1,"bottom"],"forearmR":[-0.252,0.026,0.018,124,15,-24,1,"bottom"],"Thumb1L":[0.013,-0.007,0,13,4,-15,1],"Thumb2L":[0,0,0,-1,-52,-39,1],"Index1L":[0,0,0,0,27,-12,1],"Index2L":[0,0,0,7,-3,0,1],"Thumb1R":[0.022,-0.02,0.02,17,54,0,1],"Thumb2R":[-0.002,0.002,-0.016,-17,-17,63,1],"Index1R":[0,0,-0.007,0,-17,33,1],"handR":[-0.064,0.103,0.199,26,38,-74,1.5],"handL":[-0.127,0.109,0.053,-11,-7,-59,1.5]},
+        "shorty":{"forearmL":[0,-0.018,0,0,0,0,1],"forearmR":[-0.031,-0.12,-0.047,1,5,-1,1,"bottom"],"handR":[-0.219,0.074,0.147,-13,-22,54,1],"weapon":[0.236,0.05,0.254,5,-20,7,1.23],"handL":[-0.3,0.114,0.172,0,0,-69,1]},
+        "frenzy":{"weapon":[-0.015,-0.013,-0.007,4,-20,7,1.26],"forearmL":[-0.053,0.07,0.085,89,-66,28,1,"bottom"],"forearmR":[-0.252,0.026,0.018,124,15,-24,1,"bottom"],"Thumb1L":[0.013,-0.007,0,13,4,-15,1],"Thumb2L":[0,0,0,-1,-52,-39,1],"Index1L":[0,0,0,0,27,-12,1],"Index2L":[0,0,0,7,-3,0,1],"Thumb1R":[0.022,-0.02,0.02,17,54,0,1],"Thumb2R":[-0.002,0.002,-0.016,-17,-17,63,1],"Index1R":[0,0,-0.007,0,-17,33,1],"handR":[-0.105,0.14,0.191,17,35,-74,1.5],"handL":[-0.138,0.125,0.053,-11,-7,-59,1.5]},
+        "ghost":{"weapon":[-0.015,-0.013,-0.007,4,-20,7,1.26],"forearmL":[-0.053,0.07,0.085,89,-66,28,1,"bottom"],"forearmR":[-0.252,0.026,0.018,124,15,-24,1,"bottom"],"Thumb1L":[0.013,-0.007,0,13,4,-15,1],"Thumb2L":[0,0,0,-1,-52,-39,1],"Index1L":[0,0,0,0,27,-12,1],"Index2L":[0,0,0,7,-3,0,1],"Thumb1R":[0.022,-0.02,0.02,17,54,0,1],"Thumb2R":[-0.002,0.002,-0.016,-17,-17,63,1],"Index1R":[0,0,-0.007,0,-17,33,1],"handL":[-0.131,0.048,0.057,-11,-7,-59,1.5],"handR":[-0.116,0.033,0.23,17,24,-74,1.5]},
+        "sheriff":{"weapon":[-0.015,-0.013,-0.007,4,-20,7,1.26],"forearmL":[-0.053,0.07,0.085,89,-66,28,1,"bottom"],"forearmR":[-0.252,0.026,0.018,124,15,-24,1,"bottom"],"Thumb1L":[0.013,-0.007,0,13,4,-15,1],"Thumb2L":[0,0,0,-1,-52,-39,1],"Index1L":[0,0,0,0,27,-12,1],"Index2L":[0,0,0,7,-3,0,1],"Thumb1R":[0.022,-0.02,0.02,17,54,0,1],"Thumb2R":[-0.002,0.002,-0.016,-17,-17,63,1],"Index1R":[0,0,-0.007,0,-17,33,1],"handL":[-0.131,0.048,0.057,-11,-7,-59,1.5],"handR":[-0.116,0.033,0.23,17,24,-74,1.5]},
+        "bandit":{"weapon":[-0.015,-0.013,-0.007,4,-20,7,1.26],"forearmL":[-0.053,0.07,0.085,89,-66,28,1,"bottom"],"forearmR":[-0.252,0.026,0.018,124,15,-24,1,"bottom"],"Thumb1L":[0.013,-0.007,0,13,4,-15,1],"Thumb2L":[0,0,0,-1,-52,-39,1],"Index1L":[0,0,0,0,27,-12,1],"Index2L":[0,0,0,7,-3,0,1],"Thumb1R":[0.022,-0.02,0.02,17,54,0,1],"Thumb2R":[-0.002,0.002,-0.016,-17,-17,63,1],"Index1R":[0,0,-0.007,0,-17,33,1],"handL":[-0.131,0.118,0.057,-11,-7,-59,1.5],"handR":[-0.12,0.142,0.171,17,24,-74,1.5]},
+        "stinger":{"handL":[-0.258,0.114,0.3,4,-38,-76,1.5],"handR":[-0.182,0.099,0.195,-7,-5,56,1.19],"weapon":[0.252,0.077,0.247,5,-21,8,1.3],"forearmR":[-0.048,-0.103,-0.048,0,0,30,1,137],"Pinky1R":[0,0,0,11,-14,32,1],"Pinky2R":[0,0,0,0,-8,38,1],"Ring1R":[0,0,0,18,4,38,1],"Middle1R":[0,0,0,28,14,1,1],"Middle2R":[0,0,0,180,-83,180,1],"Index1R":[0,0,0,20,20,20,1],"Thumb1R":[0,0,-0.007,-25,12,37,1],"Thumb2R":[0,0,0,21,39,0,1],"Thumb1L":[0,0,0,0,-9,0,1],"Thumb2L":[0,0,0,-28,12,-59,1]},
+        "spectre":{"weapon":[0.149,0.072,0.196,5,-18,7,1.3],"handR":[-0.175,0.077,0.164,7,-32,64,1.19],"handL":[-0.23,0.059,0.177,0,-1,-56,1.29],"forearmR":[-0.155,-0.094,-0.162,0,0,35,1,"bottom"],"Index1R":[0,0.007,0,21,-11,28,1],"Middle1R":[0,0,0,16,0,41,1],"Ring1R":[0,0,0,21,0,26,1],"Pinky1R":[0,0,0,16,1,42,1],"Index1L":[0,0,0,0,0,5,1],"Thumb1R":[0,-0.022,0.007,-24,21,63,1],"Thumb2R":[0,0,0,13,25,33,1],"Thumb1L":[0.004,-0.022,-0.007,30,0,-54,1]},
+        "bucky":{"weapon":[0.164,0.074,0.177,6,-21,8,1.5],"handR":[-0.175,0.099,0.186,-3,-4,58,0.92],"handL":[-0.252,0.02,0.291,0,0,-74,1.21],"forearmR":[-0.094,-0.136,-0.004,39,-20,14,1,"bottom"]},
+        "judge":{"weapon":[0.166,0.052,0.177,2,-21,5,1.5],"handR":[-0.094,0.066,0.096,-22,-22,70,1.05],"handL":[0.009,0,-0.3,0,0,0,1],"forearmL":[-0.002,0,0.004,0,0,0,1],"forearmR":[0,0,-0.252,21,0,-1,1,"bottom"]},
+        "bulldog":{"weapon":[0.142,0.04,0.147,4,-21,5,1.35],"handR":[-0.112,0.033,0.09,0,-18,45,1],"forearmR":[-0.16,-0.195,-0.024,-9,-4,24,0.99,"bottom"],"handL":[-0.208,0.072,0.094,-3,-17,-55,1],"Thumb1L":[0,0,0,0,0,-17,1],"Thumb3L":[0,0,0,0,-63,-46,1]},
+        "guardian":{"weapon":[0.186,0.073,0.236,7,-23,9,1.5],"handR":[-0.21,0.085,0.201,0,13,24,0.95],"handL":[-0.3,0.092,0.223,-16,1,-49,1.06],"forearmR":[-0.105,-0.25,-0.037,0,0,0,1,"bottom"]},
+        "vandal":{"weapon":[0.174,0.069,0.177,2,-19,5,1.34],"handL":[-0.252,0.002,0.291,0,0,-74,1.21],"Thumb1L":[0,0,0,14,16,-32,1],"Thumb1R":[0,-0.011,0,-34,5,20,1],"Thumb2R":[0,0,0,12,29,33,1],"Index1R":[0,0,0,13,5,67,1],"Index2L":[0,0,0,0,0,1,1],"Index2R":[0,0,0,0,0,-72,1],"Middle1R":[0,0,0,46,-1,30,1],"Middle2R":[0,0,0,0,0,-89,1],"Thumb2L":[0,0,0,-8,-30,-67,1],"Index1L":[-0.007,0.039,-0.002,4,-1,-32,1],"handR":[-0.147,0.123,0.155,-13,-12,58,0.92],"forearmR":[-0.114,-0.116,-0.092,32,-20,14,1,"bottom"]},
+        "phantom":{"weapon":[0.174,0.069,0.177,2,-19,5,1.34],"handL":[-0.252,0.002,0.291,0,0,-74,1.21],"Thumb1L":[0,0,0,14,16,-32,1],"Thumb1R":[0,-0.011,0,-34,5,20,1],"Thumb2R":[0,0,0,12,29,33,1],"Index1R":[0,0,0,13,5,67,1],"Index2L":[0,0,0,0,0,1,1],"Index2R":[0,0,0,0,0,-72,1],"Middle1R":[0,0,0,46,-1,30,1],"Middle2R":[0,0,0,0,0,-89,1],"Thumb2L":[0,0,0,-8,-30,-67,1],"Index1L":[-0.007,0.039,-0.002,4,-1,-32,1],"handR":[-0.147,0.103,0.182,-13,-12,58,0.92],"forearmR":[-0.114,-0.118,-0.092,32,-20,14,1,"bottom"]},
+        "marshal":{"weapon":[0.174,0.069,0.177,2,-19,5,1.34],"handR":[-0.169,0.099,0.217,-13,1,45,0.92],"handL":[-0.212,0.022,0.291,0,0,-74,1.21],"forearmR":[-0.263,-0.228,-0.099,39,-20,14,1,"bottom"],"Thumb1R":[0,0,0,0,21,0,1]},
+        "outlaw":{"weapon":[0.174,0.069,0.177,2,-19,5,1.34],"handR":[-0.169,0.099,0.217,-13,1,45,0.92],"handL":[-0.212,0.022,0.291,0,0,-74,1.21],"forearmR":[-0.263,-0.228,-0.099,39,-20,14,1,"bottom"],"Thumb1R":[0,0,0,0,21,0,1]},
+        "operator":{"weapon":[0.116,0.071,0.142,2,-19,6,1.34],"handR":[-0.138,0.145,0.151,-33,-7,58,0.73],"handL":[-0.252,0.002,0.291,0,0,-74,1.21],"forearmR":[-0.09,-0.055,-0.184,58,5,-1,0.97,"bottom"]},
+        "warden":{"weapon":[0.174,0.069,0.177,2,-19,5,1.34],"handL":[-0.252,0.002,0.291,0,0,-74,1.21],"Thumb1L":[0,0,0,14,16,-32,1],"Thumb1R":[0,-0.011,0,-21,5,47,1],"Thumb2R":[0,0,0,12,29,33,1],"Index1R":[0,0,0,13,5,67,1],"Index2L":[0,0,0,0,0,1,1],"Index2R":[0,0,0,0,0,-72,1],"Middle1R":[0,0,0,46,-1,30,1],"Middle2R":[0,0,0,0,0,-89,1],"Thumb2L":[0,0,0,-8,-30,-67,1],"Index1L":[-0.007,0.039,-0.002,4,-1,-32,1],"handR":[-0.138,0.09,0.182,-13,-25,35,0.92],"forearmR":[-0.162,-0.175,-0.092,32,-20,14,0.89,"bottom"]},
+        "ares":{"weapon":[0.116,0.058,0.117,6,-19,7,1.46],"handR":[-0.085,0.107,0.197,50,-21,172,0.73],"handL":[-0.252,-0.011,0.291,0,0,-74,1.21],"forearmR":[-0.114,-0.175,-0.092,39,-20,14,1,"bottom"]},
+        "odin":{"weapon":[-0.096,-0.035,-0.022,6,-18,8,1.5],"handR":[-0.094,0.07,0.114,53,-17,180,0.73],"handL":[-0.252,0.002,0.291,0,0,-74,1.21],"forearmR":[-0.088,0.3,0.004,39,-20,14,1,"bottom"],"Thumb1R":[0,0,0,0,28,20,1],"Index1R":[0,0,0,-3,-16,-16,1]}
+      };
+      const temporarySharedFirstPersonCharacter='jett';
+      const firstPersonAppearanceId=id=>id&&id!=='legacy'&&temporarySharedFirstPersonCharacter?temporarySharedFirstPersonCharacter:id;
+      const editorAppearanceId=id=>new URLSearchParams(location.search).get('original-character')==='1'?id:firstPersonAppearanceId(id);
       function characterCosmeticDefaults(id,parts){
         if(!id||id==='legacy')return parts||{};
         // Offsets calibrated for the original hands are not anatomical defaults for other meshes.
-        return Object.fromEntries(Object.entries(parts||{}).filter(([key])=>!/^(Thumb|Index|Middle|Ring|Pinky)[123][LR]$/.test(key)));
+        const base=Object.fromEntries(Object.entries(parts||{}).filter(([key])=>!/^(Thumb|Index|Middle|Ring|Pinky)[123][LR]$/.test(key)));
+        if(id==='jett'){
+          const weaponId=Object.keys(weaponPartDefaults).find(key=>weaponPartDefaults[key]===parts);
+          return structuredClone({...base,...jettFirstPersonParts[weaponId]});
+        }
+        return base;
       }
       function buildFirstPersonHands(asset,settings=knifeGripDefaults,sides=['L','R'],adjustments={}) {
         return sides.map(side=>{
@@ -4320,11 +4352,12 @@ window.setModeMaps=function(mode,select,wanted){
         firstPersonCharacterId=choice;
         const generation=++firstPersonGeneration;
         firstPersonTask=(async()=>{
-          let asset=await loadCharacterVisual(choice);
+          const appearance=firstPersonAppearanceId(choice);
+          let asset=await loadCharacterVisual(appearance);
           if(generation!==firstPersonGeneration)return false;
           let hands;
           try{
-            if(!asset||choice&&asset.id!==choice)throw Error('Selected character asset unavailable');
+            if(!asset||appearance&&asset.id!==appearance)throw Error('Selected character asset unavailable');
             hands=buildFirstPersonHands(asset);
             if(!validFirstPersonHands(hands))throw Error('Invalid cosmetic hand geometry');
           }catch(error){
@@ -4338,13 +4371,13 @@ window.setModeMaps=function(mode,select,wanted){
             const parts=characterCosmeticDefaults(asset.id,weaponPartDefaults[heldId]);
             if(!parts)return null;
             try{
-              const posedHands=heldId==='knife'?[buildFirstPersonHands(asset,knifeGripDefaults,['L'],parts)[0],hands[1]]:
+              const posedHands=heldId==='knife'&&asset.id!=='jett'?[buildFirstPersonHands(asset,knifeGripDefaults,['L'],parts)[0],hands[1]]:
                 buildFirstPersonHands(asset,knifeGripDefaults,['L','R'],parts);
               if(!validFirstPersonHands(posedHands))throw Error('Invalid appearance geometry');
               return {edits:parts,hands:posedHands};
             }catch(error){console.warn('First-person appearance pose fallback:',choice,heldId,error);return {edits:parts,hands};}
           });
-          if(choice&&asset.id!==choice){firstPersonCharacterId=undefined;return false;}
+          if(appearance&&asset.id!==appearance){firstPersonCharacterId=undefined;return false;}
           return true;
         })().catch(error=>{
           if(generation===firstPersonGeneration)firstPersonCharacterId=undefined;
@@ -8412,7 +8445,7 @@ window.setModeMaps=function(mode,select,wanted){
         function draftsFor(character){
           if(!characterDrafts.has(character)){
             characterDrafts.set(character,new Map(editableWeapons.map(({id})=>[id,{
-              index:{...knifeGripDefaults},parts:structuredClone(characterCosmeticDefaults(character,weaponPartDefaults[id])),
+              index:{...knifeGripDefaults},parts:structuredClone(characterCosmeticDefaults(editorAppearanceId(character),weaponPartDefaults[id])),
               adsPosition:viewmodel.getDefaultAdsPose(id).position,adsRotation:viewmodel.getDefaultAdsPose(id).rotation
             }])));
           }
@@ -8420,7 +8453,7 @@ window.setModeMaps=function(mode,select,wanted){
         }
         let drafts=draftsFor('legacy');
         let weapon='knife', {index:settings,parts:edits}=drafts.get(weapon);
-        const defaultParts=()=>characterCosmeticDefaults(editorCharacter,weaponPartDefaults[weapon]);
+        const defaultParts=()=>characterCosmeticDefaults(editorAppearanceId(editorCharacter),weaponPartDefaults[weapon]);
         const adsValues=()=>drafts.get(weapon).adsPosition;
         const adsAngles=()=>drafts.get(weapon).adsRotation;
         function syncPoseMode(){
@@ -8511,9 +8544,10 @@ window.setModeMaps=function(mode,select,wanted){
           const serial=++editorCharacterSerial;
           status.textContent='캐릭터 외형을 불러오는 중…';
           try{
-            const loaded=await (requested==='legacy'?loadCharacterAsset():loadCharacterVisual(requested));
+            const appearance=editorAppearanceId(requested);
+            const loaded=await (appearance==='legacy'?loadCharacterAsset():loadCharacterVisual(appearance));
             if(serial!==editorCharacterSerial)return false;
-            if(!loaded||(requested!=='legacy'&&loaded.id!==requested))throw Error('Character appearance unavailable');
+            if(!loaded||(appearance!=='legacy'&&loaded.id!==appearance))throw Error('Character appearance unavailable');
             const nextDrafts=draftsFor(requested),draft=nextDrafts.get(weapon);
             const next=buildFirstPersonHands(loaded,draft.index,['L','R'],draft.parts);
             if(!validFirstPersonHands(next)){next.forEach(releaseEditorHand);throw Error('Invalid hand appearance');}
