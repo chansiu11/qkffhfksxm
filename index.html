@@ -2730,6 +2730,7 @@ window.setModeMaps=function(mode,select,wanted){
 
       // Cosmetic character assets are independent of the original first-person asset.
       const characterVisualIds=Object.freeze(['jett','sage','omen','reyna','chamber','cypher','kayo','viper','sova','raze','training_bot']);
+      const characterModelFiles=Object.freeze({"jett":"jett_texture_revised.glb","sage":"sage_texture_revised.glb","sova":"sova_texture_review.glb","viper":"viper_normal_mask_review.glb","chamber":"chamber_collar_fixed.glb","cypher":"cypher_waist_fixed.glb","kayo":"kayo_texture_revised.glb","omen":"omen_retextured_review.glb","raze":"raze_texture_revised.glb","reyna":"reyna_texture_corrected.glb","training_bot":"training_bot_rigged.glb"});
       const characterVisualAssets=new Map();
       const playableCharacterNames=Object.freeze({jett:'제트',sage:'세이지',omen:'오멘',reyna:'레이나',chamber:'체임버',cypher:'사이퍼',kayo:'케이오',viper:'바이퍼',sova:'소바',raze:'레이즈'});
       // Rest-pose digit pivots measured from each GLB's weighted vertex centers.
@@ -3640,7 +3641,7 @@ window.setModeMaps=function(mode,select,wanted){
           const task=(async()=>{
             // All playable characters use the final painted GLB with its authored rig.
             const hasFinalRig=Object.hasOwn(playableCharacterNames,id);
-            const path='assets/characters/'+id+(hasFinalRig?'_rigged_repainted.glb':'_rigged.glb');
+            const path='assets/characters/'+characterModelFiles[id];
             const [base,asset]=await Promise.all([loadCharacterAsset(),new THREE.GLTFLoader().loadAsync(path)]);
             if(!base)throw Error('Base animation unavailable');
             let skinned=false;asset.scene.traverse(o=>{if(o.isSkinnedMesh)skinned=true;});
