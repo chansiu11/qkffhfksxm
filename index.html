@@ -3638,23 +3638,17 @@ window.setModeMaps=function(mode,select,wanted){
         if(!characterVisualIds.includes(id))return loadCharacterAsset();
         if(!characterVisualAssets.has(id)){
           const task=(async()=>{
-            // Completed rigs already contain corrected skeletons and skin weights.
-            const hasFixedRig=id==='jett'||id==='sage';
-            const loader=new THREE.GLTFLoader();
-            let useFixedRig=hasFixedRig;
-            const visualTask=loader.loadAsync('assets/characters/'+id+(hasFixedRig?'_rigged_fixed.glb':'_rigged.glb')).catch(error=>{
-              if(id!=='sage'||!useFixedRig)throw error;
-              console.warn('Corrected Sage model unavailable; trying previous model:',error);
-              useFixedRig=false;
-              return loader.loadAsync('assets/characters/sage_rigged.glb');
-            });
-            const [base,asset]=await Promise.all([loadCharacterAsset(),visualTask]);
+            // All playable characters use the final painted GLB with its authored rig.
+            const hasFinalRig=Object.hasOwn(playableCharacterNames,id);
+            const path='assets/characters/'+id+(hasFinalRig?'_rigged_repainted.glb':'_rigged.glb');
+            const [base,asset]=await Promise.all([loadCharacterAsset(),new THREE.GLTFLoader().loadAsync(path)]);
             if(!base)throw Error('Base animation unavailable');
             let skinned=false;asset.scene.traverse(o=>{if(o.isSkinnedMesh)skinned=true;});
             if(!skinned)throw Error('Character has no skin');
             const model=asset.scene;
             // Never modify the corrected GLB's joint positions a second time.
-            if(!useFixedRig)applyFingerRestCorrections(model,id);
+            // Keep authored finger positions, bind matrices and weights intact.
+            if(!hasFinalRig)applyFingerRestCorrections(model,id);
             return {scene:model,clips:retargetVisualClips(base,model),cosmetic:true,id};
           })().catch(error=>{
             console.warn('Character visual fallback:',id,error);
