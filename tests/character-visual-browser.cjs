@@ -6,6 +6,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const root=path.resolve(__dirname,'..');
 const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
+const modelFiles=JSON.parse(html.match(/const characterModelFiles=Object\.freeze\((\{[^\n]+\})\);/)[1]);
 const from=html.indexOf('function retargetVisualClips(');
 const to=html.indexOf('function loadCharacterVisual(',from);
 assert.ok(from>=0&&to>from);
@@ -46,7 +47,7 @@ async function main(){
   await page.goto('http://127.0.0.1:'+server.address().port+'/');
   await page.addScriptTag({path:path.join(root,'node_modules/three/examples/js/utils/SkeletonUtils.js')});
   await page.addScriptTag({content:baseSource+'\n'+fingerSource+'\n'+retarget+'\n'+handsSource+'\n'+poseSource+'\nwindow.loadCharacterAsset=loadCharacterAsset;window.applyFingerRestCorrections=applyFingerRestCorrections;window.retargetVisualClips=retargetVisualClips;window.buildFirstPersonHands=buildFirstPersonHands;window.applyCharacterCarryPreview=applyCharacterCarryPreview;'});
-  const result=await page.evaluate(async ids=>{
+  const result=await page.evaluate(async ({ids,modelFiles})=>{
    const THREE=window.THREE;
    const loader=new THREE.GLTFLoader();
    const source=await window.loadCharacterAsset();
@@ -135,7 +136,7 @@ async function main(){
    }
    for(const id of ids){
     try{
-     const asset=await loader.loadAsync('/assets/characters/'+id+(id==='training_bot'?'_rigged.glb':'_rigged_repainted.glb'));
+     const asset=await loader.loadAsync('/assets/characters/'+modelFiles[id]);
      const model=asset.scene;
      let meshes=0,textured=0,bones=0;
      model.traverse(obj=>{
@@ -565,7 +566,7 @@ async function main(){
     maps.push({id,width:image.naturalWidth,height:image.naturalHeight});
    }
    return {rows,maps,visualSheets:visualSheets.map(canvas=>canvas.toDataURL('image/jpeg',.72).split(',')[1])};
-  },ids);
+  },{ids,modelFiles});
   const sheets=result.visualSheets;delete result.visualSheets;
   for(const [index,sheet] of sheets.entries()){
    for(let offset=0;offset<sheet.length;offset+=5000)console.log('JOINT_SHEET '+index+' '+offset+' '+sheet.slice(offset,offset+5000));
