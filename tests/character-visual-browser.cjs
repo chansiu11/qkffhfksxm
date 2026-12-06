@@ -135,7 +135,7 @@ async function main(){
    }
    for(const id of ids){
     try{
-     const asset=await loader.loadAsync('/assets/characters/'+id+'_rigged.glb');
+     const asset=await loader.loadAsync('/assets/characters/'+id+(id==='training_bot'?'_rigged.glb':'_rigged_repainted.glb'));
      const model=asset.scene;
      let meshes=0,textured=0,bones=0;
      model.traverse(obj=>{
@@ -181,9 +181,13 @@ async function main(){
        originalIndexProbes.push({mesh,i,side,rest:mesh.localToWorld(mesh.boneTransform(i,p)).clone()});
       }
      });
+     // Final playable GLBs are already authored; runtime repair metadata applies only to the legacy training bot.
+     const finalRig=id!=='training_bot';
+     let fixedFingers=0,newDigitRig=null,isolatedFingerInfluences=0,digitRepair=null,longDigitAudit=null,longDigitFitted=0,unresolvedLongDigits=[],thumbRegion=null,thumbTipAudit=null,webVertices=0,webThumbWeight=0;
+     if(!finalRig){
      const oldJettBones=id==='jett'?Object.fromEntries(['L','R'].flatMap(side=>['Thumb','Index','Middle','Ring','Pinky'].flatMap(digit=>[1,2,3].map(n=>[digit+n+side,model.getObjectByName(digit+n+side)])))):null;
-     const fixedFingers=window.applyFingerRestCorrections(model,id);
-     const newDigitRig=model.userData.newDigitRig||null;
+     fixedFingers=window.applyFingerRestCorrections(model,id);
+     newDigitRig=model.userData.newDigitRig||null;
      if(id==='jett'){
       if(newDigitRig?.replaced!==30||newDigitRig.detached!==30)throw Error('Jett original finger bones not fully removed');
       for(const [name,old] of Object.entries(oldJettBones)){
@@ -194,21 +198,21 @@ async function main(){
        if(next.parent?.name!==parent)throw Error('Wrong new Jett joint parent '+name);
       }
      }
-     const isolatedFingerInfluences=model.userData.isolatedFingerInfluences||0;
-     const digitRepair=model.userData.digitSkinRepair;
+     isolatedFingerInfluences=model.userData.isolatedFingerInfluences||0;
+     digitRepair=model.userData.digitSkinRepair;
      if(!digitRepair?.changed)throw Error('No digit skin vertices repaired');
      if(!digitRepair.transitions?.softenedVertices)throw Error('No digit boundary transitions applied');
-     const longDigitAudit=model.userData.longDigitAudit;
+     longDigitAudit=model.userData.longDigitAudit;
      const expectedLong=id==='raze'?7:8;
      if(Object.keys(longDigitAudit||{}).length!==expectedLong)throw Error('Incomplete long digit audit');
-     const longDigitFitted=Object.values(longDigitAudit).filter(v=>v.fitted).length;
-     const unresolvedLongDigits=Object.entries(longDigitAudit).filter(([,v])=>!v.fitted).map(([name])=>name);
+     longDigitFitted=Object.values(longDigitAudit).filter(v=>v.fitted).length;
+     unresolvedLongDigits=Object.entries(longDigitAudit).filter(([,v])=>!v.fitted).map(([name])=>name);
      for(const [name,v] of Object.entries(longDigitAudit)){
       if(v.fitted&&(!v.pivots?.every(p=>p.length===3&&p.every(Number.isFinite))||!(v.extent>.12)))throw Error('Invalid measured joint centers: '+name);
      }
-     const thumbRegion=model.userData.thumbRegionAudit;
+     thumbRegion=model.userData.thumbRegionAudit;
      if(!thumbRegion?.L||!thumbRegion?.R)throw Error('Thumb exterior region missing');
-     let webVertices=0,webThumbWeight=0;
+     webVertices=0;webThumbWeight=0;
      model.updateMatrixWorld(true);
      model.traverse(mesh=>{
       if(!mesh.isSkinnedMesh)return;
@@ -236,7 +240,7 @@ async function main(){
      });
      if(!webVertices||webThumbWeight>1e-6)throw Error('Thumb moves protected palm/web vertices: '+webThumbWeight);
      // Test motion of the exterior tip, selected geometrically, not by its assigned bone.
-     const thumbTipAudit={};
+     thumbTipAudit={};
      for(const side of ['L','R']){
       const region=thumbRegion[side];
       const wrist=model.getObjectByName('Hand'+side).getWorldPosition(new THREE.Vector3());
@@ -297,6 +301,7 @@ async function main(){
       thumbTipAudit[side].originalIndexThumbWeight=indexThumbWeight;
       if(indexThumbWeight>1e-6||maxIndexMotion>1e-3)throw Error('Thumb moves source index surface '+side+': '+maxIndexMotion);
      }
+     }
      const fingerPattern=/^(Thumb|Index|Middle|Ring|Pinky)([123])([LR])$/;
      const jointMass={};
      let mixedDigits=0,invalidWeights=0,seamGroups=0,maxSeamDifference=0;
@@ -338,7 +343,7 @@ async function main(){
      const unusedJoints=[];
      for(const side of ['L','R'])for(const digit of ['Thumb','Index','Middle','Ring','Pinky'])for(let n=1;n<=3;n++){
       const name=digit+n+side;
-      if(!(jointMass[name]>0)&&!(id==='raze'&&/^Pinky[123]L$/.test(name)))unusedJoints.push(name);
+      if(!(jointMass[name]>0))unusedJoints.push(name);
      }
      if(unusedJoints.length)throw Error('Unweighted digit joints: '+unusedJoints.join(','));
      // Exercise the actual skinned surface, not merely the names and weights.
@@ -394,9 +399,10 @@ async function main(){
       if(!(ownMotion>1e-6))throw Error('Joint does not deform its own skin: '+name);
       independentJoints++;
      }
+     if(independentJoints!==30)throw Error('Incomplete independent joint test: '+independentJoints);
      if(!Number.isFinite(maxForeignMotion)||maxForeignMotion>1e-5)throw Error('Adjacent finger or palm moves: '+maxForeignMotion);
 
-     if(id==='raze'){
+     if(!finalRig&&id==='raze'){
       if(!originalDigitSamples.length||!isolatedFingerInfluences)throw Error('Expected unmapped digit influences');
       for(const {mesh,i,before} of originalDigitSamples){
        const point=new THREE.Vector3().fromBufferAttribute(mesh.geometry.attributes.position,i);
@@ -408,7 +414,7 @@ async function main(){
        }
       }
      }
-     if(fixedFingers!==(id==='raze'?27:30))throw Error('Unexpected finger correction count: '+fixedFingers);
+     if(!finalRig&&fixedFingers!==30)throw Error('Unexpected finger correction count: '+fixedFingers);
      let restError=0;
      for(const {mesh,before} of skinMatrices)mesh.skeleton.bones.forEach((bone,i)=>{
       const after=bone.matrixWorld.clone().multiply(mesh.skeleton.boneInverses[i]);
@@ -458,7 +464,6 @@ async function main(){
      const edgeAudit={};
      for(const side of ['L','R'])for(const digit of ['Thumb','Index','Middle','Ring','Pinky']){
       const family=digit+side;
-      if(id==='raze'&&family==='PinkyL')continue;
       for(const joint of [1,2,3]){
        const name=digit+joint+side,bone=model.getObjectByName(name),rest=bone.quaternion.clone();
        bone.rotateOnAxis(new THREE.Vector3(1,1,.5).normalize(),Math.PI/5);
@@ -492,7 +497,7 @@ async function main(){
      }
      const worstEdges=Object.entries(edgeAudit).sort((a,b)=>b[1].max-a[1].max).slice(0,5);
      const edgeSummary={joints:Object.keys(edgeAudit).length,edges:Object.values(edgeAudit).reduce((s,v)=>s+v.edges,0),extreme:Object.values(edgeAudit).reduce((s,v)=>s+v.extreme,0),worstEdges};
-     if(edgeSummary.joints!==(id==='raze'?27:30))throw Error('Incomplete deformation audit');
+     if(edgeSummary.joints!==30)throw Error('Incomplete deformation audit');
      captureJointViews(model,id,ids.indexOf(id));
      const clips=window.retargetVisualClips(source,model);
      let hands=null;
