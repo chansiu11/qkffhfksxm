@@ -3711,13 +3711,15 @@ window.setModeMaps=function(mode,select,wanted){
         if(!characterVisualAssets.has(id)){
           const task=(async()=>{
             // All playable characters use the final painted GLB with its authored rig.
-            const hasFinalRig=Object.hasOwn(playableCharacterNames,id);
+            const hasFinalRig=Object.hasOwn(playableCharacterNames,id)||id==='training_bot';
             const path='assets/characters/'+characterModelFiles[id];
             const [base,asset]=await Promise.all([loadCharacterAsset(),new THREE.GLTFLoader().loadAsync(path)]);
             if(!base)throw Error('Base animation unavailable');
             let skinned=false;asset.scene.traverse(o=>{if(o.isSkinnedMesh)skinned=true;});
             if(!skinned)throw Error('Character has no skin');
             const model=asset.scene;
+            // The training robot uses Blender's .L/.R bone naming. Normalize only the names.
+            if(id==='training_bot')model.traverse(node=>{if(node.isBone)node.name=node.name.replace(/\.([LR])$/,'$1');});
             // Never modify the corrected GLB's joint positions a second time.
             // Keep authored finger positions, bind matrices and weights intact.
             if(!hasFinalRig)applyFingerRestCorrections(model,id);
@@ -3726,6 +3728,7 @@ window.setModeMaps=function(mode,select,wanted){
           })().catch(error=>{
             console.warn('Character visual fallback:',id,error);
             characterVisualAssets.delete(id);
+            if(id==='training_bot')return null; // Do not substitute the legacy character for a training robot.
             return loadCharacterAsset();
           });
           characterVisualAssets.set(id,task);
@@ -4552,16 +4555,17 @@ window.setModeMaps=function(mode,select,wanted){
         const grip=weapon.userData.handAnchors?.hold || weapon.userData.inspectGrip;
         const aim=bot.aimBlend||0, slash=knife?Math.max(0,1-(performance.now()-(bot.knifeAt??-Infinity))/320):0;
         const pitch=THREE.MathUtils.clamp(bot.pitch||0,-1.48,1.48);
-        bot.hold.rotation.set(knife?pitch-.32+slash*.95:pitch,knife?slash*.60:0,knife?-.24-slash*.75:0);
+        const practiceFront=bot.practiceFront===true;
+        bot.hold.rotation.set(knife?pitch-.32+slash*.95:pitch,knife?slash*.60:practiceFront?Math.PI:0,knife?-.24-slash*.75:0);
         // Rotate the reach from the animated shoulder, in the same local frame as the camera.
         rig.mainArm[1].getWorldPosition(rig.point);
         bot.group.worldToLocal(rig.point);
         const pistol=bot.weapon?.slot==='secondary' && bot.weapon.id!=='shorty';
         const reach=knife?.29:(pistol?.44:.39)+.04*aim;
         const rise=knife?-.22:-.11+.07*aim;
-        rig.point.x+=knife?.02-slash*.18:-.07-.04*aim;
+        rig.point.x+=(knife?.02-slash*.18:-.07-.04*aim)*(practiceFront?-1:1);
         rig.point.y+=rise*Math.cos(pitch)+reach*Math.sin(pitch);
-        rig.point.z+=rise*Math.sin(pitch)-reach*Math.cos(pitch);
+        rig.point.z+=(rise*Math.sin(pitch)-reach*Math.cos(pitch))*(practiceFront?-1:1);
         rig.gripPoint.copy(grip).multiply(weapon.scale).applyQuaternion(weapon.quaternion)
           .add(weapon.position).applyQuaternion(bot.hold.quaternion);
         bot.hold.position.copy(rig.point).sub(rig.gripPoint);
@@ -5607,7 +5611,7 @@ window.setModeMaps=function(mode,select,wanted){
       function attachPracticeAppearance(bot) {
         const hold=new THREE.Group();
         bot.group.add(hold);
-        const appearance={group:bot.group,hold,displayWeapon:'classic',weapon:{slot:'secondary',id:'classic'}};
+        const appearance={group:bot.group,hold,practiceFront:true,displayWeapon:'classic',weapon:{slot:'secondary',id:'classic'}};
         bot.practiceAppearance=appearance;
         viewmodel.remoteModel('classic').then(model=>{
           if(!model||bot.group.parent!==scene||bot.practiceAppearance!==appearance)return;
