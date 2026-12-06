@@ -819,27 +819,15 @@
       const halfWidth=halfHeight*camera.aspect;
       // Default to an outward diagonal; retain explicit edge settings from older poses.
       const edge=values?.[7]??'auto';
-      if(edge==='free'||(edge==='auto'&&previewEdits!=null)){
-        // In the editor, move the arm end with the wrist instead of pinning it
-        // to one screen corner. The default direction points out and down.
-        const distance=Math.max(.26,halfWidth*.82,halfHeight*1.35);
-        takeoff.copy(arm.position);
-        takeoff.x+=side*distance+armShift.x;
-        takeoff.y-=distance*.82-armShift.y;
-        takeoff.z=-depth;
-        // Extend along the chosen direction if the cut end is still visible.
-        // An already off-screen wrist can stay off-screen; never pull it back.
-        const dx=takeoff.x-arm.position.x,dy=takeoff.y-arm.position.y;
-        const farX=halfWidth+.12,farY=halfHeight+.12;
-        if(Math.abs(takeoff.x)<farX&&Math.abs(takeoff.y)<farY&&Math.abs(arm.position.x)<farX&&Math.abs(arm.position.y)<farY){
-          const tx=Math.abs(dx)>1e-5?((dx>0?farX:-farX)-arm.position.x)/dx:Infinity;
-          const ty=Math.abs(dy)>1e-5?((dy>0?farY:-farY)-arm.position.y)/dy:Infinity;
-          const extension=Math.min(tx,ty);
-          if(Number.isFinite(extension)&&extension>1){
-            takeoff.x=arm.position.x+dx*extension;
-            takeoff.y=arm.position.y+dy*extension;
-          }
-        }
+      if(typeof edge==='number'&&Number.isFinite(edge)){
+        // Continuous screen-space direction, measured clockwise from screen right.
+        // Keep the cuff at the wrist and extend the cut end beyond the viewport.
+        const angle=T.MathUtils.degToRad(edge),dx=Math.cos(angle),dy=-Math.sin(angle);
+        const farX=halfWidth+.14,farY=halfHeight+.14;
+        const tx=Math.abs(dx)>1e-6?((dx>0?farX:-farX)-arm.position.x)/dx:Infinity;
+        const ty=Math.abs(dy)>1e-6?((dy>0?farY:-farY)-arm.position.y)/dy:Infinity;
+        const distance=Math.max(.18,Math.min(tx,ty)+.07);
+        takeoff.set(arm.position.x+dx*distance,arm.position.y+dy*distance,-depth);
       }else if(edge==='auto'||edge==='bottom-left'||edge==='bottom-right'){
         const sign=edge==='bottom-left'?-1:edge==='bottom-right'?1:side;
         // Anchor well outside the frustum so the entire cut end stays off-screen.
@@ -864,8 +852,8 @@
         );
       }
       armDirection.copy(takeoff).sub(arm.position);
-      let reach=armDirection.length();
-      if(reach<.001){armDirection.set(side,-1,0).normalize();reach=.001;}else armDirection.divideScalar(reach);
+      const reach=armDirection.length();
+      armDirection.normalize();
       armNormal.applyQuaternion(rollCorrection);
       armNormal.addScaledVector(armDirection,-armNormal.dot(armDirection)).normalize();
       if(armNormal.lengthSq()<1e-6){
