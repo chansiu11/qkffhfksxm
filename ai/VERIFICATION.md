@@ -21,3 +21,7 @@ Status: experimental standalone ambient garden and educational walking-curve dem
 5. Local map geometry smoke test requires the repository's binary map assets. It has not been executed.
 
 No actual game integration, P2P, production Firebase model storage, existing game avatar animation, competitive behavior, or game FPS validation is included. The model is a small neural network trained on a synthetic scalar curve only. Local storage is not a security boundary. Synthetic benchmarks exclude GPU and network costs.
+
+## Branch-only automated checks
+
+The `Standalone NPC experiment checks` workflow is scoped to pushes affecting the standalone experiment on `ai/navigation-stage1`. It runs the synthetic test suite and both local-browser smoke scripts on GitHub-hosted runners. It has read-only repository permissions and no publishing step. A green result is required before describing browser verification as passed. Workflow execution depends on repository Actions permissions and runner availability. No change to Pages deployment.
