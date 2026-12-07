@@ -22,6 +22,8 @@ jobs:
         with:
           node-version: '22'
       - run: node --test tests/ai-*.test.mjs
+      - name: Full synthetic garden validation matrix
+        run: node tests/ai-garden-validation.mjs
   browser:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -39,3 +41,7 @@ jobs:
       - name: Standalone synthetic 3D garden
         if: success() || failure()
         run: python tests/ai-garden-browser-smoke.py
+
+      - name: Standalone abstract points study
+        if: success() || failure()
+        run: python tests/ai-points-browser-smoke.py

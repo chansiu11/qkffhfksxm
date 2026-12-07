@@ -85,3 +85,7 @@ The existing offline cosmetic walk-clip link now has an administrator toggle and
 ## Stage 15: educational worker message throttling
 
 The synthetic points learner still evaluates every 100 episodes; intermediate full model messages are delivered at most once per second and progress messages at most ten times per second. The final result (including the best checkpoint) is always delivered, independent of throttling. This reduces structured-clone work, local storage serialization and queued cloud writes on the main thread. Manual stop retains the last delivered checkpoint; rapid intermediate checkpoints may be skipped. Repeated experiments continue to save only their selected final model. No live game logic or Firebase schema changes. Syntax checks and focused deterministic gate tests were performed; full runtime, actual Firebase and device performance verification remain pending.
+
+## Stage 16 verification coverage
+
+The stage-15 commit `4a6bedd9` completed its synthetic GitHub Actions job successfully. Added cloud adapter round-trip and access-revocation tests using a mock database, an independent abstract-points browser smoke test, and the full 25-case garden matrix to CI. The new workflow results must be checked independently; mock tests are not Firebase security rules or production connectivity verification. Actual Firebase configuration, device FPS, real map and live game testing are outside this standalone verification.
