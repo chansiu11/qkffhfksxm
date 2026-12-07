@@ -89,3 +89,7 @@ The synthetic points learner still evaluates every 100 episodes; intermediate fu
 ## Stage 16 verification coverage
 
 The stage-15 commit `4a6bedd9` completed its synthetic GitHub Actions job successfully. Added cloud adapter round-trip and access-revocation tests using a mock database, an independent abstract-points browser smoke test, and the full 25-case garden matrix to CI. The new workflow results must be checked independently; mock tests are not Firebase security rules or production connectivity verification. Actual Firebase configuration, device FPS, real map and live game testing are outside this standalone verification.
+
+## Continuous educational training and early autosave
+
+The default automatic mode resumes the locally saved model and runs until the existing 500-epoch walking / 20,000-episode abstract points limit or manual stop. Unchecking auto mode restores bounded manual runs. Walking checkpoints now include the first valid epoch and every 25 cumulative epochs, plus completion; points checkpoints start at 100 episodes and retain the worker rate limit. Both save locally even without cloud connectivity, and attempt cloud writes with an active administrator bridge. The previous model is saved at resume start. This does not collect live match data or connect actual combat to training. Browser closure, logout or stopping terminates the relevant worker; pending remote writes are not guaranteed on exit. No Firebase schema changes.

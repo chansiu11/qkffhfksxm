@@ -82,6 +82,7 @@ try:
             expect(panel).to_be_visible()
             panel.locator("summary").click()
             q = panel.locator
+            q("[data-auto]").uncheck()
             q("[data-epochs]").fill("10")
             q("[data-start]").click()
             expect(q("[role=status]")).to_contain_text("학습 완료")
