@@ -151,12 +151,12 @@ function capsuleContact(tri,entry) {
   edge(tri.b, tri.c);
   edge(tri.c, tri.a);
 }
-function resolve(position) {
+function resolve(position, capsuleHeight = height) {
   let floor = false, wall = false, ceiling = false, overlap = false;
   const bounds = box();
   for (let i = 0; i < 6; i++) {
     start.copy(position).addScaledVector(vertical, radius);
-    end.copy(position).addScaledVector(vertical, height - radius);
+    end.copy(position).addScaledVector(vertical, Math.max(2*radius,capsuleHeight) - radius);
     bounds.set(start, end).expandByScalar(radius);
     sampledDepth = 0.0001;
     eachTriangle(bounds, capsuleContact, true);
@@ -502,7 +502,12 @@ function supportBelow(x, z, top, bottom) {
   }
   return support;
 }
-function resolveMovement(from, to, stepHeight = 0) {
+function canStand(position) {
+  const probe = position.clone();
+  const hit = resolve(probe, height);
+  return !hit.ceiling && !hit.wall && probe.distanceTo(position) < .025;
+}
+function resolveMovement(from, to, stepHeight = 0, capsuleHeight = height) {
   const position = from.clone();
   const steps = Math.max(1, Math.ceil(from.distanceTo(to) / (radius * .3)));
   const increment = to.clone().sub(from).multiplyScalar(1 / steps);
@@ -518,7 +523,7 @@ function resolveMovement(from, to, stepHeight = 0) {
       if (Number.isFinite(support)) {
         const raised = target.clone();
         raised.y = support+.0004;
-        const hit = resolve(raised);
+        const hit = resolve(raised, capsuleHeight);
         if (!hit.wall && !hit.ceiling && raised.y <= top+.001 &&
             Math.hypot(raised.x-target.x,raised.z-target.z)<.02) {
           if(map==='pearl')wall=clipPearlExit(before,raised)||wall;
@@ -530,7 +535,7 @@ function resolveMovement(from, to, stepHeight = 0) {
       }
     }
     position.copy(target);
-    const hit = resolve(position);
+    const hit = resolve(position, capsuleHeight);
     if (walking && position.y > before.y+.001) {
       position.copy(before);
       hit.wall = true;
@@ -567,5 +572,5 @@ if(render && map==='lotus'){
   });
   visuals=model;
 }else if(render)visuals=renderBatches(entries);
-return { hitDistance, resolveMovement, collisionMeshCount: entries.length, resolve, surfaceBelow, supportBelow, visuals };
+return { hitDistance, resolveMovement, collisionMeshCount: entries.length, resolve, canStand, surfaceBelow, supportBelow, visuals };
 }
