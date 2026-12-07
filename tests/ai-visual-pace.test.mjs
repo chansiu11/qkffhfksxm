@@ -14,3 +14,6 @@ test('local storage refresh reverts after deletion',()=>{
  let time=0,value=JSON.stringify(model);const f=createVisualWalkRate({readText:()=>value,now:()=>time});
  assert.ok(f(.6)>.6);value=null;time=1001;assert.equal(f(.6),.6);
 });
+
+test('cosmetic preference disables playback adjustment and keeps the model',()=>{let time=0,enabled=true;const raw=JSON.stringify(model);const f=createVisualWalkRate({readText:()=>raw,readEnabled:()=>enabled,now:()=>time});assert.ok(f(.6)>.6);enabled=false;time=1001;assert.equal(f(.6),.6);enabled=true;time=2002;assert.ok(f(.6)>.6);});
+test('unavailable preference storage falls back to original playback',()=>{const f=createVisualWalkRate({readText:()=>JSON.stringify(model),readEnabled:()=>{throw Error('storage unavailable')},now:()=>0});assert.equal(f(.6),.6);});

@@ -23,3 +23,8 @@ export function parseWalkModel(text){
 export function saveLocalModel(storage,model){storage.setItem(MODEL_KEY,JSON.stringify(validateWalkModel(model)));}
 export function loadLocalModel(storage){const text=storage.getItem(MODEL_KEY);return text===null?null:parseWalkModel(text);}
 export function deleteLocalModel(storage){storage.removeItem(MODEL_KEY);}
+
+// Independent per-browser cosmetic preference; never changes the saved model.
+export const VISUAL_PACE_KEY='ambient-visual-pace-enabled-v1';
+export function visualPaceEnabled(storage){try{return storage.getItem(VISUAL_PACE_KEY)!=='off';}catch{return false;}}
+export function setVisualPaceEnabled(storage,enabled){storage.setItem(VISUAL_PACE_KEY,enabled?'on':'off');}

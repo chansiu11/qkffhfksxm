@@ -77,3 +77,7 @@ The standalone synthetic garden offers natural, calm, curious, steady and mixed 
 ## Stage 13: synthetic garden movement validation matrix
 
 Run `node tests/ai-garden-validation.mjs` from a full checkout to compare five mannequin personality presets and five population sizes (25 flat synthetic garden cases, 30 simulated seconds each). Checks cover finite in-bounds positions, minimum mannequin spacing, maximum per-step displacement and walking/rest sample accounting. Completion, blocked and yielding counts are reported rather than guaranteed. Existing default benchmark inputs remain unchanged. This is not real-map navigation testing or game performance verification. The final full execution is deferred.
+
+## Stage 14: local cosmetic playback preference
+
+The existing offline cosmetic walk-clip link now has an administrator toggle and saved-model status. The preference is local to the browser, defaults to the previous enabled behavior, and can be disabled without deleting or changing the trained model. The cached reader refreshes within approximately one second of the next eligible playback update. Missing or inaccessible storage falls back to original playback. Actual movement, online state, match decisions and model training are unchanged. Two regression tests were added; full runtime and browser verification remain deferred.
