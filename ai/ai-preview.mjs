@@ -1,3 +1,4 @@
+import {createGardenReport,gardenReportCsv} from './ai-garden-report.mjs';
 import {createGardenTrace} from './ai-garden-trace.mjs';
 import {previewPixelRatio,createPreviewFrameClock} from './ai-preview-quality.mjs';
 import {createFrameMeter} from './ai-animation-study.mjs';
@@ -11,7 +12,7 @@ const quality=document.querySelector('#render-quality'),renderMetrics=document.q
 let contextLost=false;
 const status=document.querySelector('#status'),toggle=document.querySelector('#toggle'),reset=document.querySelector('#reset'),load=document.querySelector('#real-map');
 const count=document.querySelector('#npc-count'),metrics=document.querySelector('#npc-metrics'),details=document.querySelector('#npc-details');
-const trace=createGardenTrace(),traceSelect=document.querySelector('#trace-select'),tracePanel=document.querySelector('#trace-panel'),traceText=document.querySelector('#trace-text');
+const trace=createGardenTrace(),traceSelect=document.querySelector('#trace-select'),tracePanel=document.querySelector('#trace-panel'),traceText=document.querySelector('#trace-text'),jsonButton=document.querySelector('#trace-json'),csvButton=document.querySelector('#trace-csv');
 const manager=createAmbientManager({createNPC:createAmbientNPC,maxAgents:12});
 const scene=new T.Scene();scene.background=new T.Color(0x182733);
 const renderer=new T.WebGLRenderer({antialias:false,powerPreference:'high-performance'});renderer.setPixelRatio(previewPixelRatio(quality.value,window.devicePixelRatio));renderer.outputEncoding=T.sRGBEncoding;document.querySelector('#view').append(renderer.domElement);
@@ -19,7 +20,7 @@ const camera=new T.PerspectiveCamera(55,1,.1,250);
 scene.add(new T.HemisphereLight(0xffffff,0x526174,1.1));
 const sun=new T.DirectionalLight(0xffffff,.85);sun.position.set(5,10,4);scene.add(sun);
 const stage=new T.Group();scene.add(stage);let agents=[],mesh,graph,center={x:0,y:0,z:0},running=true,busy=false,mode='garden';
-function disposeStage(){trace.clear();traceSelect.replaceChildren();traceText.textContent='';manager.clear();for(const obj of [...stage.children]){stage.remove(obj);obj.traverse(n=>{n.geometry?.dispose();if(Array.isArray(n.material))n.material.forEach(m=>m.dispose());else n.material?.dispose();});}agents=[];}
+function disposeStage(){jsonButton.disabled=csvButton.disabled=true;trace.clear();traceSelect.replaceChildren();traceText.textContent='';manager.clear();for(const obj of [...stage.children]){stage.remove(obj);obj.traverse(n=>{n.geometry?.dispose();if(Array.isArray(n.material))n.material.forEach(m=>m.dispose());else n.material?.dispose();});}agents=[];}
 function box(w,h,d,color){return new T.Mesh(new T.BoxGeometry(w,h,d),new T.MeshStandardMaterial({color}));}
 function avatar(color){
  const root=new T.Group(),body=new T.Group();root.add(body);
@@ -44,7 +45,7 @@ function garden(){
  mesh={surfaceBelow(x,z,top,bottom){return free(x,z)&&bottom<=0&&top>=0?0:NaN;},move(a,b){const n=Math.max(1,Math.ceil(Math.hypot(b.x-a.x,b.z-a.z)/.08));for(let i=1;i<=n;i++){if(!free(a.x+(b.x-a.x)*i/n,a.z+(b.z-a.z)*i/n))return {wall:true,position:a};}return {position:{...b}};}};
  const points=[{x:-4,y:.035,z:-4},{x:4,y:.035,z:-4},{x:4,y:.035,z:4}];
  graph=buildNavigation({mesh,seeds:points,bounds:{minX:-5.5,maxX:5.5,minZ:-5.5,maxZ:5.5}});
- const wanted=Number(count.value);const chosen=spreadGardenStarts(graph.nodes.filter(n=>Math.abs(n.x)<=5&&Math.abs(n.z)<=5),wanted);setAgents(chosen);count.disabled=false;status.textContent='테스트 정원 · 이동 그래프 '+graph.nodes.length+'개';
+ const wanted=Number(count.value);const chosen=spreadGardenStarts(graph.nodes.filter(n=>Math.abs(n.x)<=5&&Math.abs(n.z)<=5),wanted);setAgents(chosen);jsonButton.disabled=csvButton.disabled=!chosen.length;count.disabled=false;status.textContent='테스트 정원 · 이동 그래프 '+graph.nodes.length+'개';
 }
 async function actual(){
  if(busy)return;busy=true;load.disabled=reset.disabled=toggle.disabled=count.disabled=true;status.textContent='어센트 모델 불러오는 중…';
@@ -75,6 +76,8 @@ toggle.onclick=()=>{running=!running;manager.setPaused(!running);toggle.textCont
 let lastMetrics=0;
 const labels={walk:'산책',rest:'휴식',initial:'출발 대기',arrived:'산책 완료 후 휴식',blocked:'이동 실패 후 휴식',yield:'양보 후 휴식'};
 function updateTrace(){if(!tracePanel.open)return;const r=trace.read(traceSelect.value);traceText.textContent=r?['현재: '+labels[r.label]+' ('+r.duration.toFixed(1)+'초)','누적 산책 '+r.seconds.walk.toFixed(1)+'초 · 휴식 '+r.seconds.rest.toFixed(1)+'초','최근 상태 전환',...r.events.slice(-12).reverse().map(e=>e.time.toFixed(2)+'초 · '+labels[e.label])].join('\n'):'기록 없음';}
+function exportGarden(format){if(mode!=='garden'||busy||!agents.length)return;const report=createGardenReport(trace,agents.map(a=>a.id),manager.stats().elapsed);const csv=format==='csv',body=csv?gardenReportCsv(report):JSON.stringify(report,null,2);const url=URL.createObjectURL(new Blob([body],{type:csv?'text/csv;charset=utf-8':'application/json'}));const a=document.createElement('a');a.href=url;a.download='garden-diagnostics.'+format;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+jsonButton.onclick=()=>exportGarden('json');csvButton.onclick=()=>exportGarden('csv');
 traceSelect.onchange=updateTrace;tracePanel.addEventListener('toggle',updateTrace);
 function updateDetails(){if(!details.open)return;const lines=agents.map((a,i)=>{const s=manager.snapshot(a.id),d=s.diagnostics;return 'NPC '+(i+1)+' · '+(s.mode==='walk'?'이동':'휴식')+' · 완료 '+d.completed+' · 막힘 '+d.blocked+' · 양보 '+d.yielded+' · 연속 중단 '+d.consecutive;});details.querySelector('pre').textContent=lines.join('\n');}
 details.addEventListener('toggle',updateDetails);
