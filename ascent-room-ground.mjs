@@ -150,7 +150,7 @@ export function getLotusLayout(){return {"map":"lotus","sites":{"A":[25.79,55.24
 export function withLotusGeometry(legacy,mesh,layout){
   const defaults=getLotusLayout(), settings=layout?.map==='lotus'?layout:defaults;
   const spawns={'Attacker Side Spawn':settings.spawns.attack,'Defender Side Spawn':settings.spawns.defense};
-  const derived=mesh.lotusModelPlant?.(defaults.sites)??{};
+  const derived=mesh.lotusModelPlant?.(defaults.sites,defaults.plant)??{};
   const plant={...defaults.plant,...derived};
   const sites={...defaults.sites};
   for(const [name,ring] of Object.entries(derived)){
