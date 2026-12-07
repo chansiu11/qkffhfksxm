@@ -675,7 +675,7 @@
     const api=createSprite(T,catalog,readViewport), cache=new Map();
     const scene=new T.Scene(), camera=new T.PerspectiveCamera(55,1,.01,5);
     const pivot=new T.Group();
-    scene.add(pivot,new T.HemisphereLight(0xffffff,0x89909d,1.35));
+    scene.add(pivot,new T.HemisphereLight(0xffffff,0xa0a7b2,1.35));
     const light=new T.DirectionalLight(0xffffff,1.4);
     light.position.set(-1,2,1); scene.add(light);
     let selected, model, visible=false, equipped=0, inspected=-Infinity, fired=-Infinity;
