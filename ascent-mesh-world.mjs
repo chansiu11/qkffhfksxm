@@ -255,7 +255,7 @@ function renderBatches(entries) {
       varying vec3 tint;
       varying vec3 viewPosition;
       void main() {
-        float fog = smoothstep(${map === 'pearl' ? '300.0, 520.0' : '100.0, 185.0'}, -viewPosition.z);
+        float fog = smoothstep(165.0, 250.0, -viewPosition.z);
         gl_FragColor = vec4(mix(pow(tint, vec3(0.95)), sky, fog), 1.0);
         #include <encodings_fragment>
       }
@@ -707,7 +707,7 @@ function resolveMovement(from, to, stepHeight = 0, capsuleHeight = height) {
 // Preserve Lotus textures while batching compatible static meshes by material
 // and spatial cell. Collision queries retain the original unmerged geometry.
 function lotusVisualBatches(){
-  const group=new T.Group(), buckets=new Map(), lightMaterials=new Map();
+  const group=new T.Group(), buckets=new Map(), lightMaterials=new Map(), equivalentMaterials=new Map();
   // Static architecture has no dynamic lighting requirement. Preserve base
   // color, texture, cutouts and opacity without the expensive PBR shader.
   function fastMaterial(mat){
@@ -715,6 +715,15 @@ function lotusVisualBatches(){
     if(!mat)return mat;
     if(lightMaterials.has(mat))return lightMaterials.get(mat);
     const color=mat.color?.clone()??new T.Color(0xffffff);
+    // Different GLTF materials may describe identical lightweight surfaces.
+    // Share them only when all properties used by the basic shader match.
+    const signature=JSON.stringify([color.r,color.g,color.b,mat.map?.uuid??null,mat.alphaMap?.uuid??null,
+      mat.alphaTest??0,mat.transparent,mat.opacity,mat.depthTest,mat.depthWrite,mat.vertexColors,
+      mat.blending,mat.polygonOffset,mat.polygonOffsetFactor,mat.polygonOffsetUnits]);
+    if(equivalentMaterials.has(signature)){
+      const existing=equivalentMaterials.get(signature);
+      lightMaterials.set(mat,existing);return existing;
+    }
     const fast=new T.MeshBasicMaterial({
       name:mat.name,color,map:mat.map??null,alphaMap:mat.alphaMap??null,
       alphaTest:mat.alphaTest??0,transparent:mat.transparent,opacity:mat.opacity,
@@ -723,7 +732,7 @@ function lotusVisualBatches(){
       polygonOffset:mat.polygonOffset,polygonOffsetFactor:mat.polygonOffsetFactor,
       polygonOffsetUnits:mat.polygonOffsetUnits
     });
-    lightMaterials.set(mat,fast);return fast;
+    lightMaterials.set(mat,fast);equivalentMaterials.set(signature,fast);return fast;
   }
   const addSingle=mesh=>{
     const copy=mesh.clone(false);
@@ -752,7 +761,7 @@ function lotusVisualBatches(){
     if(!g.boundingBox)g.computeBoundingBox();
     const center=g.boundingBox.getCenter(v()).applyMatrix4(mesh.matrixWorld);
     const signature=keys.map(k=>{const a=g.attributes[k];return [k,a.itemSize,a.normalized,a.array.constructor.name].join(':');}).join('|');
-    const key=[m.uuid,Math.floor(center.x/20),Math.floor(center.y/20),Math.floor(center.z/20),mesh.renderOrder,signature].join('/');
+    const key=[fastMaterial(m).uuid,Math.floor(center.x/20),Math.floor(center.y/20),Math.floor(center.z/20),mesh.renderOrder,signature].join('/');
     if(!buckets.has(key))buckets.set(key,[]);
     buckets.get(key).push(mesh);
   });
@@ -923,5 +932,38 @@ if(render && map==='lotus'){
   model.traverse(node=>{node.matrixAutoUpdate=false;});
   visuals=lotusVisualBatches();
 }else if(render)visuals=renderBatches(entries);
-return { hitDistance, resolveMovement, collisionMeshCount: entries.length, resolve, canStand, surfaceBelow, supportBelow, lotusModelPlant, visuals };
+// Keep the default unlit, inexpensive map path. Only construct normals and
+// shadow-aware materials if the player explicitly turns shadows on.
+const shadowMaterials=new Map(), visualMaterials=new WeakMap();
+let shadowsActive=false;
+function shadowMaterial(mat){
+  if(Array.isArray(mat))return mat.map(shadowMaterial);
+  if(shadowMaterials.has(mat))return shadowMaterials.get(mat);
+  const lit=mat.isShaderMaterial
+    ? new T.MeshLambertMaterial({color:0xffffff,vertexColors:true,side:T.DoubleSide})
+    : new T.MeshLambertMaterial({color:mat.color?.clone()??new T.Color(0xffffff),
+      map:mat.map??null,alphaMap:mat.alphaMap??null,alphaTest:mat.alphaTest??0,
+      transparent:mat.transparent,opacity:mat.opacity,side:mat.side,
+      vertexColors:mat.vertexColors,depthWrite:mat.depthWrite,depthTest:mat.depthTest,
+      polygonOffset:mat.polygonOffset,polygonOffsetFactor:mat.polygonOffsetFactor,
+      polygonOffsetUnits:mat.polygonOffsetUnits,blending:mat.blending});
+  shadowMaterials.set(mat,lit);return lit;
+}
+function setShadows(enabled){
+  enabled=!!enabled;if(!visuals||enabled===shadowsActive)return;
+  shadowsActive=enabled;
+  visuals.traverse(mesh=>{
+    if(!mesh.isMesh||!mesh.geometry?.attributes.position)return;
+    if(!visualMaterials.has(mesh))visualMaterials.set(mesh,mesh.material);
+    const original=visualMaterials.get(mesh);
+    if(enabled){
+      if(!mesh.geometry.attributes.normal)mesh.geometry.computeVertexNormals();
+      mesh.material=shadowMaterial(original);
+    }else mesh.material=original;
+    const mats=Array.isArray(original)?original:[original];
+    mesh.castShadow=enabled&&mats.some(m=>!m.transparent||m.alphaTest>0);
+    mesh.receiveShadow=enabled;
+  });
+}
+return { hitDistance, resolveMovement, collisionMeshCount: entries.length, resolve, canStand, surfaceBelow, supportBelow, lotusModelPlant, setShadows, visuals };
 }
