@@ -1936,7 +1936,7 @@
       async function prepareOnlineAscentMesh(map='ascent',layout=null) {
         if (!meshRequests.has(map)) meshRequests.set(map,(async () => {
           const [{ createAscentMeshWorld }, { withAscentGeometry, withLotusGeometry, withPearlGeometry, PEARL_MODEL_OFFSET, withHavenGeometry, HAVEN_MODEL_OFFSET, ASCENT_MODEL_OFFSET, ASCENT_STEP_HEIGHT }, { ascentGeometryQueries }, decoded] =
-            await Promise.all([import('./ascent-mesh-world.mjs?v=lotus-footprint4'), import('./ascent-room-ground.mjs?v=lotus-plant-zones3'),
+            await Promise.all([import('./ascent-mesh-world.mjs?v=lotus-footprint5'), import('./ascent-room-ground.mjs?v=lotus-plant-ground4'),
               import('./ascent-geometry-queries.mjs'), import('./map-model-loader.mjs?v=lotus-texture1').then(loader=>loader.loadMapBuffer(map,true))]);
           const { scene } = await new Promise((ok, fail) => new THREE.GLTFLoader().parse(decoded, '', ok, fail));
           const world = createAscentMeshWorld(THREE, scene, { map, offset: map==='lotus'?[-60,0,0]:map==='pearl'?PEARL_MODEL_OFFSET:map==='haven'?HAVEN_MODEL_OFFSET:ASCENT_MODEL_OFFSET, radius: .38 });
@@ -2382,8 +2382,27 @@ function buildDoor(index,x,y,z,angle){
           buildRoundObjects(id);
           for (const [name, polygon] of Object.entries(gameGround.maps[id].plant)) {
             const y = gameGround.maps[id].sites[name][2];
-            const points = polygon.map(([x,z]) => new THREE.Vector3(x,y+.065,z));
-            ascentGroup.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(points),plantMark));
+            if(id==='lotus'&&gameGround.plantFloorAt){
+              // Sample the boundary along the actual floor instead of drawing
+              // one horizontal loop through ramps or under raised site floors.
+              const points=[];
+              for(let i=0;i<polygon.length;i++){
+                const [ax,az]=polygon[i],[bx,bz]=polygon[(i+1)%polygon.length];
+                const steps=Math.max(1,Math.ceil(Math.hypot(bx-ax,bz-az)/.4));
+                let prev=null;
+                for(let j=0;j<=steps;j++){
+                  const x=ax+(bx-ax)*j/steps,z=az+(bz-az)*j/steps;
+                  const floor=gameGround.plantFloorAt(id,name,x,z);
+                  const p=Number.isFinite(floor)?new THREE.Vector3(x,floor+.075,z):null;
+                  if(prev&&p&&Math.abs(prev.y-p.y)<=.55)points.push(prev,p);
+                  prev=p;
+                }
+              }
+              if(points.length)ascentGroup.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(points),plantMark));
+            }else{
+              const points = polygon.map(([x,z]) => new THREE.Vector3(x,y+.065,z));
+              ascentGroup.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(points),plantMark));
+            }
           }
           return;
         }
