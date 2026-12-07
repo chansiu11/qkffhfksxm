@@ -22,6 +22,8 @@ function getGameFirebaseSession(){
 }
 window.createFirebasePeer=function(mp){
   const links=new Map(), cleanups=[];
+  const directInvitations=new Map();
+  let directAdmissionId=null;
   let db,api,uid,request,host,invite,worker,closed=false,roomRef,signals,lease,retry,deadline=0,owned=false,disconnectOp,registration=null,admissions,ownAdmission,admissionTimer,admissionId,approved=false;
 
   let diagnostics=null,diagnosticsAt=0,readingDiagnostics=false,connectionEpoch=0;
@@ -299,6 +301,15 @@ window.createFirebasePeer=function(mp){
   }
   const fullCode=()=>request?.code||'';
   const removal=()=>({['rooms/'+request.code]:null,['signals/'+request.code+'/'+invite]:null,['admissions/'+request.code]:null});
+  function authorizeInvitation(target,code,id){
+    if(closed||!host||!owned||mp.started||request?.code!==code||target===uid||!target||!/^[0-9a-f]{32}$/.test(id))return false;
+    for(const [key,value] of directInvitations)if(value.expires<=Date.now())directInvitations.delete(key);
+    directInvitations.set(target,{id,expires:Date.now()+600000});
+    return true;
+  }
+  function revokeInvitation(target,id){
+    if(!id||directInvitations.get(target)?.id===id)directInvitations.delete(target);
+  }
   function renderRequests(snap){
     const panel=document.getElementById('firebase-admission-panel'),list=document.getElementById('firebase-admission-list');
     if(!panel||!list||closed||!host)return;
@@ -306,6 +317,17 @@ window.createFirebasePeer=function(mp){
     snap.forEach(child=>{
       const value=child.val(),r=value?.request;
       if(!r||value.grant?.id===r.id)return;
+      const direct=directInvitations.get(child.key);
+      if(direct&&direct.id===r.id&&direct.expires>Date.now()&&!mp.started&&!window.gameSocial?.isBlocked?.(child.key)){
+        // Only the precise, host-issued invitation can authorize this UID.
+        directInvitations.delete(child.key);
+        prepareConnection(child.key);
+        api.set(api.child(child.ref,'grant'),{id:r.id,invite}).catch(e=>{
+          discardPrepared(child.key);fail(e);
+          if(!closed)api.get(admissions).then(renderRequests).catch(fail);
+        });
+        return;
+      }
       const row=document.createElement('div'),name=document.createElement('span');
       name.textContent=(r.name||'이름 없음')+' ';
       row.append(name);
@@ -326,7 +348,7 @@ window.createFirebasePeer=function(mp){
   }
   async function requestAdmission(){
     ownAdmission=api.child(admissions,uid);
-    admissionId=random();
+    admissionId=directAdmissionId||random();
     const name=Array.from(String(request.name||'').replace(/[^\p{L}\p{N}_ -]/gu,'').trim()).slice(0,16).join('')||'PLAYER';
     const id=admissionId;
     const grant=api.child(ownAdmission,'grant');
@@ -348,7 +370,7 @@ window.createFirebasePeer=function(mp){
       catch(error){if(closed||approved)return;if(Date.now()>=until){if(denied(error))throw Error('방이 없거나 방장이 연결을 복구 중입니다. 방장 화면에서 방을 다시 열고 참가하세요.');throw error;}mp.status('방 연결 확인 중 · 잠시 후 다시 시도');await pause(2000);}
     }
     if(!approved&&!closed){
-      mp.status('방장 승인 대기 중 · 친구에게 승인 버튼을 눌러 달라고 하세요.');
+      mp.status(directAdmissionId?'초대 확인 및 연결 중…':'방장 승인 대기 중 · 친구에게 승인 버튼을 눌러 달라고 하세요.');
       admissionTimer=setTimeout(()=>{if(!approved&&!closed){mp.disconnect();mp.status('방장 승인 시간이 초과되었습니다.',true);}},120000);
     }
   }
@@ -379,7 +401,8 @@ window.createFirebasePeer=function(mp){
   async function open(req){
     host=req.type==='create';
     const number=parseRoomCode(req.code);
-    const {consent,...payload}=req;
+    const {consent,admissionToken,...payload}=req;
+    directAdmissionId=!host&&/^[0-9a-f]{32}$/.test(admissionToken||'')?admissionToken:null;
     request={...payload,code:number};
     invite=host?random():null;
     if(!window.RTCPeerConnection||!window.Worker)throw Error('이 브라우저는 P2P 연결을 지원하지 않습니다.');
@@ -468,7 +491,7 @@ window.createFirebasePeer=function(mp){
     if(host&&owned&&!registration)void removeOwnedRoom();
     if(!host&&ownAdmission)void api.remove(ownAdmission).catch(()=>{});
   }
-  return {open,close,reset(){},sampleDiagnostics,get diagnostics(){return diagnostics&&performance.now()-diagnostics.at<6000?{...diagnostics}:null;},update(){
+  return {open,close,authorizeInvitation,revokeInvitation,reset(){},sampleDiagnostics,get diagnostics(){return diagnostics&&performance.now()-diagnostics.at<6000?{...diagnostics}:null;},update(){
     const cb=document.getElementById('host-transport-opt');if(cb){cb.checked=true;cb.disabled=true;}
     const el=document.getElementById('host-transport-status');
     if(el)el.textContent=host?'방장 P2P · 두 자리 방 번호':'방장과 직접 연결됨';
