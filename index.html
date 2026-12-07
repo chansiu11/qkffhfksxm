@@ -448,17 +448,93 @@
   @media(min-width:1021px) and (max-width:1280px){#entry-screen .menu-presence{grid-column:2;justify-self:end;max-width:290px}}
   @media(max-width:1020px){#entry-screen .menu-presence{justify-self:end;max-width:900px}}
   @media(max-width:760px){#asset-loading{overflow-y:auto;align-content:safe center}#asset-loading .startup-roster{position:static;transform:none;width:min(330px,85vw);justify-self:center}#asset-loading .startup-roster ul{max-height:120px}}
+  /* The outer screens never scroll. Scale the complete logical layout uniformly. */
+  #entry-screen,#waiting-lobby,#asset-loading{overflow:hidden!important;overscroll-behavior:none;touch-action:manipulation!important}
+  #entry-screen .menu-frame,#waiting-lobby .menu-frame,#asset-loading .startup-frame{
+    position:absolute;left:50%;top:50%;margin:0;transform-origin:center center;
+    transform:translate(-50%,-50%) scale(var(--fixed-ui-scale,1));
+  }
+  #entry-screen .menu-frame,#waiting-lobby .menu-frame{
+    width:1440px;max-width:none;min-height:840px;height:auto;padding:0 32px;
+  }
+  #entry-screen .menu-main{grid-template-columns:300px minmax(0,1fr) 214px;grid-template-rows:auto;gap:22px;padding:24px 0;align-items:center}
+  #entry-screen .menu-hero{min-height:0}
+  #entry-screen .menu-hero-copy{margin:24px 0 18px}
+  #entry-screen .menu-hero-title{font-size:92px;line-height:.8;margin:24px 0 18px}
+  #entry-screen .menu-hero-desc{font-size:16px}
+  #entry-screen .menu-practice-btn{margin-top:16px}
+  #entry-screen .menu-hero-foot{display:flex;margin-top:20px;gap:8px;flex-wrap:wrap}
+  #entry-screen .menu-hub{max-width:none;margin:0;padding:20px}
+  #entry-screen .menu-hub-top{padding-bottom:16px;margin-bottom:16px}
+  #entry-screen .menu-room-grid{grid-template-columns:1fr 1fr;gap:12px}
+  #entry-screen .menu-room-card{min-height:420px;padding:15px}
+  #entry-screen .menu-card-title{margin:15px 0 18px;gap:8px}
+  #entry-screen .menu-presence{grid-column:auto;grid-row:auto;max-width:none;width:100%;align-self:stretch;justify-self:stretch}
+  #entry-screen .menu-presence ul{max-height:420px}
+  #entry-screen .menu-topbar,#waiting-lobby .menu-topbar{flex-wrap:nowrap;justify-content:space-between;min-height:72px;padding:0;gap:14px}
+  #entry-screen .menu-brand,#waiting-lobby .menu-brand{width:auto;justify-content:flex-start}
+  #entry-screen .menu-top-actions{width:auto;justify-content:flex-end;gap:14px}
+  #waiting-lobby .room-main{width:100%;max-width:none;padding:18px 0}
+  #waiting-lobby .room-page-head{flex-direction:row;align-items:center;margin-bottom:16px}
+  #waiting-lobby .room-ticket{width:auto;display:grid;min-width:170px}
+  #waiting-lobby .room-grid{grid-template-columns:minmax(0,1.7fr) minmax(310px,.8fr);gap:16px;margin-top:15px}
+  #waiting-lobby .room-info{display:flex;flex-direction:column;gap:9px}
+  #waiting-lobby .room-team-control{display:flex;padding:10px}
+  #waiting-lobby .room-team-control button{width:auto;margin:0}
+  #waiting-lobby .room-section-top{margin-bottom:12px}
+  #waiting-lobby .room-teams,#waiting-lobby .room-info{padding:16px}
+  #waiting-lobby .room-roster-list{padding:10px}
+  #waiting-lobby .room-slot{min-height:40px;padding:6px 8px}
+  #waiting-lobby .room-map-graphic{height:85px;margin:7px 0}
+  #waiting-lobby #firebase-admission-list{max-height:130px;overflow-y:auto;touch-action:pan-y}
+  #entry-screen .menu-footer,#waiting-lobby .menu-footer{flex-shrink:0}
+  #asset-loading .startup-frame{width:960px;min-height:440px;display:grid;grid-template-columns:minmax(0,1fr) 235px;gap:35px;align-items:center;padding:26px 32px}
+  #asset-loading .startup-center{display:grid;justify-items:center;gap:12px;min-width:0}
+  #asset-loading .startup-center>span{max-width:100%;overflow-wrap:anywhere}
+  #asset-loading #asset-progress{width:300px!important;max-width:100%}
+  #asset-loading #startup-name-form{width:330px;max-width:100%}
+  #asset-loading .startup-roster{position:static;transform:none;width:100%;align-self:stretch;max-height:none}
+  #asset-loading .startup-roster ul{max-height:350px}
+  .online-players ul{overscroll-behavior:contain;touch-action:pan-y}
+  /* Portrait has a fixed compact composition rather than a long scrolling page. */
+  #entry-screen.ui-portrait .menu-frame,#waiting-lobby.ui-portrait .menu-frame{width:800px;min-height:1120px;padding:0 22px}
+  #entry-screen.ui-portrait .menu-main{grid-template-columns:minmax(0,1fr) 204px;grid-template-rows:auto auto;gap:14px;padding:16px 0}
+  #entry-screen.ui-portrait .menu-hero{grid-column:1;grid-row:1}
+  #entry-screen.ui-portrait .menu-hero-title{font-size:70px;margin:14px 0}
+  #entry-screen.ui-portrait .menu-hero-copy{margin:12px 0}
+  #entry-screen.ui-portrait .menu-hero-foot{display:none}
+  #entry-screen.ui-portrait .menu-feature-row{gap:6px}
+  #entry-screen.ui-portrait .menu-practice-btn{margin-top:8px}
+  #entry-screen.ui-portrait .menu-setting{padding:8px 0}
+  #entry-screen.ui-portrait .menu-presence{grid-column:2;grid-row:1;align-self:stretch}
+  #entry-screen.ui-portrait .menu-presence ul{max-height:280px}
+  #entry-screen.ui-portrait .menu-hub{grid-column:1/-1;grid-row:2}
+  #entry-screen.ui-portrait .menu-room-card{min-height:350px}
+  #entry-screen.ui-portrait .menu-hub-top{margin-bottom:10px;padding-bottom:10px}
+  #entry-screen.ui-portrait .menu-hero-desc{font-size:14px}
+  #waiting-lobby.ui-portrait .room-grid{grid-template-columns:minmax(0,1.2fr) minmax(230px,.8fr);gap:10px}
+  #waiting-lobby.ui-portrait .room-teams,#waiting-lobby.ui-portrait .room-info{padding:10px}
+  #waiting-lobby.ui-portrait .room-team-controls,#waiting-lobby.ui-portrait .room-roster-grid{gap:6px}
+  #waiting-lobby.ui-portrait .room-team-control{display:block}
+  #waiting-lobby.ui-portrait .room-team-control button{width:100%;margin-top:5px}
+  #waiting-lobby.ui-portrait .room-slot{gap:4px;padding:5px;min-height:35px}
+  #waiting-lobby.ui-portrait .room-slot .room-slot-icon{width:18px;height:18px}
+  #asset-loading.ui-portrait .startup-frame{width:440px;min-height:560px;grid-template-columns:1fr;gap:16px;padding:16px}
+  #asset-loading.ui-portrait .startup-roster{width:100%}
+  #asset-loading.ui-portrait .startup-roster ul{max-height:135px}
   </style>
 </head>
 <body>
   <div id="asset-loading" style="position:fixed;inset:0;z-index:2147483647;background:#101921;color:white;display:grid;place-content:center;text-align:center;gap:12px;font:600 18px system-ui">
+    <div class="startup-frame"><div class="startup-center">
     <span id="asset-status" role="status">기본 데이터 불러오는 중 · 0%</span>
     <progress id="asset-progress" aria-label="로딩 진행률" value="0" max="100" style="width:min(300px,80vw);accent-color:#38e2c7"></progress>
     <button id="asset-skip" type="button" hidden disabled style="justify-self:center;padding:9px 22px;border:1px solid #38e2c7;background:#172c34;color:#ece8e1;border-radius:3px;cursor:pointer">로딩 건너뛰기</button>
     <span id="asset-skip-hint" hidden style="font-size:12px;color:#b7c6ce">3D 모델만 건너뛸 수 있습니다. 필요한 모델은 사용 시 불러옵니다.</span>
     <form id="startup-name-form" hidden><label for="startup-nickname">게임 닉네임</label><input id="startup-nickname" type="text" maxlength="24" required autocomplete="off" placeholder="닉네임 입력"><small>닉네임은 접속 중인 다른 플레이어에게 표시됩니다. 실명, 학교명, 연락처 대신 게임 닉네임을 사용하세요.</small><button type="submit">닉네임 확정</button></form>
     <span id="startup-name-confirmed" hidden></span>
-    <aside class="online-players startup-roster" data-online-players aria-label="현재 접속 중인 플레이어"><header><strong>온라인 플레이어</strong><b data-online-count>—</b></header><p data-online-state role="status">Firebase 연결 대기 중…</p><ul data-online-list><li>연결 후 표시됩니다.</li></ul></aside>
+    </div><aside class="online-players startup-roster" data-online-players aria-label="현재 접속 중인 플레이어"><header><strong>온라인 플레이어</strong><b data-online-count>—</b></header><p data-online-state role="status">Firebase 연결 대기 중…</p><ul data-online-list><li>연결 후 표시됩니다.</li></ul></aside>
+    </div>
   </div>
   <script>
     function blockLoadingKeys(event){
@@ -469,6 +545,40 @@
     }
     window.addEventListener('keydown',blockLoadingKeys,true);
     window.addEventListener('keyup',blockLoadingKeys,true);
+  </script>
+  <script>
+    // Fit a stable logical canvas inside the available viewport, including mobile browser chrome.
+    document.addEventListener('DOMContentLoaded',()=>{
+      const screens=['asset-loading','entry-screen','waiting-lobby'].map(id=>document.getElementById(id)).filter(Boolean);
+      let frameRequest=0;
+      const fit=(screen)=>{
+        if(!screen.isConnected||!screen.clientWidth||!screen.clientHeight)return;
+        const width=screen.clientWidth,height=screen.clientHeight;
+        const frame=screen.querySelector('.startup-frame,.menu-frame');
+        if(!frame)return;
+        screen.classList.toggle('ui-portrait',height>width*1.08);
+        const logicalWidth=frame.offsetWidth,logicalHeight=frame.offsetHeight;
+        if(!logicalWidth||!logicalHeight)return;
+        const scale=Math.min(1,(width-4)/logicalWidth,(height-4)/logicalHeight);
+        const value=String(Math.max(.05,scale));
+        if(frame.style.getPropertyValue('--fixed-ui-scale')!==value)frame.style.setProperty('--fixed-ui-scale',value);
+        screen.scrollTop=0;screen.scrollLeft=0;
+      };
+      const schedule=()=>{
+        if(frameRequest)return;
+        frameRequest=requestAnimationFrame(()=>{frameRequest=0;for(const screen of screens)fit(screen);});
+      };
+      const observer=new ResizeObserver(schedule);
+      for(const screen of screens){
+        observer.observe(screen);
+        const frame=screen.querySelector('.startup-frame,.menu-frame');
+        if(frame)observer.observe(frame);
+      }
+      window.addEventListener('resize',schedule,{passive:true});
+      window.visualViewport?.addEventListener('resize',schedule,{passive:true});
+      document.fonts?.ready.then(schedule);
+      schedule();
+    },{once:true});
   </script>
 
   <div id="match-map-loading" hidden role="status" aria-live="polite" style="position:fixed;inset:0;z-index:2147483646;display:none;align-items:flex-end;background:#101921 center/cover no-repeat;color:white;font-family:system-ui,sans-serif">
@@ -988,7 +1098,7 @@
   </div>
 
   <!-- ==================== REBUILT MAIN MENU / ONLINE ROOM / LOBBY ==================== -->
-  <div id="entry-screen" class="menu-screen modal-scroll fixed inset-0 z-40 overflow-y-auto">
+  <div id="entry-screen" class="menu-screen fixed inset-0 z-40 overflow-hidden">
     <div class="menu-backdrop" aria-hidden="true">
       <div class="menu-orbit orbit-one"></div><div class="menu-orbit orbit-two"></div>
       <span class="menu-backdrop-tag">ASCENT / HAVEN</span><span class="menu-backdrop-index">BETA // 26</span>
@@ -1041,7 +1151,7 @@
     </div>
   </div>
 
-  <div id="waiting-lobby" class="menu-screen room-screen modal-scroll hidden fixed inset-0 z-40 overflow-y-auto">
+  <div id="waiting-lobby" class="menu-screen room-screen hidden fixed inset-0 z-40 overflow-hidden">
     <div class="menu-backdrop lobby-backdrop" aria-hidden="true"><div class="menu-orbit orbit-one"></div></div>
     <div class="menu-frame room-frame">
       <header class="menu-topbar room-topbar"><div class="menu-brand"><span class="menu-brand-symbol">V<span>∕</span></span><span class="menu-brand-copy"><b>VALORANT<span class="menu-brand-mark"> // WEB</span></b><small>사용자 설정 대기실</small></span></div><button type="button" class="menu-exit-btn" onclick="window.openEntryScreen(event)"><span>←</span> 메인 메뉴로</button></header>
