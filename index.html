@@ -1958,7 +1958,7 @@
       async function prepareOnlineAscentMesh(map='ascent',layout=null) {
         if (!meshRequests.has(map)) meshRequests.set(map,(async () => {
           const [{ createAscentMeshWorld }, { withAscentGeometry, withLotusGeometry, withPearlGeometry, PEARL_MODEL_OFFSET, withHavenGeometry, HAVEN_MODEL_OFFSET, ASCENT_MODEL_OFFSET, ASCENT_STEP_HEIGHT }, { ascentGeometryQueries }, decoded] =
-            await Promise.all([import('./ascent-mesh-world.mjs?v=graphics-shadows-lotus8'), import('./ascent-room-ground.mjs?v=lotus-bc-align7'),
+            await Promise.all([import('./ascent-mesh-world.mjs?v=haven-lotus-culling9'), import('./ascent-room-ground.mjs?v=lotus-bc-align7'),
               import('./ascent-geometry-queries.mjs?v=lotus-model-outline6'), import('./map-model-loader.mjs?v=lotus-texture1').then(loader=>loader.loadMapBuffer(map,true))]);
           const { scene } = await new Promise((ok, fail) => new THREE.GLTFLoader().parse(decoded, '', ok, fail));
           const world = createAscentMeshWorld(THREE, scene, { map, offset: map==='lotus'?[-60,0,0]:map==='pearl'?PEARL_MODEL_OFFSET:map==='haven'?HAVEN_MODEL_OFFSET:ASCENT_MODEL_OFFSET, radius: .38 });
@@ -8805,6 +8805,7 @@ window.setModeMaps=function(mode,select,wanted){
           const progress=Math.min(1,(now-matchResultStarted)/8000);
           camera.zoom=matchResultZoom*(1+.06*(1-Math.pow(1-progress,2)));
           camera.updateProjectionMatrix();
+          if(meshMap===activeMap)testMeshWorld?.updateVisibility?.(camera);
           renderer.render(scene,camera);
           previousRenderWasMatch=true;
           return;
@@ -8910,6 +8911,7 @@ window.setModeMaps=function(mode,select,wanted){
             group.position.set(item.x+Math.sin(item.yaw||0)*back,item.y+.04+(1-t)*.8+Math.sin(t*Math.PI)*.4,item.z+Math.cos(item.yaw||0)*back);
           }
           updateSpikeBadge();
+          if(meshMap===activeMap)testMeshWorld?.updateVisibility?.(camera);
           renderer.render(scene,camera);
           if(matchState.inMatch&&!hideAimedWeapon&&!heldDevice.visible)viewmodel.renderModel(renderer);
           else lastMenuRenderAt=now;
