@@ -407,7 +407,7 @@ window.createFirebasePeer=function(mp){
     request={...payload,code:number};
     invite=host?random():null;
     if(!window.RTCPeerConnection||!window.Worker)throw Error('이 브라우저는 P2P 연결을 지원하지 않습니다.');
-    if(!consent&&!confirm('신뢰하는 사람과만 직접 연결하세요. 상대방에게 네트워크 주소가 노출될 수 있습니다. 동의합니까?'))throw Error('직접 연결 동의를 취소했습니다.');
+    if(!consent)throw Error('P2P 연결 안내를 확인하고 방 생성 또는 참가 버튼을 눌러 주세요.');
     if(!host)prepareConnection('host');
     mp.status('Firebase 인증 및 방 연결 중…');
     const session=await bounded(getGameFirebaseSession(),30000,'Firebase 익명 인증 시간 초과');
