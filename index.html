@@ -427,7 +427,6 @@
       body { -webkit-touch-callout:none; }
       #ingame-hud,canvas,button { -webkit-user-select:none; user-select:none; }
     </style>
-  <script src="ascent-map-download.js"></script>
 </head>
 <body>
   <div id="asset-loading" style="position:fixed;inset:0;z-index:2147483647;background:#101921;color:white;display:grid;place-content:center;text-align:center;gap:12px;font:600 18px system-ui">
@@ -2722,6 +2721,7 @@ window.setModeMaps=function(mode,select,wanted){
             })
             .catch(error => {
               console.warn('Character model unavailable', error);
+              characterAsset=undefined; // Permit a later retry after an initial download failure.
               return null;
             });
         }
@@ -8871,16 +8871,11 @@ window.setModeMaps=function(mode,select,wanted){
         const progress=document.getElementById('asset-progress');
         const skip=document.getElementById('asset-skip');
         const hint=document.getElementById('asset-skip-hint');
-        const mapStatus = document.createElement('span');
-        mapStatus.setAttribute('role','status');
-        mapStatus.textContent = 'Ascent 3D 맵 다운로드 중…';
-        status.after(mapStatus);
-        const mapReady = window.AscentModelDownload().then(() => {
-          mapStatus.textContent = 'Ascent 3D 맵 다운로드 완료';
-        }, error => {
-          mapStatus.textContent = 'Ascent 3D 맵 다운로드 실패';
-          console.warn('Ascent model download',error);
-        });
+        const modelStatus=document.createElement('span');
+        modelStatus.setAttribute('role','status');
+        modelStatus.style.fontSize='13px';
+        modelStatus.textContent='3D 모델 로딩 대기 중…';
+        status.after(modelStatus);
         for(const element of document.body.children)if(element!==overlay && element.tagName!=='SCRIPT')element.inert=true;
         let entered=false, skipped=false, stage='data';
         skip.hidden=true;skip.disabled=true;hint.hidden=true;
@@ -8909,14 +8904,31 @@ window.setModeMaps=function(mode,select,wanted){
             ...MatchSamples.preloadJobs(sfx.ctx),
             ...killTiers.map(tier=>()=>preloadKillIcon(tier))
           ]:[];
-          const models=viewmodel.preloadJobs();
+          // Use the same cached loaders as actual map entry and character selection.
+          // Preparing a map returns an activation callback; never invoke it here.
+          const mapNames={ascent:'어센트',haven:'헤이븐',pearl:'펄',lotus:'로터스'};
+          const models=[
+            ...viewmodel.preloadJobs().map(job=>({...job,kind:'weapon',label:job.id.toUpperCase()})),
+            {id:'character-base',kind:'character',label:'기본 캐릭터 애니메이션',load:()=>loadCharacterAsset()},
+            ...characterVisualIds.map(id=>({
+              id:'character-'+id,kind:'character',label:playableCharacterNames[id]||'훈련봇',
+              load:async()=>{const asset=await loadCharacterVisual(id);return asset?.id===id;}
+            })),
+            ...Object.entries(mapNames).map(([id,label])=>({
+              id:'map-'+id,kind:'map',label,load:()=>prepareOnlineAscentMesh(id)
+            }))
+          ];
+          const modelTotals={weapon:0,character:0,map:0},modelCounts={weapon:0,character:0,map:0};
+          for(const job of models)modelTotals[job.kind]++;
+          const modelActive=new Set();
           let dataDone=0, dataFailed=0, modelDone=0, nextData=0, nextModel=0;
           const modelFailed=[];
           function showProgress(){
             if(entered)return;
             const total=data.length+models.length;
             progress.value=total?Math.round((dataDone+modelDone)*100/total):100;
-            status.textContent=(stage==='data'?'1/2 기본 데이터 · 효과음 · 나레이션 '+dataDone+'/'+data.length:'2/2 3D 모델 '+modelDone+'/'+models.length)+(dataFailed?' · 데이터 누락 '+dataFailed:'')+(modelFailed.length?' · 모델 실패 '+modelFailed.length+' ('+modelFailed.slice(-3).map(id=>id.toUpperCase()).join(', ')+')':'');
+            status.textContent=(stage==='data'?'1/2 기본 데이터 · 효과음 · 나레이션 '+dataDone+'/'+data.length:'2/2 3D 모델 '+modelDone+'/'+models.length)+(dataFailed?' · 데이터 누락 '+dataFailed:'')+(modelFailed.length?' · 모델 실패 '+modelFailed.length+' ('+modelFailed.slice(-3).join(', ')+')':'');
+            modelStatus.textContent='무기 '+modelCounts.weapon+'/'+modelTotals.weapon+' · 캐릭터 '+modelCounts.character+'/'+modelTotals.character+' · 맵 '+modelCounts.map+'/'+modelTotals.map+(modelActive.size?' · 로딩 중: '+[...modelActive].join(', '):'');
           }
           showProgress();
           async function dataWorker(){
@@ -8932,16 +8944,17 @@ window.setModeMaps=function(mode,select,wanted){
           showProgress();
           async function modelWorker(){
             while(!skipped&&nextModel<models.length){
-              const {id,load}=models[nextModel++];
-              try{if(!await load())throw new Error('Empty model');}
-              catch(error){modelFailed.push(id);console.warn('Model preload failed:',id,error);}
-              modelDone++;showProgress();
+              const {id,load,kind,label}=models[nextModel++];
+              modelActive.add(label);showProgress();
+              try{if(!await load())throw new Error('Empty model');modelCounts[kind]++;}
+              catch(error){modelFailed.push(label);console.warn('Model preload failed:',id,error);}
+              finally{modelActive.delete(label);modelDone++;showProgress();}
               if(!skipped)await new Promise(resolve=>setTimeout(resolve,0));
             }
           }
-          await Promise.all(Array.from({length:Math.min(2,models.length)},()=>modelWorker()));
+          // One job at a time on mobile to limit peak decoding memory.
+          await Promise.all(Array.from({length:Math.min(coarseDevice?1:2,models.length)},()=>modelWorker()));
         }catch(error){console.warn('Optional startup media',error);}
-        if(!skipped)await mapReady;
         enter();
       }
       const start=knifeEditorMode?openKnifeGripEditor:prepareAssets;
