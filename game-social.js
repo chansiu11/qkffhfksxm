@@ -38,10 +38,11 @@
       const copy=document.createElement('div');copy.className='social-notice-copy';
       const title=document.createElement('strong');title.textContent=noticeLabels[item.type]+' 도착';
       const directJoin=item.type==='join'&&!!hostRoom()&&!!item.admissionToken;
-      const description=document.createElement('span');description.textContent=name(id)+' 님'+(item.type==='invite'?' · '+item.room+'번 방':'')+(directJoin?' · 실제로 아는 친구만 수락하세요. 수락 시 바로 P2P 연결되며 네트워크 주소가 공유될 수 있습니다.':' · 메시지함에서 확인할 수 있습니다.');
+      const directInvite=item.type==='invite';
+      const description=document.createElement('span');description.textContent=name(id)+' 님'+(item.type==='invite'?' · '+item.room+'번 방':'')+(directJoin||directInvite?' · 아는 친구만 수락하세요. P2P 연결 시 네트워크 주소가 공유될 수 있습니다.':' · 메시지함에서 확인할 수 있습니다.');
       copy.append(title,description);
       const actions=document.createElement('div');actions.className='social-notice-actions';
-      const view=document.createElement('button');view.type='button';view.dataset.open='';view.textContent=directJoin?'수락':'확인';
+      const view=document.createElement('button');view.type='button';view.dataset.open='';view.textContent=directInvite&&window.MP?.active?'방 이동':directJoin||directInvite?'수락':'확인';
       view.disabled=directJoin&&acceptingJoins.has(id);
       view.onclick=async e=>{
         e.stopPropagation();if(quietNotices())return;
@@ -51,6 +52,7 @@
           catch(error){description.textContent=error.message||'수락 실패';view.disabled=false;}
           return;
         }
+        if(directInvite){try{acceptInvite(id,item);}catch(error){description.textContent=error.message||'입장 실패';}return;}
         notices.delete(id);open(id,name(id));renderNotices();
       };
       const dismiss=document.createElement('button');dismiss.type='button';dismiss.dataset.close='';dismiss.textContent='×';dismiss.setAttribute('aria-label',name(id)+' 님의 알림 닫기');
@@ -82,13 +84,15 @@
     el('social-room').textContent=code?'방 초대':'방 참가 요청';
     el('social-room').hidden=isBlocked;
     el('social-room').disabled=!connected||!mailReady||!online.has(selected);
-    el('social-join-consent').hidden=isBlocked||!!code;
+    el('social-join-consent').hidden=isBlocked;
+    el('social-join-consent').textContent=code?'실제로 아는 친구만 초대하세요. 상대가 수락하면 P2P 연결로 네트워크 주소가 공유될 수 있습니다.':'실제로 아는 친구에게만 요청하세요. 버튼을 누르면 P2P 연결에 동의하며, 방장이 수락하면 자동 입장하고 네트워크 주소가 공유될 수 있습니다.';
     el('social-input').disabled=!canChat;el('social-send').disabled=!canChat;
     el('social-block').textContent=isBlocked?'차단 해제':'차단';
     el('social-block').disabled=!connected||!mailReady;
     el('social-pending').hidden=isBlocked||!item||!['request','invite','join'].includes(item.type);
     if(!el('social-pending').hidden){
-      el('social-pending-text').textContent=item.type==='invite'?name(selected)+' 님이 '+item.room+'번 방에 초대했습니다.':item.type==='join'?name(selected)+' 님이 내 방에 참가하기를 요청했습니다. 실제로 아는 친구만 수락하세요. 수락하면 바로 연결되며 네트워크 주소가 공유될 수 있습니다.':'채팅 요청을 받았습니다. 실제로 아는 친구인지 확인하세요.';
+      el('social-pending-text').textContent=item.type==='invite'?name(selected)+' 님이 '+item.room+'번 방에 초대했습니다. 실제로 아는 친구만 수락하세요. P2P 연결 시 네트워크 주소가 공유될 수 있습니다.'+(window.MP?.active?' 수락하면 현재 방에서 나와 이동합니다.':''):item.type==='join'?name(selected)+' 님이 내 방에 참가하기를 요청했습니다. 실제로 아는 친구만 수락하세요. 수락하면 바로 연결되며 네트워크 주소가 공유될 수 있습니다.':'채팅 요청을 받았습니다. 실제로 아는 친구인지 확인하세요.';
+      el('social-accept').textContent=item.type==='invite'&&window.MP?.active?'수락하고 방 이동':'수락';
       el('social-accept').disabled=item.type==='join'&&(!code||acceptingJoins.has(selected));
     }
     status(isBlocked?'차단한 플레이어입니다.':!connected?'Firebase 재연결 중…':!mailReady?'메시지 기능의 Firebase 규칙을 확인하세요.':canChat?'친구와 채팅할 수 있습니다.':'상대가 채팅 요청을 수락하면 대화할 수 있습니다.');
@@ -121,7 +125,7 @@
     if(type==='chat')payload.text=value;
     if(type==='invite'){
       if(hostRoom()!==value)throw Error('방장만 초대할 수 있습니다.');
-      if(!requestToken&&!confirm('실제로 아는 친구만 초대하세요. 수락하면 P2P 연결로 네트워크 주소가 공유될 수 있습니다. 초대할까요?'))throw Error('초대를 취소했습니다.');
+      // Consent is conveyed by the visible invitation action and its inline notice.
       const peer=window.MP?.firebasePeer;
       const token=requestToken||joinToken();
       if(!peer?.authorizeInvitation?.(to,value,token))throw Error('방 연결을 확인하세요.');
@@ -190,6 +194,14 @@
     }
     render();if(!el('social-inbox').hidden)inbox();
   }
+  function acceptInvite(id,item){
+    if(pending.get(id)!==item||blocked[id]||!menuVisible())throw Error('유효하지 않은 초대입니다.');
+    if(now()-item.created>=600000)throw Error('초대가 만료되었습니다.');
+    if(!/^\d{2}$/.test(item.room))throw Error('잘못된 방 번호입니다.');
+    pending.delete(id);notices.delete(id);outgoingJoins.clear();
+    close();el('social-inbox').hidden=true;window.openEntryScreen?.();
+    el('join-code-input').value=item.room;window.joinCustomRoom?.(null,item.admissionToken);badges();
+  }
   async function acceptJoin(id,item){
     if(acceptingJoins.has(id))return;
     if(pending.get(id)!==item||blocked[id])throw Error('유효하지 않은 참가 요청입니다.');
@@ -242,11 +254,7 @@
       else if(item.type==='join'){
         await acceptJoin(id,item);return;
       }else if(item.type==='invite'){
-        if(!/^\d{2}$/.test(item.room))throw Error('잘못된 방 번호입니다.');
-        if(window.MP?.active&&!confirm('현재 방에서 나와 친구의 방에 참가할까요?'))return;
-        if(!confirm('실제로 아는 친구의 방에만 참가하세요. P2P 연결 시 네트워크 주소가 공유될 수 있습니다. 초대를 수락하고 참가할까요?'))return;
-        pending.delete(id);close();window.openEntryScreen?.();
-        el('join-code-input').value=item.room;window.joinCustomRoom?.(null,item.admissionToken);badges();return;
+        acceptInvite(id,item);return;
       }
       pending.delete(id);render();
     });
