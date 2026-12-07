@@ -39,6 +39,7 @@
   <script src="firebase-peer.js?v=presence1"></script>
   <script src="game-social.js?v=toast1" defer></script>
   <script src="bug-reports.js?v=anonymous-admin2" defer></script>
+  <script type="module" src="./ai/ai-visual-pace.mjs?v=1"></script>
   <script src="online-presence.js?v=bug-report2" defer></script>
   <script src="host-transport.js?v=match-final-audio2"></script>
   <script src="movement-physics.js?v=move25"></script>
@@ -5213,7 +5214,9 @@ window.setModeMaps=function(mode,select,wanted){
           }
           const action=rig.actions.get(motion);
           const strideSpeed=pace==='Run'?5.4:pace==='Strafe'?3.8:2.7;
-          action.setEffectiveTimeScale(pace==='Idle'?1:rig.direction*THREE.MathUtils.clamp(rig.speed/strideSpeed,.45,1.55));
+          const visualStride=THREE.MathUtils.clamp(rig.speed/strideSpeed,.45,1.55);
+          const localWalkVisual=!window.MP.active&&activeMap!=='range'&&pace==='Walk'&&typeof window.localVisualWalkRate==='function';
+          action.setEffectiveTimeScale(pace==='Idle'?1:rig.direction*(localWalkVisual?window.localVisualWalkRate(visualStride):visualStride));
           const stance=armed?(bot.peerAim?'HoldUpperBody':'WeaponReady')+(twoHanded?'':'OneHand'):'';
           if (rig.readiness!==stance) {
             rig.actions.get(rig.readiness)?.fadeOut(.13);

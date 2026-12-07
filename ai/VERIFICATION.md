@@ -37,3 +37,7 @@ The standalone non-combat garden and synthetic scalar-curve educational demonstr
 ## Main branch and Pages packaging
 
 Main commit `bbbded861dd17ed08f6dd81b70d749247c273cec`, Actions run `47815088678`: all synthetic and browser jobs completed successfully. The manual Pages workflow now includes the standalone experiment's HTML/ES modules and existing admin-menu script plus map loader, and checks their presence before uploading the Pages artifact. The existing manual deployment trigger remains unchanged. No production deployment was requested through a workflow dispatch by this change; a successful live deployment and actual Firebase authorization still need independent verification. After an authorized manual Pages deployment, the standalone pages are under `/ai/preview.html` and `/ai/animation-study.html`. The educational model remains local and is not connected to match behavior.
+
+## Local cosmetic animation link
+
+A saved synthetic walking-curve model can adjust only the existing offline mannequin/character walk clip's playback rate by at most 0.08. Missing, invalid or deleted models retain the original visual rate. Online mode, range, non-walk clips, actual position, hitboxes and decisions are unchanged. The existing game logic is not trained or replaced. The new helper has three unit checks; complete live site testing remains outstanding.
