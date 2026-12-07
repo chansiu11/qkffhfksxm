@@ -1,24 +1,32 @@
-// Experimental settings panel. This grants no privileges; only the existing
-// authenticated administrator state controls visibility and local training.
+import {validateWalkModel,parseWalkModel,saveLocalModel,loadLocalModel,deleteLocalModel} from './ai-model-store.mjs';
+import {drawLoss} from './ai-loss-chart.mjs';
+// UI access reuses existing admin state; local storage is not a security boundary.
 const host=document.querySelector('#crosshair-settings > div');
 if(host){
  const section=document.createElement('details');section.hidden=true;section.className='mt-5 border-t border-white/20 pt-3 text-white';section.id='admin-ai-settings';
- section.innerHTML='<summary class="cursor-pointer font-bold">AI</summary><p class="mt-2 text-sm text-slate-300">실험용 딥러닝 · 가상 걷기 속도 곡선 학습. 실제 경기 데이터는 수집하지 않습니다.</p><label class="block mt-2">학습 반복 횟수 <input type="number" min="1" max="500" value="120" class="bg-[#0b131d] border border-white/25 p-2 w-24"></label><div class="flex gap-2 flex-wrap mt-3"><button type="button" data-start class="border border-white/30 p-2">학습 시작</button><button type="button" data-stop class="border border-white/30 p-2" disabled>중지</button><button type="button" data-save class="border border-white/30 p-2" disabled>모델 내보내기</button></div><progress max="100" value="0" class="w-full mt-3"></progress><p role="status" class="mt-2 text-sm">대기 중</p>';
+ section.innerHTML='<summary class="cursor-pointer font-bold">AI</summary><p class="mt-2 text-sm text-slate-300">실험용 딥러닝 · 가상 걷기 속도 곡선 학습. 실제 경기 데이터는 수집하지 않습니다.</p><label class="block mt-2">학습 반복 횟수 <input data-epochs type="number" min="1" max="500" value="120" class="bg-[#0b131d] border border-white/25 p-2 w-24"></label><div class="flex gap-2 flex-wrap mt-3"><button type="button" data-start class="border border-white/30 p-2">학습 시작</button><button type="button" data-stop class="border border-white/30 p-2">중지</button><button type="button" data-local-save class="border border-white/30 p-2">기기에 저장</button><button type="button" data-local-load class="border border-white/30 p-2">저장 모델 불러오기</button><button type="button" data-delete class="border border-white/30 p-2">저장 모델 삭제</button><button type="button" data-export class="border border-white/30 p-2">JSON 내보내기</button><button type="button" data-import class="border border-white/30 p-2">JSON 불러오기</button><input data-file type="file" accept=".json,application/json" hidden></div><progress max="100" value="0" class="w-full mt-3"></progress><canvas width="480" height="160" style="width:100%;height:auto" aria-label="학습 오차 그래프"></canvas><p role="status" class="mt-2 text-sm">대기 중</p><small>저장 모델은 이 브라우저에만 남습니다. 게임에는 아직 적용되지 않습니다.</small>';
  host.append(section);
- const start=section.querySelector('[data-start]'),stop=section.querySelector('[data-stop]'),save=section.querySelector('[data-save]'),status=section.querySelector('[role=status]'),progress=section.querySelector('progress'),epochs=section.querySelector('input');
- let worker=null,model=null;
+ const q=s=>section.querySelector(s),start=q('[data-start]'),stop=q('[data-stop]'),save=q('[data-local-save]'),load=q('[data-local-load]'),remove=q('[data-delete]'),exp=q('[data-export]'),imp=q('[data-import]'),file=q('[data-file]'),status=q('[role=status]'),progress=q('progress'),epochs=q('[data-epochs]'),canvas=q('canvas');
+ let worker=null,model=null,history=[],generation=0;
  const admin=()=>window.gameBugReports?.isAdmin()===true;
- function finish(){worker?.terminate();worker=null;start.disabled=false;stop.disabled=true;}
- function sync(){section.hidden=!admin();if(!admin()){finish();model=null;save.disabled=true;section.open=false;progress.value=0;status.textContent='대기 중';}}
+ function buttons(){start.disabled=!!worker;stop.disabled=!worker;save.disabled=exp.disabled=!!worker||!model;load.disabled=remove.disabled=imp.disabled=!!worker;}
+ function finish(){worker?.terminate();worker=null;buttons();}
+ function show(m,message){model=validateWalkModel(m);history=[{epoch:0,loss:model.initialLoss},...model.history];drawLoss(canvas,history);progress.value=100;status.textContent=message+' · 검증 오차 '+model.initialLoss.toFixed(6)+' → '+model.finalLoss.toFixed(6);buttons();}
+ function sync(){section.hidden=!admin();if(!admin()){generation++;finish();model=null;history=[];file.value='';section.open=false;progress.value=0;status.textContent='대기 중';drawLoss(canvas,history);}buttons();}
  start.onclick=()=>{if(!admin()||worker)return;const n=Number(epochs.value);if(!Number.isInteger(n)||n<1||n>500){status.textContent='1~500 사이의 정수를 입력하세요.';return;}
-  model=null;save.disabled=true;progress.value=0;
-  try{worker=new Worker(new URL('./ai-training-worker.mjs',import.meta.url),{type:'module'});}catch(e){status.textContent='Worker 실행 실패';return;}
-  start.disabled=true;stop.disabled=false;status.textContent='학습 중';
-  worker.onmessage=({data})=>{if(!admin()){sync();return;}if(data.type==='progress'){progress.value=data.epoch/data.epochs*100;status.textContent='학습 '+data.epoch+'/'+data.epochs+' · 오차 '+data.loss.toFixed(6);}else if(data.type==='done'){model=data.model;save.disabled=false;progress.value=100;status.textContent='학습 완료 · 검증 오차 '+model.initialLoss.toFixed(6)+' → '+model.finalLoss.toFixed(6);finish();}else if(data.type==='error'){status.textContent='학습 실패: '+data.message;finish();}};
-  worker.onerror=()=>{status.textContent='학습 Worker 오류';finish();};
+  generation++;model=null;history=[];drawLoss(canvas,history);progress.value=0;
+  try{worker=new Worker(new URL('./ai-training-worker.mjs',import.meta.url),{type:'module'});}catch(e){status.textContent='Worker 실행 실패';buttons();return;}
+  const active=worker;buttons();status.textContent='학습 중';
+  worker.onmessage=({data})=>{if(active!==worker)return;if(!admin()){sync();return;}if(data.type==='progress'){history.push({epoch:data.epoch,loss:data.loss});drawLoss(canvas,history);progress.value=data.epoch/data.epochs*100;status.textContent='학습 '+data.epoch+'/'+data.epochs+' · 오차 '+data.loss.toFixed(6);}else if(data.type==='done'){try{show(data.model,'학습 완료');}catch(e){status.textContent=e.message;}finish();}else if(data.type==='error'){status.textContent='학습 실패: '+data.message;finish();}};
+  worker.onerror=()=>{if(active!==worker)return;status.textContent='학습 Worker 오류';finish();};
   worker.postMessage({type:'train',epochs:n});
  };
  stop.onclick=()=>{if(!admin())return;finish();status.textContent='학습 중지';};
- save.onclick=()=>{if(!admin()||!model)return;const url=URL.createObjectURL(new Blob([JSON.stringify(model)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='walk-curve-model.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+ save.onclick=()=>{if(!admin()||!model||worker)return;try{saveLocalModel(localStorage,model);status.textContent='이 브라우저에 저장 완료';}catch(e){status.textContent='저장 실패: '+e.message;}};
+ load.onclick=()=>{if(!admin()||worker)return;generation++;try{const m=loadLocalModel(localStorage);if(m)show(m,'저장 모델 불러오기 완료');else status.textContent='저장된 모델 없음';}catch(e){status.textContent='불러오기 실패: '+e.message;}};
+ remove.onclick=()=>{if(!admin()||worker)return;generation++;try{deleteLocalModel(localStorage);status.textContent='기기 저장 모델 삭제 완료';}catch(e){status.textContent='삭제 실패: '+e.message;}};
+ exp.onclick=()=>{if(!admin()||!model||worker)return;const url=URL.createObjectURL(new Blob([JSON.stringify(model)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='walk-curve-model.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+ imp.onclick=()=>{if(admin()&&!worker)file.click();};
+ file.onchange=async()=>{const f=file.files?.[0];file.value='';if(!admin()||worker||!f)return;const token=++generation;try{if(f.size>65536)throw Error('64KB 파일 제한');const m=parseWalkModel(await f.text());if(admin()&&!worker&&token===generation)show(m,'JSON 모델 불러오기 완료');}catch(e){if(admin()&&token===generation)status.textContent='불러오기 실패: '+e.message;}};
  document.addEventListener('game-admin-state-change',sync);sync();
 }
