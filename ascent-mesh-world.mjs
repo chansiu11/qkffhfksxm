@@ -670,6 +670,74 @@ function resolveMovement(from, to, stepHeight = 0, capsuleHeight = height) {
   }
   return { position, floor, wall, ceiling };
 }
+// Preserve Lotus textures while batching compatible static meshes by material
+// and spatial cell. Collision queries retain the original unmerged geometry.
+function lotusVisualBatches(){
+  const group=new T.Group(), buckets=new Map();
+  const addSingle=mesh=>{
+    const copy=mesh.clone(false);
+    copy.geometry=mesh.geometry.clone();
+    copy.matrix.copy(mesh.matrixWorld);
+    copy.matrixAutoUpdate=false;
+    group.add(copy);
+  };
+  model.traverseVisible(mesh=>{
+    if(!mesh.isMesh)return;
+    const g=mesh.geometry,m=mesh.material;
+    if(!g||!m)return;
+    const keys=Object.keys(g.attributes).sort();
+    const compatible=!Array.isArray(m)&&!m.transparent&&!mesh.isSkinnedMesh&&!mesh.isInstancedMesh&&
+      mesh.matrixWorld.determinant()>0&&g.attributes.position&&
+      !Object.keys(g.morphAttributes||{}).length&&
+      g.drawRange.start===0&&g.drawRange.count>=(g.index?.count??g.attributes.position.count)&&
+      keys.every(k=>/^(position|normal|uv|uv2|color|tangent)$/.test(k)&&!g.attributes[k].isInterleavedBufferAttribute&&g.attributes[k].array);
+    if(!compatible){addSingle(mesh);return;}
+    if(!g.boundingBox)g.computeBoundingBox();
+    const center=g.boundingBox.getCenter(v()).applyMatrix4(mesh.matrixWorld);
+    const signature=keys.map(k=>{const a=g.attributes[k];return [k,a.itemSize,a.normalized,a.array.constructor.name].join(':');}).join('|');
+    const key=[m.uuid,Math.floor(center.x/20),Math.floor(center.y/20),Math.floor(center.z/20),mesh.renderOrder,signature].join('/');
+    if(!buckets.has(key))buckets.set(key,[]);
+    buckets.get(key).push(mesh);
+  });
+  function merge(meshes){
+    if(meshes.length===1){addSingle(meshes[0]);return;}
+    const first=meshes[0], attrs=first.geometry.attributes;
+    const vertexCount=meshes.reduce((n,m)=>n+m.geometry.attributes.position.count,0);
+    const indexCount=meshes.reduce((n,m)=>n+(m.geometry.index?.count??m.geometry.attributes.position.count),0);
+    const out=new T.BufferGeometry(),arrays={};
+    for(const k of Object.keys(attrs)){
+      const a=attrs[k];arrays[k]=new a.array.constructor(vertexCount*a.itemSize);
+      out.setAttribute(k,new T.BufferAttribute(arrays[k],a.itemSize,a.normalized));
+    }
+    const indices=vertexCount<=65536?new Uint16Array(indexCount):new Uint32Array(indexCount);
+    let vo=0,io=0;
+    for(const m of meshes){
+      const g=m.geometry.clone().applyMatrix4(m.matrixWorld);
+      for(const k of Object.keys(attrs))arrays[k].set(g.attributes[k].array,vo*attrs[k].itemSize);
+      const count=g.index?.count??g.attributes.position.count;
+      for(let i=0;i<count;i++)indices[io+i]=vo+(g.index?g.index.getX(i):i);
+      vo+=g.attributes.position.count;io+=count;
+      g.dispose();
+    }
+    out.setIndex(new T.BufferAttribute(indices,1));
+    out.computeBoundingSphere();
+    const mesh=new T.Mesh(out,first.material);
+    mesh.renderOrder=first.renderOrder;
+    mesh.matrixAutoUpdate=false;
+    group.add(mesh);
+  }
+  for(const meshes of buckets.values()){
+    let batch=[],vertices=0;
+    for(const mesh of meshes){
+      const n=mesh.geometry.attributes.position.count;
+      if(batch.length&&vertices+n>65536){merge(batch);batch=[];vertices=0;}
+      batch.push(mesh);vertices+=n;
+    }
+    if(batch.length)merge(batch);
+  }
+  group.updateMatrixWorld(true);
+  return group;
+}
 let visuals=null;
 if(render && map==='lotus'){
   const adjusted=new Set();
@@ -697,7 +765,7 @@ if(render && map==='lotus'){
     };
     mat.needsUpdate=true;
   });
-  visuals=model;
+  visuals=lotusVisualBatches();
 }else if(render)visuals=renderBatches(entries);
 return { hitDistance, resolveMovement, collisionMeshCount: entries.length, resolve, canStand, surfaceBelow, supportBelow, visuals };
 }
