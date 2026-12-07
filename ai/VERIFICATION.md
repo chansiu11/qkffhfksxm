@@ -41,3 +41,7 @@ Main commit `bbbded861dd17ed08f6dd81b70d749247c273cec`, Actions run `47815088678
 ## Local cosmetic animation link
 
 A saved synthetic walking-curve model can adjust only the existing offline mannequin/character walk clip's playback rate by at most 0.08. Missing, invalid or deleted models retain the original visual rate. Online mode, range, non-walk clips, actual position, hitboxes and decisions are unchanged. The existing game logic is not trained or replaced. The new helper has three unit checks; complete live site testing remains outstanding.
+
+## Educational points strategy study
+
+`ai/strategy-study.html` provides a tabular reinforcement-learning demo for an abstract eight-turn resource-allocation contest. It uses synthetic score, turn and point-budget states, three abstract spending choices and a terminal score reward. It can train and export a separate model; it does not replace the game AI, learn from actual matches or control in-game behavior. The user requested implementation before verification, so browser and learning evaluation checks remain pending.
