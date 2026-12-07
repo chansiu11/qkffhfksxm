@@ -38,9 +38,9 @@
   <script src="config.js?v=lotus-map2"></script>
   <script src="firebase-peer.js?v=presence1"></script>
   <script src="game-social.js?v=toast1" defer></script>
-  <script src="bug-reports.js?v=anonymous-admin2" defer></script>
+  <script src="bug-reports.js?v=admin-login3" defer></script>
   <script type="module" src="./ai/ai-visual-pace.mjs?v=1"></script>
-  <script src="online-presence.js?v=bug-report2" defer></script>
+  <script src="online-presence.js?v=admin-login3" defer></script>
   <script src="host-transport.js?v=match-final-audio2"></script>
   <script src="movement-physics.js?v=move25"></script>
   <script src="multiplayer-client.js?v=character-hands1"></script>
@@ -756,6 +756,12 @@
           </label>
           <small class="block mt-1 text-slate-300">끄면 FPS 향상에 도움이 됩니다. 변경 즉시 적용됩니다.</small>
         </div>
+      </div>
+      <div class="mb-5 border-t border-white/20 pt-3 text-white">
+        <details><summary class="cursor-pointer font-bold">개발자 로그인</summary>
+          <form id="developer-login-form" class="grid gap-2 mt-2"><label for="developer-password">관리자 암호</label><input id="developer-password" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required class="w-full bg-[#0b131d] border border-white/25 p-2"><button type="submit" id="developer-login-submit" class="border border-white/30 p-2">개발자 로그인</button></form>
+          <button id="developer-logout" type="button" data-bug-admin-logout hidden class="border border-white/30 p-2">개발자 로그아웃</button><p id="developer-login-status" role="status" aria-live="polite" class="mt-2 text-sm"></p>
+        </details>
       </div>
       <div class="bg-[#202c3a] border border-white/20 min-h-[160px] grid place-items-center mb-4" aria-label="조준점 미리보기">
         <div id="crosshair-preview" class="relative" aria-hidden="true"></div>

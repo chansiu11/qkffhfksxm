@@ -5,6 +5,8 @@
   let session, connected=false, admin=null, adminWatch, reportWatch, expiryTimer;
   let priorName='', loginPending=false, lastSent=0, dialog, form, details, status, list, heading, logoutButton, currentMode='', previousFocus;
   const isAdmin=()=>!!admin;
+  function loginError(error){const code=String(error?.code||error?.message||'');if(/permission[_ .-]?denied/i.test(code))return '관리자 인증 거부 · 암호와 Firebase Rules의 관리자 검증값을 확인하세요.';if(/operation-not-allowed/i.test(code))return 'Firebase 익명 인증이 비활성화되어 있습니다.';if(/network|timeout|연결/i.test(code))return 'Firebase 연결 실패 · 인터넷 연결 후 다시 시도하세요.';return '관리자 인증 실패 · Firebase 인증 설정을 확인하세요.';}
+  function waitConnected(api,db){return new Promise((resolve,reject)=>{let unsubscribe,settled=false;const timer=setTimeout(()=>finish(Error('Firebase 연결 시간 초과')),10000);function finish(error){if(settled)return;settled=true;clearTimeout(timer);unsubscribe?.();if(error)reject(error);else resolve();}try{unsubscribe=api.onValue(api.ref(db,'.info/connected'),s=>{if(s.val()===true)finish();},finish);if(settled)unsubscribe?.();}catch(e){finish(e);}});}
   // Punctuation is not valid in ordinary nicknames. Treat ! as a private login input.
   // The actual password is never embedded in this public client or stored as a nickname.
   const isCredential=value=>String(value||'').includes('!');
@@ -14,6 +16,7 @@
     for(const b of document.querySelectorAll('[data-bug-report]')){b.disabled=!connected;b.textContent='버그 제보';}
     for(const b of document.querySelectorAll('[data-bug-admin]'))b.hidden=!admin;
     for(const b of document.querySelectorAll('[data-bug-admin-logout]'))b.hidden=!admin;
+    const form=document.getElementById('developer-login-form');if(form)form.hidden=!!admin;
     document.dispatchEvent(new Event('game-admin-state-change'));
   }
   function clearReportList(){reportWatch?.();reportWatch=null;if(list)list.replaceChildren();}
@@ -31,9 +34,12 @@
   }
   async function login(password){
     if(loginPending)throw Error('인증 진행 중');
+    if(!password||!isCredential(password))throw Error('관리자 인증 입력 오류');
     loginPending=true;
     try{
       const {uid,api,db}=await getGameFirebaseSession();
+      connect({uid,api,db});
+      await waitConnected(api,db);
       const proof=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(String(password)))),b=>b.toString(16).padStart(2,'0')).join('');
       const profileRef=api.ref(db,'bugReportAdmins/'+uid);
       // Only Firebase rules know the configured verifier. Never trust the nickname alone.
@@ -87,7 +93,12 @@
       const report=button('버그 제보',()=>open('report'));report.dataset.bugReport='';report.disabled=true;
       const adminButton=button('버그 제보 열람',()=>open('admin'));adminButton.dataset.bugAdmin='';adminButton.hidden=true;
       const signout=button('관리자 로그아웃',()=>void logout());signout.dataset.bugAdminLogout='';signout.hidden=true;
-      panel.querySelector('[data-online-list]').before(report,adminButton,signout);
+      panel.querySelector('[data-online-list]')?.before(report,adminButton,signout);
+    }
+    const developerForm=document.getElementById('developer-login-form'),developerPassword=document.getElementById('developer-password'),developerNotice=document.getElementById('developer-login-status'),developerSubmit=document.getElementById('developer-login-submit');
+    if(developerForm&&developerPassword&&developerNotice&&developerSubmit){
+      developerForm.addEventListener('submit',async e=>{e.preventDefault();if(loginPending||developerSubmit.disabled)return;const password=developerPassword.value;developerPassword.value='';developerSubmit.disabled=true;developerNotice.textContent='Firebase 관리자 인증 중…';try{await login(password);developerNotice.textContent='개발자 로그인 완료 · 아래 AI 메뉴를 이용하세요.';}catch(error){developerNotice.textContent=loginError(error);}finally{developerSubmit.disabled=false;}});
+      document.getElementById('developer-logout')?.addEventListener('click',()=>{void logout();developerNotice.textContent='개발자 로그아웃 완료';});
     }
     // Intercept before the existing nickname change handler sanitizes the credential.
     document.addEventListener('change',async e=>{
@@ -97,7 +108,7 @@
       const password=input.value;input.value=window.getGameNickname?.()||'';input.disabled=true;
       const notice=document.getElementById('crosshair-status');
       try{await login(password);input.value=ADMIN_NAME;if(notice)notice.textContent='관리자 인증 완료 · 버그 제보 열람 가능';}
-      catch(error){if(notice)notice.textContent='관리자 인증 실패 · Firebase 관리자 설정 또는 암호를 확인하세요.';}
+      catch(error){if(notice)notice.textContent=loginError(error);}
       finally{input.disabled=false;input.value=window.getGameNickname?.()||'';}
     },true);
     const observer=new MutationObserver(()=>{if(dialog.open&&['entry-screen','waiting-lobby','asset-loading'].every(id=>{const n=document.getElementById(id);return !n||n.hidden||n.classList.contains('hidden')||getComputedStyle(n).display==='none';}))close();});
@@ -133,7 +144,7 @@
     if(admin!==grant)throw Error('관리자 권한 변경');
     return createModelCloud({api:grant.api,db:grant.db,authorized:()=>admin===grant&&connected});
   }
-  window.gameBugReports={connect,isAdmin,isCredential,login,
+  window.gameBugReports={connect,isAdmin,isCredential,login,loginError,
     publishAIModel:async(kind,latest,best)=>{const cloud=await cloudForAdmin();return cloud.publish(kind,latest,best);},
     loadAIModel:async(kind,slot)=>{const cloud=await cloudForAdmin();return cloud.load(kind,slot);}
   };
