@@ -2524,6 +2524,61 @@ function buildDoor(index,x,y,z,angle){
         }
       }
 
+      // Recreate the Lotus link panel as an opaque stone slab with a
+      // symmetrical lotus emblem, inset brass rim and emissive inlays.
+      let lotusLinkPanelMaterials;
+      function makeLotusLinkPanelMaterials(){
+        if(lotusLinkPanelMaterials)return lotusLinkPanelMaterials;
+        const canvas=document.createElement('canvas'), mask=document.createElement('canvas');
+        canvas.width=mask.width=512;canvas.height=mask.height=608;
+        const ctx=canvas.getContext('2d'),light=mask.getContext('2d');
+        const w=512,h=608;
+        const stone=ctx.createLinearGradient(0,0,w,h);
+        stone.addColorStop(0,'#778787');stone.addColorStop(.47,'#667777');stone.addColorStop(1,'#4e6264');
+        ctx.fillStyle=stone;ctx.fillRect(0,0,w,h);
+        light.fillStyle='#000';light.fillRect(0,0,w,h);
+        let seed=131;
+        const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
+        for(let i=0;i<2800;i++){
+          ctx.fillStyle=random()>.5?'rgba(210,220,210,.045)':'rgba(22,38,40,.055)';
+          ctx.fillRect(random()*w,random()*h,1+random()*5,1+random()*3);
+        }
+        ctx.lineJoin='round';
+        const frame=(inset,width,color)=>{ctx.strokeStyle=color;ctx.lineWidth=width;ctx.strokeRect(inset,inset,w-2*inset,h-2*inset);};
+        frame(11,22,'#263c3d');frame(26,9,'#91856b');frame(34,5,'#394b4a');frame(42,3,'#9faaa0');
+        // Chiselled circular arcs and shallow irregular stone fissures.
+        ctx.strokeStyle='#40585a';ctx.lineWidth=9;
+        ctx.beginPath();ctx.arc(256,330,221,0,Math.PI*2);ctx.stroke();
+        ctx.strokeStyle='#8b9994';ctx.lineWidth=2;
+        ctx.beginPath();ctx.arc(256,330,215,0,Math.PI*2);ctx.stroke();
+        ctx.strokeStyle='#465a5c';ctx.lineWidth=2.8;
+        for(const chain of [[[132,45],[142,87],[124,111],[157,153],[146,192]],[[360,50],[344,98],[367,128],[350,162],[379,182]],[[468,262],[430,283],[441,316],[405,343]],[[54,398],[83,412],[75,450],[111,480]],[[372,563],[352,525],[376,498],[367,470]],[[201,568],[220,531],[205,513]]]){
+          ctx.beginPath();chain.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.stroke();
+        }
+        function lotus(g,glow){
+          g.lineJoin='round';g.lineCap='round';
+          g.fillStyle=glow?'#fff':'#c9e4d9';g.strokeStyle=glow?'#fff':'#294849';
+          g.lineWidth=glow?1:12;
+          const petal=(draw)=>{g.beginPath();draw(g);g.closePath();g.stroke();g.fill();};
+          petal(p=>{p.moveTo(256,155);p.bezierCurveTo(223,206,195,260,218,299);p.bezierCurveTo(237,336,275,336,294,299);p.bezierCurveTo(317,260,289,206,256,155);});
+          for(const sign of [-1,1]){
+            const x=q=>256+sign*q;
+            petal(p=>{p.moveTo(x(21),342);p.bezierCurveTo(x(49),291,x(89),272,x(135),268);p.bezierCurveTo(x(117),315,x(69),350,x(21),342);});
+            petal(p=>{p.moveTo(x(17),379);p.bezierCurveTo(x(46),342,x(81),338,x(112),338);p.bezierCurveTo(x(93),375,x(50),393,x(17),379);});
+          }
+          for(const [x,y,sx,sy] of [[53,53,1,1],[459,53,-1,1],[53,555,1,-1],[459,555,-1,-1]]){
+            petal(p=>{p.moveTo(x,y);p.lineTo(x+31*sx,y);p.lineTo(x,y+31*sy);});
+          }
+        }
+        ctx.strokeStyle='#30484a';ctx.lineWidth=18;ctx.beginPath();ctx.moveTo(256,565);ctx.lineTo(256,329);ctx.stroke();
+        lotus(ctx,false);lotus(light,true);
+        const diffuse=new THREE.CanvasTexture(canvas);diffuse.encoding=THREE.sRGBEncoding;
+        const emissiveMap=new THREE.CanvasTexture(mask);
+        const face=new THREE.MeshStandardMaterial({map:diffuse,emissiveMap,emissive:0x53e2ce,emissiveIntensity:.9,roughness:.82,metalness:.06});
+        const side=new THREE.MeshStandardMaterial({color:0x586766,roughness:.92});
+        return lotusLinkPanelMaterials={materials:[side,side,side,side,face,face],indicator:{color:face.emissive}};
+      }
+
       function registerMapObjects(map) {
         for(const [id,item] of Object.entries(gameGround.interactives[map])){
           const [l,r,b,t,n,f]=item.box;
@@ -2532,6 +2587,13 @@ function buildDoor(index,x,y,z,angle){
             item.kind==='stone'?new THREE.MeshStandardMaterial({color:0xb7a087,roughness:1}):id.includes('GLASS')?matGlassRoof:lift?matDarkMetal:matGenerator);
           part.item=item;part.id=id;part.hp=item.hp;
           part.mesh.userData.mapObject=id;
+          if(id==='LOTUS_A_LINK_WALL'){
+            const panel=makeLotusLinkPanelMaterials();
+            part.mesh.material.dispose();
+            part.mesh.material=panel.materials;
+            part.indicator=panel.indicator;
+            part.indicator.color.setHex(0x53e2ce);
+          }
           if(lift){
             const panelMat=new THREE.MeshStandardMaterial({color:0x45505a,roughness:.7});
             part.mesh.material=panelMat;
