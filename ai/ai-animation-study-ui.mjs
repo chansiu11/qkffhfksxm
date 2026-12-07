@@ -18,6 +18,7 @@ function mannequin(x,pose,color,label,value){
  ctx.fillStyle='#eef5fa';ctx.font='bold 18px system-ui';ctx.textAlign='center';ctx.fillText(label,x,38);ctx.font='15px system-ui';ctx.fillText(value.toFixed(3),x,270);
 }
 function frame(now){
+ if(document.hidden){last=0;requestAnimationFrame(frame);return;}
  const interval=last?now-last:0;last=now;const begin=performance.now(),dt=paused?0:Math.min(.05,interval/1000);elapsed+=dt;
  const phase=(elapsed%6)/3,x=phase<=1?phase:2-phase;
  const v=study?study(x):{reference:x*x*(3-2*x),learned:0};

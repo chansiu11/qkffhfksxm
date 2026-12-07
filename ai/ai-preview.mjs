@@ -20,7 +20,7 @@ const camera=new T.PerspectiveCamera(55,1,.1,250);
 scene.add(new T.HemisphereLight(0xffffff,0x526174,1.1));
 const sun=new T.DirectionalLight(0xffffff,.85);sun.position.set(5,10,4);scene.add(sun);
 const stage=new T.Group();scene.add(stage);let agents=[],mesh,graph,center={x:0,y:0,z:0},running=true,busy=false,mode='garden';
-function disposeStage(){jsonButton.disabled=csvButton.disabled=true;trace.clear();traceSelect.replaceChildren();traceText.textContent='';manager.clear();for(const obj of [...stage.children]){stage.remove(obj);obj.traverse(n=>{n.geometry?.dispose();if(Array.isArray(n.material))n.material.forEach(m=>m.dispose());else n.material?.dispose();});}agents=[];}
+function disposeStage(){meter.clear();clock.reset();jsonButton.disabled=csvButton.disabled=true;trace.clear();traceSelect.replaceChildren();traceText.textContent='';manager.clear();for(const obj of [...stage.children]){stage.remove(obj);obj.traverse(n=>{n.geometry?.dispose();if(Array.isArray(n.material))n.material.forEach(m=>m.dispose());else n.material?.dispose();});}agents=[];}
 function box(w,h,d,color){return new T.Mesh(new T.BoxGeometry(w,h,d),new T.MeshStandardMaterial({color}));}
 function avatar(color){
  const root=new T.Group(),body=new T.Group();root.add(body);
@@ -90,10 +90,11 @@ function frame(now){
   const s=manager.snapshot(a.id);trace.observe(a.id,s,simTime);const p=s.position,speed=Math.hypot(p.x-a.previous.x,p.z-a.previous.z)/(steps*.02);
   const pose=a.animate(steps*.02,speed);a.root.position.set(p.x,p.y,p.z);a.root.rotation.y=s.yaw;a.body.position.y=pose.bob;a.ll.rotation.x=pose.leftLeg;a.rl.rotation.x=pose.rightLeg;a.la.rotation.x=pose.leftArm;a.ra.rotation.x=pose.rightArm;a.previous={...p};
  }
- if(now-lastMetrics>500){lastMetrics=now;const s=manager.stats();metrics.textContent='NPC '+s.count+'명 · 이동 '+s.walking+' · 휴식 '+s.resting+' · 누적 시뮬레이션 '+s.elapsed.toFixed(1)+'초';updateDetails();updateTrace();}
+ const refreshMetrics=now-lastMetrics>500;
+ if(refreshMetrics){lastMetrics=now;const s=manager.stats();metrics.textContent='NPC '+s.count+'명 · 이동 '+s.walking+' · 휴식 '+s.resting+' · 누적 시뮬레이션 '+s.elapsed.toFixed(1)+'초';updateDetails();updateTrace();}
  renderer.render(scene,camera);
  if(interval>0&&!busy)meter.add(interval,performance.now()-begin);
- if(now-lastMetrics<20){const m=meter.read();renderMetrics.textContent='FPS '+m.fps.toFixed(1)+' · 평균 프레임 '+m.frameMs.toFixed(2)+' ms · JS/렌더 호출 '+m.workMs.toFixed(2)+' ms · 드로우콜 '+renderer.info.render.calls+' · 픽셀 비율 '+renderer.getPixelRatio().toFixed(2);}
+ if(refreshMetrics){const m=meter.read();renderMetrics.textContent='FPS '+m.fps.toFixed(1)+' · 평균 프레임 '+m.frameMs.toFixed(2)+' ms · JS/렌더 호출 '+m.workMs.toFixed(2)+' ms · 드로우콜 '+renderer.info.render.calls+' · 픽셀 비율 '+renderer.getPixelRatio().toFixed(2);}
  requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
