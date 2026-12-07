@@ -23,10 +23,10 @@ jobs:
           cp index.html ascent-3d-test.html ascent-map-download.js ascent-mesh-world.mjs ascent-room-ground.mjs ascent-geometry-queries.mjs asset-cache-worker.js menu.css match-plans.js config.js multiplayer-client.js weapon-viewmodels.js ads-system.js \
             firebase-peer.js host-runtime.js host-transport.js movement-physics.js match-samples.js shotgun-pellets.js shooting-spread.js melee-rules.js crosshair-profile.js crosshair-ui.js public/
           mkdir -p public/ai
-          cp bug-reports.js map-model-loader.mjs public/
+          cp bug-reports.js map-model-loader.mjs lotus-doors.js game-social.js online-presence.js match-announcer.js playable-maps.js haven-walk-area.mjs pearl-editor-floor.mjs public/
           cp ai/*.mjs ai/*.html public/ai/
           mkdir -p public/assets
-          cp -r assets/weapons assets/characters assets/maps public/assets/
+          cp -r assets/weapons assets/characters assets/maps assets/kill assets/loading public/assets/
           cp -r refs vendor public/
           cp server/room-core.js server/hit-registry.js server/weapons.json public/server/
           cp -r audio public/audio
