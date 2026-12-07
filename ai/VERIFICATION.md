@@ -16,7 +16,7 @@ Status: experimental standalone ambient garden and educational walking-curve dem
 
 1. Passed in Chromium: Garden: one and twelve mannequins, pause/resume, reset, three render resolutions, metrics, state panel, JSON/CSV export.
 2. Passed in Chromium: Animation study: invalid and valid JSON, local storage, pause/resume, narrow screen.
-3. Training menu: Node mock tests passed. Added a Chromium test with a test-only HTML response and simulated access state; it checks the real module worker, model save/export/load, resume and access revocation. This does not verify real Firebase authorization.
+3. Passed in Chromium and Node mock tests: educational training menu, actual module Worker, best checkpoint selection, model save/export/load, resume and simulated access revocation. The browser uses a test-only HTML response and simulated access state. This does not verify real Firebase authorization.
 4. Browser smoke tests checked page errors. WebGL context restore and tab-switch behavior still need dedicated runtime checks.
 5. Local map geometry smoke test requires the repository's binary map assets. It has not been executed.
 
@@ -28,4 +28,8 @@ The `Standalone NPC experiment checks` workflow is scoped to pushes affecting th
 
 ## Confirmed baseline
 
-Commit `8d947ea2f299a3aed17b33ded32acbc7278ae761`, Actions run `47813051639`: completed successfully, Node.js 60 passed / 0 failed, 2D and synthetic 3D Chromium smoke tests passed. The later test-only training-menu browser checks are an extension and require a separate successful run. No main branch or site deployment.
+Commit `8d947ea2f299a3aed17b33ded32acbc7278ae761`, Actions run `47813051639`: completed successfully, Node.js 60 passed / 0 failed, 2D and synthetic 3D Chromium smoke tests passed. Commit `365fa2507fd7ebfcbbf0abd42fc31a3c6fd881a4`, Actions run `47813790672`: completed successfully, Node.js 60 passed / 0 failed; 2D animation study, test-only educational training menu and synthetic 3D garden Chromium smoke checks all passed. No main branch or site deployment.
+
+## Handoff
+
+The standalone non-combat garden and synthetic scalar-curve educational demonstration have reached their planned baseline. The tested implementation is retained in the experimental branch. This handoff changes documentation only; the verified source and tests are unchanged. The workflow may run again for this documentation commit. Outstanding checks (actual Firebase authorization, explicit context-loss/tab lifecycle tests and map assets) are outside the verified baseline. No claim of live match readiness or actual gameplay inference is made.
