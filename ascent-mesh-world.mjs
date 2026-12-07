@@ -55,14 +55,15 @@ const isLeafMaterial = name => leafMaterial.test((name ?? "").replace(/_\d+_/g,"
 const leafMaterial = /^(?:Pot_M_PlantAlpha_|Grass_M_Cards|Grass_Clump_M_|Foliage_M_|Plant_M_(?:BeachCabbage|DeadFlowers)|Flowers_M_)/i;
 const decorativeSurface=/^(?:Wires?_|Grass_(?:Small|Chunk|Clump|Cracks|Bundle)|AGRound_Grass|Gravel_Pebbles|Prop_(?:TileBroken|TileRubble|VinesTechCables|AtkPathARubble)|Shell_(?:AtlasCable|DefPathSewerGrass)|(?:Prop_|Decal_|GroundDetail_)?(?:SandPatch|SandScatter|SandDecal|LooseSand|SandPile)|Tech_RebelExposedCable)/i;
 const solidContainer=/crate|(?:^|_|[a-z])Box|container|sandbag/i;
+ const smoothFloorMap=map==='ascent'||map==='haven';
 function isFloorDecoration(mesh,bounds) {
   // GLTFLoader puts multi-material primitives below the named prop node.
   for(let node=mesh;node && node!==model;node=node.parent){
     if(node.userData?.lotusMovement==='passThrough')return true;
     if(map==='lotus' && /^Ascender_0_CableA(?:[._]|$)/i.test(node.name))return true;
     const name=node.name.replace(/_\d+_/g,'_');
-    if(map==='ascent') {
-      if(/^(?:Rubble_ConcreteDebris|AScaffold_WoodPanelBNoCollision)/i.test(name))return true;
+    if(smoothFloorMap) {
+      if(map==='ascent' && /^(?:Rubble_ConcreteDebris|AScaffold_WoodPanelBNoCollision)/i.test(name))return true;
       // Low, loose ground details must not become invisible movement bumps.
       const low=bounds.max.y-bounds.min.y<=.22;
       const loose=/(?:debris|rubble|pebble|gravel|cable|wiring|groundleaves|groundscatter|brokenbrick|brokentile|floortrim|floorseam|grounddecal)/i.test(name);
@@ -115,7 +116,7 @@ function capsuleContact(tri,entry) {
   const onDeck=entry.deck && foot>=entry.bounds.max.y-.14;
   // Low edges of genuine floor panels behave like a smooth walking surface.
   // Never apply this to walls, crates, stairs or taller ledges.
-  const onFloorSeam=map==='ascent' && entry.floorPanel &&
+  const onFloorSeam=smoothFloorMap && entry.floorPanel &&
     Math.max(tri.a.y,tri.b.y,tri.c.y)<=foot+.10;
   // Closest pair for a vertical segment and triangle: face crossing, endpoint,
   // or triangle edge. Testing both sides also covers thin, reversed faces.
@@ -470,7 +471,7 @@ model.traverseVisible(mesh => {
   const stairs=stairCollision(mesh);
   if(stairs)bounds.union(box().copy(stairs.boundingBox).applyMatrix4(matrixWorld));
   const floorName=mesh.name+' '+(mesh.parent?.name??'');
-  const floorPanel=map==='ascent' && !solid && !stairs &&
+  const floorPanel=smoothFloorMap && !solid && !stairs &&
     /floor|ground|pavement|walkway|planks|floorrectangle/i.test(floorName) &&
     !/wall|stair|steps|door|gate|pillar|column|ledge|crate|box/i.test(floorName);
   entries.push({ mesh, bounds, stairs, deck, floorPanel, solidContainer:solid, floorDecoration:!solid&&isFloorDecoration(mesh,bounds), center: bounds.getCenter(v()), inverse: matrixWorld.clone().invert() });
@@ -532,7 +533,7 @@ function supportBelow(x, z, top, bottom) {
     support = Math.max(support, surfaceBelow(x + Math.cos(angle)*reach,
       z + Math.sin(angle)*reach, top, bottom));
   }
-  if(map==='ascent' && !Number.isFinite(support) && globalThis.playableMaps.inside(map,x,z)){
+  if(smoothFloorMap && !Number.isFinite(support) && globalThis.playableMaps.inside(map,x,z)){
     // Bridge only narrow internal seams with matching floor on opposite
     // sides; do not invent support over open drops or outside the map.
     const seamReach=radius+.12;
