@@ -150,7 +150,31 @@ export function getLotusLayout(){return {"map":"lotus","sites":{"A":[25.79,55.24
 export function withLotusGeometry(legacy,mesh,layout){
   const defaults=getLotusLayout(), settings=layout?.map==='lotus'?layout:defaults;
   const spawns={'Attacker Side Spawn':settings.spawns.attack,'Defender Side Spawn':settings.spawns.defense};
-  return withSiteGeometry(legacy,mesh,'lotus',defaults.sites,defaults.plant,spawns,settings.gates);
+  const derived=mesh.lotusModelPlant?.(defaults.sites)??{};
+  const plant={...defaults.plant,...derived};
+  const sites={...defaults.sites};
+  for(const [name,ring] of Object.entries(derived)){
+    const [oldX,oldZ,refY]=sites[name];
+    let x=oldX,z=oldZ;
+    if(!inside(ring,x,z)){
+      const mean=ring.reduce(([a,b],[px,pz])=>[a+px/ring.length,b+pz/ring.length],[0,0]);
+      if(inside(ring,...mean)){[x,z]=mean;}
+      else{
+        const xs=ring.map(p=>p[0]),zs=ring.map(p=>p[1]);
+        const minX=Math.min(...xs),maxX=Math.max(...xs),minZ=Math.min(...zs),maxZ=Math.max(...zs);
+        let best=Infinity;
+        for(let i=1;i<20;i++)for(let j=1;j<20;j++){
+          const px=minX+(maxX-minX)*i/20,pz=minZ+(maxZ-minZ)*j/20;
+          const d=Math.hypot(px-oldX,pz-oldZ);
+          if(d<best&&inside(ring,px,pz)){best=d;x=px;z=pz;}
+        }
+      }
+    }
+    const y=mesh.surfaceBelow(x,z,refY+1.15,refY-1.65);
+    sites[name]=[x,z,Number.isFinite(y)?y:refY];
+  }
+  globalThis.console?.info('[Lotus] plant boundaries:',Object.keys(sites).map(name=>name+':'+(derived[name]?'3D model':'fallback')).join(', '));
+  return withSiteGeometry(legacy,mesh,'lotus',sites,plant,spawns,settings.gates);
 }
 export function getPearlLayout(){
   return {map:'pearl',sites:{A:[29.6,48.4,3],B:[18.3,-38.1,2.5]},
