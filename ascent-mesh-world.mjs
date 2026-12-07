@@ -83,17 +83,21 @@ function isFloorDecoration(mesh,bounds) {
 const wiringMaterial = /^Wires(?:Dark)?_/i;
 const groundFaceNormal=v();
 function eachTriangle(worldBounds, accept, ignoreWiring = false) {
-  visit(world, worldBounds, entry => {
+  visit(ignoreWiring && movementWorld ? movementWorld : world, worldBounds, entry => {
     const localBounds = box().copy(worldBounds).applyMatrix4(entry.inverse);
     const { matrixWorld, material, name } = entry.mesh;
     const geometry=entry.stairs??entry.mesh.geometry;
     if (ignoreWiring && entry.floorDecoration && !entry.ascentGrassGround) return;
     visit(geometryTree(geometry), localBounds, item => {
       if (ignoreWiring && !entry.solidContainer && !entry.ascentGrassGround) {
-        const group = Array.isArray(material) && geometry.groups.find(({start,count}) =>
-          item.offset >= start && item.offset < start + count);
-        const part = Array.isArray(material) ? material[group?.materialIndex] : material;
-        if (wiringMaterial.test(part?.name ?? '') || isLeafMaterial(part?.name)) return;
+        if(map==='haven' && !Array.isArray(material)){
+          if(entry.ignoreMovementMaterial)return;
+        }else{
+          const group = Array.isArray(material) && geometry.groups.find(({start,count}) =>
+            item.offset >= start && item.offset < start + count);
+          const part = Array.isArray(material) ? material[group?.materialIndex] : material;
+          if (wiringMaterial.test(part?.name ?? '') || isLeafMaterial(part?.name)) return;
+        }
       }
       readTriangle(geometry, item.offset, triangle);
       triangle.a.applyMatrix4(matrixWorld);
@@ -113,7 +117,7 @@ function eachTriangle(worldBounds, accept, ignoreWiring = false) {
 const start = v(), end = v(), normal = v(), point = v(), near = v(), axisPoint = v();
 const hitNormal = v(), delta = v(), planeHit = v();
 const vertical = v(0, 1, 0);
-let world, sampledDepth;
+let world, movementWorld, sampledDepth;
 function capsuleContact(tri,entry) {
   tri.getNormal(normal);
   if (!normal.lengthSq()) return;
@@ -496,6 +500,17 @@ model.traverseVisible(mesh => {
 if (!entries.length) throw new Error('Ascent has no collision meshes');
 staircaseSurfaces(entries);
 world = build(entries);
+if(map==='haven'){
+  // Static decorations stay in the visual/source tree. Movement and support
+  // queries traverse a smaller tree with the exact same collision triangles.
+  const movementEntries=entries.filter(entry=>{
+    const material=entry.mesh.material;
+    entry.ignoreMovementMaterial=!Array.isArray(material) &&
+      (wiringMaterial.test(material?.name??'')||isLeafMaterial(material?.name));
+    return !entry.floorDecoration && (entry.solidContainer||!entry.ignoreMovementMaterial);
+  });
+  if(movementEntries.length)movementWorld=build(movementEntries);
+}
 // Map shader fog mixes in linear space before encodings_fragment.
 const scene = { background: new T.Color(0x91a8bb).convertSRGBToLinear() };
 // Visit only bounds crossed by the ray, nearest first. A nearby wall can
@@ -542,13 +557,18 @@ function hitDistance(origin, direction, limit) {
   });
   return closest;
 }
+const supportOffsets=Array.from({length:8},(_,i)=>{
+  const angle=i*Math.PI/4,reach=radius*.95;
+  return [Math.cos(angle)*reach,Math.sin(angle)*reach];
+});
 function supportBelow(x, z, top, bottom) {
   let support = surfaceBelow(x, z, top, bottom);
   const reach = radius * .95;
   for (let i = 0; i < 8; i++) {
     const angle = i * Math.PI / 4;
-    support = Math.max(support, surfaceBelow(x + Math.cos(angle)*reach,
-      z + Math.sin(angle)*reach, top, bottom));
+    const sx=map==='haven'?supportOffsets[i][0]:Math.cos(angle)*reach;
+    const sz=map==='haven'?supportOffsets[i][1]:Math.sin(angle)*reach;
+    support = Math.max(support, surfaceBelow(x+sx,z+sz,top,bottom));
   }
   if(smoothFloorMap && !Number.isFinite(support) && globalThis.playableMaps.inside(map,x,z) && (map!=='pearl'||insidePearl(x,z))){
     // Bridge only narrow internal seams with matching floor on opposite
