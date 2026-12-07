@@ -150,7 +150,7 @@ export function getLotusLayout(){return {"map":"lotus","sites":{"A":[25.79,55.24
 export function withLotusGeometry(legacy,mesh,layout){
   const defaults=getLotusLayout(), settings=layout?.map==='lotus'?layout:defaults;
   const spawns={'Attacker Side Spawn':settings.spawns.attack,'Defender Side Spawn':settings.spawns.defense};
-  return withSiteGeometry(legacy,mesh,'lotus',defaults.sites,settings.plant||defaults.plant,spawns,settings.gates);
+  return withSiteGeometry(legacy,mesh,'lotus',defaults.sites,defaults.plant,spawns,settings.gates);
 }
 export function getPearlLayout(){
   return {map:'pearl',sites:{A:[29.6,48.4,3],B:[18.3,-38.1,2.5]},
@@ -181,6 +181,20 @@ function withSiteGeometry(legacy,mesh,id,sites,plant,spawns,gates) {
   const labels = {...spawns,...sites};
   const routes = team => Object.values(sites).map(site=>[spawns[team+' Side Spawn'],site]);
   const ground = (x,z,top=11,bottom=-6) => mesh.surfaceBelow(x,z,top,bottom);
+  // The original marker heights are reference elevations, not a flat plane.
+  // Use the actual floor triangles within each site's elevation band.
+  const siteFloorCache=new Map();
+  function plantFloorAt(name,x,z){
+    const ref=sites[name]?.[2];
+    if(!Number.isFinite(ref))return -Infinity;
+    if(id!=='lotus')return ref;
+    const key=name+':'+x+':'+z;
+    if(siteFloorCache.has(key))return siteFloorCache.get(key);
+    const floor=ground(x,z,ref+1.15,ref-1.65);
+    if(siteFloorCache.size>=768)siteFloorCache.clear();
+    siteFloorCache.set(key,floor);
+    return floor;
+  }
   return {
     ...legacy,
     maps: {...legacy.maps, [id]:{...legacy.maps[id],labels,sites:sites,plant:plant,
@@ -212,10 +226,19 @@ function withSiteGeometry(legacy,mesh,id,sites,plant,spawns,gates) {
     },
     moveBetween(map,from,to){return matches(map)?mesh.move(from,to,ASCENT_STEP_HEIGHT).position:legacy.moveBetween?.(map,from,to);},
     hitDistance(map,x,y,z,dx,dy,dz,range){return matches(map)?mesh.hitDistance({x,y,z},{x:dx,y:dy,z:dz},range):legacy.hitDistance(map,x,y,z,dx,dy,dz,range);},
+    plantFloorAt(map,name,x,z){
+      return matches(map)?plantFloorAt(name,x,z):legacy.plantFloorAt?.(map,name,x,z);
+    },
     siteAt(map,x,z,y){
       if(!matches(map))return legacy.siteAt(map,x,z,y);
-      for(const [name,[,,floor]] of Object.entries(sites))
-        if(Math.abs(y-floor)<.8&&inside(plant[name],x,z)&&Number.isFinite(ground(x,z,y+.08,y-.18)))return name;
+      for(const [name,[,,floor]] of Object.entries(sites)){
+        if(!inside(plant[name],x,z))continue;
+        if(id==='lotus'){
+          const actual=plantFloorAt(name,x,z);
+          if(Number.isFinite(actual)&&Math.abs(y-actual)<=.22&&
+             Number.isFinite(ground(x,z,y+.08,y-.24)))return name;
+        }else if(Math.abs(y-floor)<.8&&Number.isFinite(ground(x,z,y+.08,y-.18)))return name;
+      }
       return null;
     }
   };
