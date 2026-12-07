@@ -1933,7 +1933,7 @@
       async function prepareOnlineAscentMesh(map='ascent',layout=null) {
         if (!meshRequests.has(map)) meshRequests.set(map,(async () => {
           const [{ createAscentMeshWorld }, { withAscentGeometry, withLotusGeometry, withPearlGeometry, PEARL_MODEL_OFFSET, withHavenGeometry, HAVEN_MODEL_OFFSET, ASCENT_MODEL_OFFSET, ASCENT_STEP_HEIGHT }, { ascentGeometryQueries }, decoded] =
-            await Promise.all([import('./ascent-mesh-world.mjs?v=pearl-crouch-passage2'), import('./ascent-room-ground.mjs?v=lotus-interactives1'),
+            await Promise.all([import('./ascent-mesh-world.mjs?v=ascent-floor-smoothing1'), import('./ascent-room-ground.mjs?v=lotus-interactives1'),
               import('./ascent-geometry-queries.mjs'), import('./map-model-loader.mjs?v=lotus-texture1').then(loader=>loader.loadMapBuffer(map,true))]);
           const { scene } = await new Promise((ok, fail) => new THREE.GLTFLoader().parse(decoded, '', ok, fail));
           const world = createAscentMeshWorld(THREE, scene, { map, offset: map==='lotus'?[-60,0,0]:map==='pearl'?PEARL_MODEL_OFFSET:map==='haven'?HAVEN_MODEL_OFFSET:ASCENT_MODEL_OFFSET, radius: .38 });
