@@ -3030,7 +3030,7 @@ window.setModeMaps=function(mode,select,wanted){
       // Keep avatar surfaces crisp without changing map fog or global render scale.
       const crispAvatarTextures=new WeakSet(),crispAvatarMaterials=new WeakSet();
       function configureAvatarVisual(root){
-        const anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
+        const anisotropy=Math.min(16,renderer.capabilities.getMaxAnisotropy());
         root.traverse(mesh=>{
           if(!mesh.isMesh)return;
           for(const mat of Array.isArray(mesh.material)?mesh.material:[mesh.material]){
@@ -3041,7 +3041,7 @@ window.setModeMaps=function(mode,select,wanted){
               const tex=mat[key];
               if(!tex?.isTexture||crispAvatarTextures.has(tex))continue;
               crispAvatarTextures.add(tex);
-              tex.anisotropy=Math.max(tex.anisotropy||1,anisotropy);
+              tex.anisotropy=Math.max(tex.anisotropy||1,key==='map'?anisotropy:Math.min(8,anisotropy));
               tex.magFilter=THREE.LinearFilter;
               // Three r128/WebGL1 cannot generate mipmaps for NPOT images.
               const image=tex.image;
@@ -3055,6 +3055,37 @@ window.setModeMaps=function(mode,select,wanted){
             }
           }
         });
+      }
+      // Third-person presentation only: preserve authored colors and highlights,
+      // lift excessively dark surfaces, and sample color textures more crisply.
+      const thirdPersonMaterials=new WeakMap();
+      function applyAvatarSurfaceShader(mat){
+        if(!mat)return mat;
+        const lit=mat.isMeshStandardMaterial||mat.isMeshPhongMaterial||mat.isMeshLambertMaterial;
+        if(!lit&&!mat.map)return mat;
+        mat.onBeforeCompile=shader=>{
+          if(mat.map){
+            const mapChunk=THREE.ShaderChunk.map_fragment;
+            shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',
+              mapChunk.replace('texture2D( map, vUv )','texture2D( map, vUv, -0.35 )'));
+          }
+          if(lit)shader.fragmentShader=shader.fragmentShader.replace('#include <tonemapping_fragment>',`
+            float avatarBaseLuma = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+            float avatarLitLuma = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+            float avatarLift = max(0.0, avatarBaseLuma * 0.55 - avatarLitLuma) * 0.65;
+            gl_FragColor.rgb += diffuseColor.rgb * (avatarLift / max(avatarBaseLuma, 0.001));
+            #include <tonemapping_fragment>
+          `);
+        };
+        mat.customProgramCacheKey=()=> 'avatar-surface-v2-'+Number(!!lit)+'-'+Number(!!mat.map);
+        mat.needsUpdate=true;
+        return mat;
+      }
+      function thirdPersonMaterial(source){
+        if(Array.isArray(source))return source.map(thirdPersonMaterial);
+        if(!source)return source;
+        if(!thirdPersonMaterials.has(source))thirdPersonMaterials.set(source,applyAvatarSurfaceShader(source.clone()));
+        return thirdPersonMaterials.get(source);
       }
       let characterAsset;
       function loadCharacterAsset() {
@@ -5000,6 +5031,9 @@ window.setModeMaps=function(mode,select,wanted){
       };
       const enemyOutlineMaterial=new THREE.MeshBasicMaterial({...enemyOutlineStyle,fog:false});
       const fallbackEnemyOutlineMaterial=new THREE.MeshBasicMaterial({...enemyOutlineStyle,fog:false});
+      const enemyOutlineBorder=new THREE.MeshBasicMaterial({...enemyOutlineStyle,color:0x18141f,fog:false});
+      const fallbackOutlineBorder=new THREE.MeshBasicMaterial({...enemyOutlineStyle,color:0x18141f,fog:false});
+      const sharedAvatarRims=new Set([enemyOutlineMaterial,fallbackEnemyOutlineMaterial,enemyOutlineBorder,fallbackOutlineBorder]);
       enemyOutlineSelect.value=enemyOutlineChoice;
       function applyEnemyOutlineColor(){
         const key=enemyOutlineSelect.value;
@@ -5014,16 +5048,35 @@ window.setModeMaps=function(mode,select,wanted){
       }
       enemyOutlineSelect.addEventListener('change',applyEnemyOutlineColor);
       applyEnemyOutlineColor();
-      enemyOutlineMaterial.skinning=true;
-      enemyOutlineMaterial.onBeforeCompile=shader=>{
-        shader.vertexShader=shader.vertexShader.replace('#include <project_vertex>',`
-          #include <beginnormal_vertex>
-          #include <skinnormal_vertex>
-          vec4 mvPosition=modelViewMatrix*vec4(transformed,1.0);
-          mvPosition.xyz+=normalize(normalMatrix*objectNormal)*.018;
-          gl_Position=projectionMatrix*mvPosition;
-        `);
-      };
+      // Keep the existing near outline and enforce a bounded screen-space minimum.
+      // Offset XY only, leaving depth testing and wall occlusion intact.
+      const avatarOutlineHeight={value:Math.max(1,gameViewport.height)};
+      function configureScreenRim(material,skinned,border){
+        material.skinning=skinned;
+        material.toneMapped=false;
+        material.onBeforeCompile=shader=>{
+          shader.uniforms.avatarOutlineHeight=avatarOutlineHeight;
+          shader.uniforms.avatarOutlineBorder={value:border?1:0};
+          shader.vertexShader='uniform float avatarOutlineHeight;\nuniform float avatarOutlineBorder;\n'+shader.vertexShader;
+          shader.vertexShader=shader.vertexShader.replace('#include <project_vertex>',`
+            #include <beginnormal_vertex>
+            #include <skinnormal_vertex>
+            vec4 mvPosition=modelViewMatrix*vec4(transformed,1.0);
+            vec3 rimNormal=normalize(normalMatrix*objectNormal);
+            float worldPerPixel=2.0*max(-mvPosition.z,0.0)/max(avatarOutlineHeight*abs(projectionMatrix[1][1]),1.0);
+            float rimWidth=min(0.075,max(0.018,worldPerPixel*1.25));
+            rimWidth+=avatarOutlineBorder*min(0.010,max(0.005,worldPerPixel*0.55));
+            mvPosition.xy+=rimNormal.xy*rimWidth;
+            gl_Position=projectionMatrix*mvPosition;
+          `);
+        };
+        material.customProgramCacheKey=()=> 'avatar-screen-rim-v2-'+Number(skinned)+'-'+Number(border);
+        material.needsUpdate=true;
+      }
+      configureScreenRim(enemyOutlineMaterial,true,false);
+      configureScreenRim(enemyOutlineBorder,true,true);
+      configureScreenRim(fallbackEnemyOutlineMaterial,false,false);
+      configureScreenRim(fallbackOutlineBorder,false,true);
 
       function mountCharacterVisual(group, hitMeshes, onlineFacing, characterId) {
         loadCharacterVisual(characterId).then(asset => {
@@ -5044,27 +5097,28 @@ window.setModeMaps=function(mode,select,wanted){
           const accents = [];
           const outlineSources=[];
           model.traverse(obj => {
+            if(obj.isMesh)obj.material=thirdPersonMaterial(obj.material);
             if(obj.isMesh&&!obj.isSkinnedMesh)markAvatarOutlineInterior(obj.material);
             if (!obj.isSkinnedMesh) return;
             if(obj.geometry.attributes.normal)outlineSources.push(obj);
             obj.castShadow = true;
             obj.frustumCulled = false;
             if (obj.material&&!Array.isArray(obj.material)&&obj.material.color&&obj.material.emissive&&/^(Petrol visor|Cyan indicators)$/.test(obj.material.name)) {
-              obj.material = obj.material.clone();
+              obj.material = applyAvatarSurfaceShader(obj.material.clone());
               accents.push({ material: obj.material, color: obj.material.color.clone(), light: obj.material.emissive.clone() });
             }
             markAvatarOutlineInterior(obj.material);
           });
-          const outlines=outlineSources.map(obj=>{
-            const rim=new THREE.SkinnedMesh(obj.geometry,enemyOutlineMaterial);
+          const outlines=outlineSources.flatMap(obj=>[enemyOutlineBorder,enemyOutlineMaterial].map((material,index)=>{
+            const rim=new THREE.SkinnedMesh(obj.geometry,material);
             rim.bindMode=obj.bindMode;
             rim.bind(obj.skeleton,obj.bindMatrix);
             rim.frustumCulled=false;
-            rim.renderOrder=1;
+            rim.renderOrder=1+index;
             rim.visible=false;
             obj.add(rim);
             return rim;
-          });
+          }));
           const mixer = new THREE.AnimationMixer(model);
           const actions = new Map(Array.from(asset.clips, ([name, clip]) => [name, mixer.clipAction(clip)]));
           group.add(model);
@@ -5305,7 +5359,7 @@ window.setModeMaps=function(mode,select,wanted){
           const color = zone==='head' ? (isAlly?0x5eead4:0xfda4af) : (isAlly?0x0d9488:0xe11d48);
           const mesh = new THREE.Mesh(
             new THREE.BoxGeometry(max[0]-min[0],max[1]-min[1],max[2]-min[2]),
-            new THREE.MeshStandardMaterial({color,roughness:.5})
+            applyAvatarSurfaceShader(new THREE.MeshStandardMaterial({color,roughness:.5,fog:false}))
           );
           mesh.position.set((min[0]+max[0])/2,(min[1]+max[1])/2,(min[2]+max[2])/2);
           mesh.userData.zone = zone;
@@ -5315,14 +5369,14 @@ window.setModeMaps=function(mode,select,wanted){
 
         // Configurable silhouette on opponents; still occluded by world geometry.
         const outlineParts = [];
-        const rimMat = fallbackEnemyOutlineMaterial;
         for (const mesh of hitMeshes) {
           markAvatarOutlineInterior(mesh.material);
-          const rim = new THREE.Mesh(mesh.geometry, rimMat);
-          rim.scale.set(1.22, 1.15, 1.28);
-          rim.renderOrder=1;
-          mesh.add(rim);
-          outlineParts.push(rim);
+          [fallbackOutlineBorder,fallbackEnemyOutlineMaterial].forEach((material,index)=>{
+            const rim=new THREE.Mesh(mesh.geometry,material);
+            rim.renderOrder=1+index;
+            mesh.add(rim);
+            outlineParts.push(rim);
+          });
         }
         group.userData.enemyOutlineParts = outlineParts;
         outlineParts.forEach(part => { part.visible = !isAlly; });
@@ -6117,7 +6171,7 @@ window.setModeMaps=function(mode,select,wanted){
             b.group.userData.character?.mixer.stopAllAction();
             b.group.userData.hitGroup?.traverse(obj=>{if(obj.geometry)geometries.add(obj.geometry);if(obj.material)for(const mat of [].concat(obj.material))materials.add(mat);});
             for(const g of geometries)g.dispose();
-            for(const m of materials)m.dispose();
+            for(const m of materials)if(!sharedAvatarRims.has(m))m.dispose();
           }
           selectMap(document.getElementById('map-choice').value);
         }
@@ -8858,6 +8912,7 @@ window.setModeMaps=function(mode,select,wanted){
         try{syncLotusDoorAudio();}catch(error){console.warn('Optional Lotus audio:',error);}
         lotusLeaves.forEach((leaf,i)=>leaf.rotation.y=LotusDoors.angle(i,lotusTimes[i],Date.now()+lotusClockOffset));
         fitGameFrame(matchState.inMatch);
+        avatarOutlineHeight.value=Math.max(1,gameViewport.height);
         const frameMs = now - prevTime;
         const dt = Math.min(0.05, frameMs / 1000);
         prevTime = now;
