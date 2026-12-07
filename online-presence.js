@@ -16,7 +16,7 @@
         if(!item||typeof item.updated!=='number'||item.updated<now-expiry||item.updated>now+60000||!safeName(item.name))continue;
         if(!latest||item.updated>latest.updated)latest=item;
       }
-      if(latest)rows.push({name:safeName(latest.name),me:owner===uid});
+      if(latest)rows.push({id:owner,name:safeName(latest.name),me:owner===uid});
     }
     rows.sort((a,b)=>Number(b.me)-Number(a.me)||a.name.localeCompare(b.name,'ko'));
     for(const panel of panels()){
@@ -26,11 +26,15 @@
       const items=rows.map(row=>{
         const li=document.createElement('li'),dot=document.createElement('span'),label=document.createElement('span');
         dot.className='presence-dot';label.textContent=row.name+(row.me?' (나)':'');
-        li.append(dot,label);return li;
+        if(!row.me&&!panel.classList.contains('startup-roster')){
+          const button=document.createElement('button');button.type='button';button.className='social-player';button.append(dot,label);button.onclick=()=>window.gameSocial?.open(row.id,row.name);li.append(button);
+        }else li.append(dot,label);
+        return li;
       });
       if(!items.length){const li=document.createElement('li');li.textContent=connected&&registered?'접속 중인 플레이어 없음':'연결 후 표시됩니다.';items.push(li);}
       list.replaceChildren(...items);
     }
+    window.gameSocial?.updatePlayers(rows);
   }
   function state(value){message=value;render();}
   function warm(){
@@ -58,6 +62,7 @@
     started=true;state('Firebase 연결 중…');
     try{
       ({uid,api,db}=await warm());
+      window.gameSocial?.connect({uid,api,db});
       // A new connection record per page protects another tab from our disconnect.
       const connection=api.push(api.ref(db,'onlinePlayers/'+uid)).key;
       ownRef=api.ref(db,'onlinePlayers/'+uid+'/'+connection);

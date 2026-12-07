@@ -116,6 +116,54 @@
           }
         }
       }
+    },
+    "socialAllowed": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        "$peer": {
+          ".read": "auth != null && auth.uid === $peer",
+          ".write": "auth != null && auth.uid === $uid && $uid !== $peer",
+          ".validate": "newData.val() === true"
+        }
+      }
+    },
+    "socialBlocked": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        "$peer": {
+          ".write": "auth != null && auth.uid === $uid && $uid !== $peer",
+          ".validate": "newData.val() === true"
+        }
+      }
+    },
+    "socialInbox": {
+      "$to": {
+        ".read": "auth != null && auth.uid === $to",
+        "$from": {
+          "$message": {
+            ".write": "auth != null && ((auth.uid === $to && !newData.exists()) || (auth.uid === $from && $to !== $from && !data.exists() && newData.exists() && root.child('socialBlocked').child($to).child($from).val() !== true && root.child('socialBlocked').child($from).child($to).val() !== true && root.child('onlinePlayers').child($from).exists() && root.child('onlinePlayers').child($to).exists()))",
+            ".validate": "newData.hasChildren(['type','name','created']) && ((newData.child('type').val() === 'chat' && newData.child('text').isString() && !newData.child('room').exists() && root.child('socialAllowed').child($to).child($from).val() === true && root.child('socialAllowed').child($from).child($to).val() === true) || (newData.child('type').val() === 'invite' && newData.child('room').isString() && !newData.child('text').exists() && root.child('rooms').child(newData.child('room').val()).child('owner').val() === auth.uid && root.child('rooms').child(newData.child('room').val()).child('updated').val() > now - 300000) || ((newData.child('type').val() === 'request' || newData.child('type').val() === 'join' || newData.child('type').val() === 'accepted' || newData.child('type').val() === 'declined') && !newData.child('room').exists() && !newData.child('text').exists()))",
+            "type": {
+              ".validate": "newData.isString()"
+            },
+            "name": {
+              ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 32"
+            },
+            "created": {
+              ".validate": "newData.val() === now"
+            },
+            "text": {
+              ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 200"
+            },
+            "room": {
+              ".validate": "newData.isString() && newData.val().matches(/^[0-9]{2}$/)"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        }
+      }
     }
   }
 }
