@@ -673,16 +673,35 @@ function resolveMovement(from, to, stepHeight = 0, capsuleHeight = height) {
 // Preserve Lotus textures while batching compatible static meshes by material
 // and spatial cell. Collision queries retain the original unmerged geometry.
 function lotusVisualBatches(){
-  const group=new T.Group(), buckets=new Map();
+  const group=new T.Group(), buckets=new Map(), lightMaterials=new Map();
+  // Static architecture has no dynamic lighting requirement. Preserve base
+  // color, texture, cutouts and opacity without the expensive PBR shader.
+  function fastMaterial(mat){
+    if(Array.isArray(mat))return mat.map(fastMaterial);
+    if(!mat)return mat;
+    if(lightMaterials.has(mat))return lightMaterials.get(mat);
+    const color=mat.color?.clone()??new T.Color(0xffffff);
+    const fast=new T.MeshBasicMaterial({
+      name:mat.name,color,map:mat.map??null,alphaMap:mat.alphaMap??null,
+      alphaTest:mat.alphaTest??0,transparent:mat.transparent,opacity:mat.opacity,
+      side:T.DoubleSide,depthTest:mat.depthTest,depthWrite:mat.depthWrite,
+      vertexColors:mat.vertexColors,fog:true,blending:mat.blending,
+      polygonOffset:mat.polygonOffset,polygonOffsetFactor:mat.polygonOffsetFactor,
+      polygonOffsetUnits:mat.polygonOffsetUnits
+    });
+    lightMaterials.set(mat,fast);return fast;
+  }
   const addSingle=mesh=>{
     const copy=mesh.clone(false);
     copy.geometry=mesh.geometry.clone();
+    copy.material=fastMaterial(mesh.material);
+    copy.castShadow=false;copy.receiveShadow=false;
     copy.matrix.copy(mesh.matrixWorld);
     copy.matrixAutoUpdate=false;
     group.add(copy);
   };
   model.traverseVisible(mesh=>{
-    if(!mesh.isMesh)return;
+    if(!mesh.isMesh||isMapLightEffect(mesh))return;
     const g=mesh.geometry,m=mesh.material;
     if(!g||!m)return;
     const keys=Object.keys(g.attributes).sort();
@@ -721,7 +740,7 @@ function lotusVisualBatches(){
     }
     out.setIndex(new T.BufferAttribute(indices,1));
     out.computeBoundingSphere();
-    const mesh=new T.Mesh(out,first.material);
+    const mesh=new T.Mesh(out,fastMaterial(first.material));
     mesh.renderOrder=first.renderOrder;
     mesh.matrixAutoUpdate=false;
     group.add(mesh);
@@ -740,31 +759,8 @@ function lotusVisualBatches(){
 }
 let visuals=null;
 if(render && map==='lotus'){
-  const adjusted=new Set();
-  // The imported architecture is static; interactive doors and the breakable
-  // panel are independent scene objects. Keep the current local transforms
-  // without recomposing them for every rendered frame.
   model.updateMatrixWorld(true);
-  model.traverse(mesh=>{
-    mesh.matrixAutoUpdate=false;
-    if(!mesh.isMesh)return;
-    const mat=mesh.material;
-    mat.side=T.DoubleSide;
-    if(adjusted.has(mat))return;
-    adjusted.add(mat);
-    mat.onBeforeCompile=shader=>{
-      shader.fragmentShader=shader.fragmentShader.replace('#include <encodings_fragment>', `
-        #include <encodings_fragment>
-        vec3 rgb=clamp(gl_FragColor.rgb,0.0,1.0);
-        float hi=max(rgb.r,max(rgb.g,rgb.b));
-        float lo=min(rgb.r,min(rgb.g,rgb.b));
-        float white=smoothstep(.78,.97,lo)*(1.0-smoothstep(.04,.16,hi-lo));
-        vec3 lifted=rgb*(1.0+.12*(1.0-hi));
-        gl_FragColor.rgb=mix(lifted,lifted*vec3(.88,.89,.90),white);
-      `);
-    };
-    mat.needsUpdate=true;
-  });
+  model.traverse(node=>{node.matrixAutoUpdate=false;});
   visuals=lotusVisualBatches();
 }else if(render)visuals=renderBatches(entries);
 return { hitDistance, resolveMovement, collisionMeshCount: entries.length, resolve, canStand, surfaceBelow, supportBelow, visuals };
