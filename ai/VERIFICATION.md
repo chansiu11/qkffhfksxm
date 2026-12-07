@@ -101,3 +101,7 @@ With the default automatic option, the administrator start button resumes locall
 ## Repeating educational studies until stopped
 
 The administrator's default automatic start now completes the current saved educational walking and abstract-points studies, then waits for both final checkpoint queues and successful local storage before a new independent cycle. Each new cycle uses a different deterministic seed and fresh models within the existing per-model limits (500 epochs / 20,000 episodes). The best models are retained separately in browser storage and by the existing Firebase best transaction; latest models represent the current cycle. A failed save or 15-second save confirmation timeout stops the loop visibly rather than discarding unconfirmed data. Stop, logout and pagehide cancel future cycles. This uses synthetic inputs only; no live match integration. Tests added; runtime verification pending.
+
+### Repeat verification follow-up
+
+Run 47837505987 passed all browser checks and 95 of 96 unit tests; the failed assertion sampled the promise chain before it had settled. Tests now wait for the event-loop turn, explicitly hold each mock Firebase write, and check that a failed save or logout prevents the next cycle. Progress also identifies the current cycle. Actual Firebase credentials and live server behavior are not covered by these mocks.

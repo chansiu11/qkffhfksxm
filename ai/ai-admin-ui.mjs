@@ -48,7 +48,7 @@ if(host&&!doc.getElementById('admin-ai-settings')){
   try{worker=new WorkerClass(pointsWorkerUrl,{type:'module'});}catch(e){finish('error');status.textContent='가상 포인트 Worker 실행 실패';return;}
   const active=worker;buttons();status.textContent='가상 포인트 학습 시작';if(previous)savePoints(previous);
   worker.onmessage=({data})=>{if(active!==worker)return;if(!admin()){sync();return;}try{
-   if(data.type==='training-progress'){coordinator.progress(lease,data.completed-offset);status.textContent='가상 포인트 학습 '+data.completed+'/20000회';}
+   if(data.type==='training-progress'){coordinator.progress(lease,data.completed-offset);status.textContent='주기 '+(cycle+1)+' · 가상 포인트 학습 '+data.completed+'/20000회';}
    else if(data.type==='checkpoint'){coordinator.progress(lease,data.latest.episodes-offset);savePoints(data.latest,data.best);}
    else if(data.type==='done'){savePoints(data.model,data.best);finish('completed');status.textContent='두 학습 완료 · 저장 확인 중';void nextCycle();}
    else if(data.type==='error'){finish('error');status.textContent='가상 포인트 학습 실패: '+data.message;}
@@ -69,7 +69,7 @@ if(host&&!doc.getElementById('admin-ai-settings')){
   if(token!==loopToken||!combined||!admin())return;
   if(saveTimer!==null)cancelSchedule(saveTimer);saveTimer=null;
   if(!stored||!localSaveOK){finish('error');status.textContent='자동 저장 미완료 · 반복 중지 (기기/Firebase 저장 상태 확인 후 다시 시작)';return;}
-  status.textContent='두 학습 완료 · 저장 완료 · 다음 주기 준비';
+  status.textContent='주기 '+(cycle+1)+' · 두 학습 완료 · 저장 완료 · 다음 주기 준비';
   repeatTimer=schedule(()=>{repeatTimer=null;if(token!==loopToken||!combined||!admin())return;cycle++;begin(false,true,true);},1000);
  }
  function show(m,message){model=validateWalkModel(m);noteWalk(model);history=[{epoch:0,loss:model.initialLoss},...model.history];drawLoss(canvas,history);drawWalkComparison(comparison,model);progress.value=100;status.textContent=message+' · 검증 오차 '+model.initialLoss.toFixed(6)+' → '+model.finalLoss.toFixed(6);buttons();}
@@ -81,7 +81,7 @@ if(host&&!doc.getElementById('admin-ai-settings')){
   combined=runBoth;generation++;bestModel=null;quality.textContent='';history=previous?[{epoch:0,loss:previous.initialLoss},...previous.history]:[];drawLoss(canvas,history);progress.value=0;
   try{worker=new WorkerClass(workerUrl,{type:'module'});}catch(e){status.textContent='Worker 실행 실패';finish('error');return;}
   const active=worker;buttons();status.textContent='학습 중 · 주기 '+(cycle+1);if(previous)cloudSave(previous,previous);
-  worker.onmessage=({data})=>{if(active!==worker)return;if(!admin()){sync();return;}if(data.type==='progress'){coordinator.progress(lease,data.epoch);history.push({epoch:data.totalEpoch??data.epoch,loss:data.loss});drawLoss(canvas,history);progress.value=data.epoch/data.epochs*100;status.textContent='학습 '+data.epoch+'/'+data.epochs+' · 누적 '+(data.totalEpoch??data.epoch)+' · 검증 오차 '+data.loss.toFixed(6);quality.textContent='학습 오차 '+data.trainLoss.toFixed(6)+' · 최저 검증 오차 '+data.bestLoss.toFixed(6);}else if(data.type==='checkpoint'){model=validateWalkModel(data.latest);bestModel=validateWalkModel(data.best);noteWalk(model);cloudSave(model,bestModel);}else if(data.type==='done'){try{bestModel=validateWalkModel(data.summary.bestModel);show(data.model,'학습 완료');cloudSave(model,bestModel);const q=data.summary;quality.textContent='최저 검증 오차 '+q.bestLoss.toFixed(6)+' ('+q.bestEpoch+'회) · 해당 모델 학습 오차 '+q.trainLoss.toFixed(6)+' · 별도 평가 오차 '+q.testLoss.toFixed(6)+' · 마지막 모델 평가 오차 '+q.finalTestLoss.toFixed(6);const next=combined;finish('completed');if(next)beginPoints();}catch(e){status.textContent=e.message;finish('error');}}else if(data.type==='error'){status.textContent='학습 실패: '+data.message;finish('error');}};
+  worker.onmessage=({data})=>{if(active!==worker)return;if(!admin()){sync();return;}if(data.type==='progress'){coordinator.progress(lease,data.epoch);history.push({epoch:data.totalEpoch??data.epoch,loss:data.loss});drawLoss(canvas,history);progress.value=data.epoch/data.epochs*100;status.textContent=(combined?'주기 '+(cycle+1)+' · ':'')+'학습 '+data.epoch+'/'+data.epochs+' · 누적 '+(data.totalEpoch??data.epoch)+' · 검증 오차 '+data.loss.toFixed(6);quality.textContent='학습 오차 '+data.trainLoss.toFixed(6)+' · 최저 검증 오차 '+data.bestLoss.toFixed(6);}else if(data.type==='checkpoint'){model=validateWalkModel(data.latest);bestModel=validateWalkModel(data.best);noteWalk(model);cloudSave(model,bestModel);}else if(data.type==='done'){try{bestModel=validateWalkModel(data.summary.bestModel);show(data.model,'학습 완료');cloudSave(model,bestModel);const q=data.summary;quality.textContent='최저 검증 오차 '+q.bestLoss.toFixed(6)+' ('+q.bestEpoch+'회) · 해당 모델 학습 오차 '+q.trainLoss.toFixed(6)+' · 별도 평가 오차 '+q.testLoss.toFixed(6)+' · 마지막 모델 평가 오차 '+q.finalTestLoss.toFixed(6);const next=combined;finish('completed');if(next)beginPoints();}catch(e){status.textContent=e.message;finish('error');}}else if(data.type==='error'){status.textContent='학습 실패: '+data.message;finish('error');}};
   worker.onerror=()=>{if(active!==worker)return;status.textContent='학습 Worker 오류';finish('error');};
   try{worker.postMessage({type:'train',epochs:n,previous,seed:7+cycle*7919});}catch(e){finish('error');status.textContent='학습 요청 실패: '+e.message;}
  }
