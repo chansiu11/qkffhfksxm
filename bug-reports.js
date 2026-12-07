@@ -14,6 +14,7 @@
     for(const b of document.querySelectorAll('[data-bug-report]')){b.disabled=!connected;b.textContent='버그 제보';}
     for(const b of document.querySelectorAll('[data-bug-admin]'))b.hidden=!admin;
     for(const b of document.querySelectorAll('[data-bug-admin-logout]'))b.hidden=!admin;
+    document.dispatchEvent(new Event('game-admin-state-change'));
   }
   function clearReportList(){reportWatch?.();reportWatch=null;if(list)list.replaceChildren();}
   function close(){if(dialog?.open)dialog.close();clearReportList();currentMode='';}
@@ -127,3 +128,5 @@
   window.gameBugReports={connect,isAdmin,isCredential,login};
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',setup,{once:true});else setup();
 })();
+// Experimental local NPC learning controls (existing admin state only).
+import('./ai/ai-admin-ui.mjs').catch(error=>console.warn('AI settings unavailable',error.message));

@@ -1,0 +1,35 @@
+# Independent NPC experiment — verification guide
+
+Status: experimental standalone ambient garden and educational walking-curve demo. Not integrated with live matches, not a competitive AI, not deployed.
+
+## Run locally from a full checkout
+
+- Use Node.js 20+ and Python 3.
+- Run `node --test tests/ai-*.test.mjs` for the synthetic tests.
+- Run `node tests/ai-garden-benchmark.mjs` for the synthetic population benchmark.
+- Serve the repository using `python -m http.server 8080` on a trusted local network (or bind to 127.0.0.1).
+- Open `http://127.0.0.1:8080/ai/preview.html` for the mannequin garden.
+- Open `http://127.0.0.1:8080/ai/animation-study.html` for the 2D curve comparison.
+- Optional: with Playwright and Chromium installed, run `python tests/ai-browser-smoke.py` (2D) and `python tests/ai-garden-browser-smoke.py` (synthetic 3D garden, requires WebGL).
+
+## Verification checklist and results
+
+1. Passed in Chromium: Garden: one and twelve mannequins, pause/resume, reset, three render resolutions, metrics, state panel, JSON/CSV export.
+2. Passed in Chromium: Animation study: invalid and valid JSON, local storage, pause/resume, narrow screen.
+3. Passed in Chromium and Node mock tests: educational training menu, actual module Worker, best checkpoint selection, model save/export/load, resume and simulated access revocation. The browser uses a test-only HTML response and simulated access state. This does not verify real Firebase authorization.
+4. Browser smoke tests checked page errors. WebGL context restore and tab-switch behavior still need dedicated runtime checks.
+5. Local map geometry smoke test requires the repository's binary map assets. It has not been executed.
+
+No actual game integration, P2P, production Firebase model storage, existing game avatar animation, competitive behavior, or game FPS validation is included. The model is a small neural network trained on a synthetic scalar curve only. Local storage is not a security boundary. Synthetic benchmarks exclude GPU and network costs.
+
+## Branch-only automated checks
+
+The `Standalone NPC experiment checks` workflow is scoped to pushes affecting the standalone experiment on `ai/navigation-stage1`. It runs the synthetic test suite and both local-browser smoke scripts on GitHub-hosted runners. It has read-only repository permissions and no publishing step. A green result is required before describing browser verification as passed. Workflow execution depends on repository Actions permissions and runner availability. No change to Pages deployment.
+
+## Confirmed baseline
+
+Commit `8d947ea2f299a3aed17b33ded32acbc7278ae761`, Actions run `47813051639`: completed successfully, Node.js 60 passed / 0 failed, 2D and synthetic 3D Chromium smoke tests passed. Commit `365fa2507fd7ebfcbbf0abd42fc31a3c6fd881a4`, Actions run `47813790672`: completed successfully, Node.js 60 passed / 0 failed; 2D animation study, test-only educational training menu and synthetic 3D garden Chromium smoke checks all passed. No main branch or site deployment.
+
+## Handoff
+
+The standalone non-combat garden and synthetic scalar-curve educational demonstration have reached their planned baseline. The tested implementation is retained in the experimental branch. This handoff changes documentation only; the verified source and tests are unchanged. The workflow may run again for this documentation commit. Outstanding checks (actual Firebase authorization, explicit context-loss/tab lifecycle tests and map assets) are outside the verified baseline. No claim of live match readiness or actual gameplay inference is made.
