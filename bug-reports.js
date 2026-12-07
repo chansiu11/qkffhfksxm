@@ -5,7 +5,7 @@
   let session, connected=false, admin=null, adminWatch, reportWatch, expiryTimer;
   let priorName='', loginPending=false, lastSent=0, dialog, form, details, status, list, heading, logoutButton, currentMode='', previousFocus;
   const isAdmin=()=>!!admin;
-  function loginError(error){const code=String(error?.code||error?.message||'');if(/permission[_ .-]?denied/i.test(code))return '관리자 인증 거부 · 암호와 Firebase Rules의 관리자 검증값을 확인하세요.';if(/operation-not-allowed/i.test(code))return 'Firebase 익명 인증이 비활성화되어 있습니다.';if(/network|timeout|연결/i.test(code))return 'Firebase 연결 실패 · 인터넷 연결 후 다시 시도하세요.';return '관리자 인증 실패 · Firebase 인증 설정을 확인하세요.';}
+  function loginError(error){const code=String(error?.code||error?.message||'');if(/permission[_ .-]?denied/i.test(code)){const step=error?.adminStage;return '관리자 인증 거부 · '+(step==='grant-write'?'권한 기록 쓰기 실패 (bugReportAdmins)':step==='grant-read'?'권한 기록 읽기 실패 (bugReportAdmins)':step==='connect'?'DB 연결 확인 실패':step==='auth'?'익명 인증 실패':'Firebase 권한 거부')+' · '+(window.GAME_FIREBASE_CONFIG?.projectId||'프로젝트 확인 필요');}if(/operation-not-allowed/i.test(code))return 'Firebase 익명 인증이 비활성화되어 있습니다.';if(/network|timeout|연결/i.test(code))return 'Firebase 연결 실패 · 인터넷 연결 후 다시 시도하세요.';return '관리자 인증 실패 · Firebase 인증 설정을 확인하세요.';}
   function waitConnected(api,db){return new Promise((resolve,reject)=>{let unsubscribe,settled=false;const timer=setTimeout(()=>finish(Error('Firebase 연결 시간 초과')),10000);function finish(error){if(settled)return;settled=true;clearTimeout(timer);unsubscribe?.();if(error)reject(error);else resolve();}try{unsubscribe=api.onValue(api.ref(db,'.info/connected'),s=>{if(s.val()===true)finish();},finish);if(settled)unsubscribe?.();}catch(e){finish(e);}});}
   // Punctuation is not valid in ordinary nicknames. Treat ! as a private login input.
   // The actual password is never embedded in this public client or stored as a nickname.
@@ -36,14 +36,19 @@
     if(loginPending)throw Error('인증 진행 중');
     if(!password||!isCredential(password))throw Error('관리자 인증 입력 오류');
     loginPending=true;
+    let stage='auth';
     try{
       const {uid,api,db}=await getGameFirebaseSession();
+      stage='connect';
       connect({uid,api,db});
       await waitConnected(api,db);
+      stage='proof';
       const proof=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(String(password)))),b=>b.toString(16).padStart(2,'0')).join('');
       const profileRef=api.ref(db,'bugReportAdmins/'+uid);
       // Only Firebase rules know the configured verifier. Never trust the nickname alone.
+      stage='grant-write';
       await api.set(profileRef,{name:ADMIN_NAME,proof,created:api.serverTimestamp()});
+      stage='grant-read';
       const profile=(await api.get(profileRef)).val();
       if(profile?.name!==ADMIN_NAME||profile.proof!==proof||!Number.isFinite(profile.created))throw Error('관리자 권한 없음');
       if(!admin)priorName=window.getGameNickname?.()||'';
@@ -52,7 +57,7 @@
       expiryTimer=setTimeout(()=>void logout(),ADMIN_LIFETIME);
       adminWatch=api.onValue(profileRef,s=>{const p=s.val();if(p?.name!==ADMIN_NAME||p.proof!==proof)clearAdmin();},()=>clearAdmin());
       return ADMIN_NAME;
-    }catch(error){throw error;}
+    }catch(error){const wrapped=new Error('관리자 인증 실패');wrapped.code=error?.code||error?.message||'';wrapped.adminStage=stage;throw wrapped;}
     finally{loginPending=false;}
   }
   function setup(){
