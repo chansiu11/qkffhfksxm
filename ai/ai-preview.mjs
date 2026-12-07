@@ -1,3 +1,4 @@
+import {createGardenTrace} from './ai-garden-trace.mjs';
 import {previewPixelRatio,createPreviewFrameClock} from './ai-preview-quality.mjs';
 import {createFrameMeter} from './ai-animation-study.mjs';
 import {spreadGardenStarts} from './ai-garden-layout.mjs';
@@ -10,6 +11,7 @@ const quality=document.querySelector('#render-quality'),renderMetrics=document.q
 let contextLost=false;
 const status=document.querySelector('#status'),toggle=document.querySelector('#toggle'),reset=document.querySelector('#reset'),load=document.querySelector('#real-map');
 const count=document.querySelector('#npc-count'),metrics=document.querySelector('#npc-metrics'),details=document.querySelector('#npc-details');
+const trace=createGardenTrace(),traceSelect=document.querySelector('#trace-select'),tracePanel=document.querySelector('#trace-panel'),traceText=document.querySelector('#trace-text');
 const manager=createAmbientManager({createNPC:createAmbientNPC,maxAgents:12});
 const scene=new T.Scene();scene.background=new T.Color(0x182733);
 const renderer=new T.WebGLRenderer({antialias:false,powerPreference:'high-performance'});renderer.setPixelRatio(previewPixelRatio(quality.value,window.devicePixelRatio));renderer.outputEncoding=T.sRGBEncoding;document.querySelector('#view').append(renderer.domElement);
@@ -17,7 +19,7 @@ const camera=new T.PerspectiveCamera(55,1,.1,250);
 scene.add(new T.HemisphereLight(0xffffff,0x526174,1.1));
 const sun=new T.DirectionalLight(0xffffff,.85);sun.position.set(5,10,4);scene.add(sun);
 const stage=new T.Group();scene.add(stage);let agents=[],mesh,graph,center={x:0,y:0,z:0},running=true,busy=false,mode='garden';
-function disposeStage(){manager.clear();for(const obj of [...stage.children]){stage.remove(obj);obj.traverse(n=>{n.geometry?.dispose();if(Array.isArray(n.material))n.material.forEach(m=>m.dispose());else n.material?.dispose();});}agents=[];}
+function disposeStage(){trace.clear();traceSelect.replaceChildren();traceText.textContent='';manager.clear();for(const obj of [...stage.children]){stage.remove(obj);obj.traverse(n=>{n.geometry?.dispose();if(Array.isArray(n.material))n.material.forEach(m=>m.dispose());else n.material?.dispose();});}agents=[];}
 function box(w,h,d,color){return new T.Mesh(new T.BoxGeometry(w,h,d),new T.MeshStandardMaterial({color}));}
 function avatar(color){
  const root=new T.Group(),body=new T.Group();root.add(body);
@@ -30,7 +32,7 @@ function avatar(color){
 }
 function setAgents(points){
  const palette=[0x5ed6bd,0xf0a65b,0x82a8ff];
- points.forEach((p,i)=>{const a=avatar(palette[i%palette.length]);stage.add(a.root);a.id='npc-'+i;manager.add(a.id,{graph,mesh,position:p,physics:window.GameMovement,seed:13+i*19,initialRestMs:mode==='garden'?i*240:0});a.previous={...p};a.root.position.set(p.x,p.y,p.z);agents.push(a);});
+ points.forEach((p,i)=>{const a=avatar(palette[i%palette.length]);stage.add(a.root);a.id='npc-'+i;manager.add(a.id,{graph,mesh,position:p,physics:window.GameMovement,seed:13+i*19,initialRestMs:mode==='garden'?i*240:0});a.previous={...p};a.root.position.set(p.x,p.y,p.z);agents.push(a);const option=document.createElement('option');option.value=a.id;option.textContent='NPC '+(i+1);traceSelect.append(option);trace.observe(a.id,manager.snapshot(a.id),0);});
 }
 function garden(){
  disposeStage();mode='garden';center={x:0,y:0,z:0};camera.position.set(9,11,12);camera.lookAt(0,0,0);
@@ -71,17 +73,21 @@ renderer.domElement.addEventListener('webglcontextlost',event=>{event.preventDef
 renderer.domElement.addEventListener('webglcontextrestored',()=>{contextLost=false;clock.reset();meter.clear();status.textContent='WebGL 복구 완료';});
 toggle.onclick=()=>{running=!running;manager.setPaused(!running);toggle.textContent=running?'일시정지':'계속';};reset.onclick=garden;load.onclick=actual;count.onchange=()=>{if(!busy&&mode==='garden')garden();};
 let lastMetrics=0;
+const labels={walk:'산책',rest:'휴식',initial:'출발 대기',arrived:'산책 완료 후 휴식',blocked:'이동 실패 후 휴식',yield:'양보 후 휴식'};
+function updateTrace(){if(!tracePanel.open)return;const r=trace.read(traceSelect.value);traceText.textContent=r?['현재: '+labels[r.label]+' ('+r.duration.toFixed(1)+'초)','누적 산책 '+r.seconds.walk.toFixed(1)+'초 · 휴식 '+r.seconds.rest.toFixed(1)+'초','최근 상태 전환',...r.events.slice(-12).reverse().map(e=>e.time.toFixed(2)+'초 · '+labels[e.label])].join('\n'):'기록 없음';}
+traceSelect.onchange=updateTrace;tracePanel.addEventListener('toggle',updateTrace);
 function updateDetails(){if(!details.open)return;const lines=agents.map((a,i)=>{const s=manager.snapshot(a.id),d=s.diagnostics;return 'NPC '+(i+1)+' · '+(s.mode==='walk'?'이동':'휴식')+' · 완료 '+d.completed+' · 막힘 '+d.blocked+' · 양보 '+d.yielded+' · 연속 중단 '+d.consecutive;});details.querySelector('pre').textContent=lines.join('\n');}
 details.addEventListener('toggle',updateDetails);
 function frame(now){
  if(document.hidden||contextLost){clock.reset();requestAnimationFrame(frame);return;}
  const {interval,dt}=clock.tick(now),begin=performance.now();
  const steps=running&&!busy?manager.tick(dt):0;
+ const simTime=steps?manager.stats().elapsed:0;
  if(steps)for(const a of agents){
-  const s=manager.snapshot(a.id),p=s.position,speed=Math.hypot(p.x-a.previous.x,p.z-a.previous.z)/(steps*.02);
+  const s=manager.snapshot(a.id);trace.observe(a.id,s,simTime);const p=s.position,speed=Math.hypot(p.x-a.previous.x,p.z-a.previous.z)/(steps*.02);
   const pose=a.animate(steps*.02,speed);a.root.position.set(p.x,p.y,p.z);a.root.rotation.y=s.yaw;a.body.position.y=pose.bob;a.ll.rotation.x=pose.leftLeg;a.rl.rotation.x=pose.rightLeg;a.la.rotation.x=pose.leftArm;a.ra.rotation.x=pose.rightArm;a.previous={...p};
  }
- if(now-lastMetrics>500){lastMetrics=now;const s=manager.stats();metrics.textContent='NPC '+s.count+'명 · 이동 '+s.walking+' · 휴식 '+s.resting+' · 누적 시뮬레이션 '+s.elapsed.toFixed(1)+'초';updateDetails();}
+ if(now-lastMetrics>500){lastMetrics=now;const s=manager.stats();metrics.textContent='NPC '+s.count+'명 · 이동 '+s.walking+' · 휴식 '+s.resting+' · 누적 시뮬레이션 '+s.elapsed.toFixed(1)+'초';updateDetails();updateTrace();}
  renderer.render(scene,camera);
  if(interval>0&&!busy)meter.add(interval,performance.now()-begin);
  if(now-lastMetrics<20){const m=meter.read();renderMetrics.textContent='FPS '+m.fps.toFixed(1)+' · 평균 프레임 '+m.frameMs.toFixed(2)+' ms · JS/렌더 호출 '+m.workMs.toFixed(2)+' ms · 드로우콜 '+renderer.info.render.calls+' · 픽셀 비율 '+renderer.getPixelRatio().toFixed(2);}
