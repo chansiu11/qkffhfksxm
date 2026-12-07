@@ -562,14 +562,36 @@ const supportOffsets=Array.from({length:8},(_,i)=>{
   const angle=i*Math.PI/4,reach=radius*.95;
   return [Math.cos(angle)*reach,Math.sin(angle)*reach];
 });
+// Evaluate the same nine footprint rays in one spatial-tree traversal.
+const lotusSupportRays=Array.from({length:9},()=>new T.Ray(v(),v(0,-1,0)));
+function lotusFootprintSupport(x,z,top,bottom){
+  if(top<bottom)return -Infinity;
+  const reach=radius*.95;
+  const rays=lotusSupportRays;
+  rays[0].origin.set(x,top,z);
+  for(let i=0;i<8;i++)rays[i+1].origin.set(x+supportOffsets[i][0],top,z+supportOffsets[i][1]);
+  const bounds=box().set(v(x-reach-.001,bottom,z-reach-.001),v(x+reach+.001,top,z+reach+.001));
+  let result=-Infinity;
+  eachTriangle(bounds,tri=>{
+    if(Math.abs(tri.getNormal(normal).y)<=.55)return;
+    const minX=Math.min(tri.a.x,tri.b.x,tri.c.x),maxX=Math.max(tri.a.x,tri.b.x,tri.c.x);
+    const minZ=Math.min(tri.a.z,tri.b.z,tri.c.z),maxZ=Math.max(tri.a.z,tri.b.z,tri.c.z);
+    for(const ray of rays){
+      const o=ray.origin;
+      if(o.x<minX-.001||o.x>maxX+.001||o.z<minZ-.001||o.z>maxZ+.001)continue;
+      if(ray.intersectTriangle(tri.a,tri.b,tri.c,false,point)&&point.y>=bottom)result=Math.max(result,point.y);
+    }
+  },true);
+  return result;
+}
 function supportBelow(x, z, top, bottom) {
-  let support = surfaceBelow(x, z, top, bottom);
-  const reach = radius * .95;
-  for (let i = 0; i < 8; i++) {
-    const angle = i * Math.PI / 4;
+  let support=map==='lotus'?lotusFootprintSupport(x,z,top,bottom):surfaceBelow(x,z,top,bottom);
+  const reach=radius*.95;
+  if(map!=='lotus')for(let i=0;i<8;i++){
+    const angle=i*Math.PI/4;
     const sx=compactMovementTree?supportOffsets[i][0]:Math.cos(angle)*reach;
     const sz=compactMovementTree?supportOffsets[i][1]:Math.sin(angle)*reach;
-    support = Math.max(support, surfaceBelow(x+sx,z+sz,top,bottom));
+    support=Math.max(support,surfaceBelow(x+sx,z+sz,top,bottom));
   }
   if(smoothFloorMap && !Number.isFinite(support) && globalThis.playableMaps.inside(map,x,z) && (map!=='pearl'||insidePearl(x,z))){
     // Bridge only narrow internal seams with matching floor on opposite
