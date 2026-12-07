@@ -36,14 +36,14 @@
   <script src="match-plans.js?v=map-barrier-layout5"></script>
   <script src="lotus-doors.js?v=rotation-audio3"></script>
   <script src="config.js?v=lotus-map2"></script>
-  <script src="firebase-peer.js?v=presence1"></script>
-  <script src="game-social.js?v=toast1" defer></script>
+  <script src="firebase-peer.js?v=direct-invite1"></script>
+  <script src="game-social.js?v=direct-invite1" defer></script>
   <script src="bug-reports.js?v=admin-diagnostics4" defer></script>
   <script type="module" src="./ai/ai-visual-pace.mjs?v=1"></script>
   <script src="online-presence.js?v=admin-login3" defer></script>
   <script src="host-transport.js?v=match-final-audio2"></script>
   <script src="movement-physics.js?v=move25"></script>
-  <script src="multiplayer-client.js?v=character-hands1"></script>
+  <script src="multiplayer-client.js?v=direct-invite1"></script>
   <link rel="stylesheet" href="menu.css" />
   <!-- Three.js r128 -->
   <script src="./vendor/ascent-gltf-r128.js"></script>
@@ -6151,14 +6151,14 @@ window.setModeMaps=function(mode,select,wanted){
         window.openWaitingLobby();
       };
 
-      window.joinCustomRoom = function (e) {
+      window.joinCustomRoom = function (e, admissionToken=null) {
         e?.stopPropagation();
         const entryCode=(document.getElementById('join-code-input')?.value||'').trim().replace(/^#\s*/,'').replace(/\s+/g,'');
         if(!/^\d{2}$/.test(entryCode)){
           window.MP.status('두 자리 방 번호를 입력해 주세요.',true);
           return;
         }
-        window.MP.connect('join',entryCode,roomState.winRounds,true);
+        window.MP.connect('join',entryCode,roomState.winRounds,true,admissionToken);
       };
 
       // Reuse the existing game prop and animation, with no training-rule changes.
