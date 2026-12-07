@@ -4312,6 +4312,84 @@ window.setModeMaps=function(mode,select,wanted){
         const weaponId=Object.keys(weaponPartDefaults).find(key=>weaponPartDefaults[key]===parts);
         return structuredClone(id==='sage'&&Object.hasOwn(sageFirstPersonParts,weaponId)?sageFirstPersonParts[weaponId]:{...base,...jettFirstPersonParts[weaponId]});
       }
+      // First-person-only isolation of detached body fragments. The authored GLB,
+      // skeleton, UVs and third-person skin are never changed.
+      const detachedViewHandsIds=new Set(['reyna','raze','sova','viper','cypher','omen']);
+      const detachedViewHandsCache=new WeakMap();
+      function excludeDetachedViewHandSurfaces(asset,side,mesh,region,wrist,baseJoint){
+        if(!detachedViewHandsIds.has(asset.id))return 0;
+        const g=mesh.geometry,position=g.attributes.position,idx=g.index;
+        let cache=detachedViewHandsCache.get(g);
+        if(!cache){cache=new Map();detachedViewHandsCache.set(g,cache);}
+        const key=asset.id+':'+side;
+        let rejected=cache.get(key);
+        if(!rejected){
+          const count=position.count,faceCount=idx?.count??count;
+          const parent=Int32Array.from({length:count},(_,i)=>i);
+          const root=i=>{while(parent[i]!==i){parent[i]=parent[parent[i]];i=parent[i];}return i;};
+          const join=(a,b)=>{a=root(a);b=root(b);if(a!==b)parent[b]=a;};
+          const welded=new Map(),point=new THREE.Vector3();
+          const eps=.000012;
+          // Weld coincident UV seams for connectivity only, never alter mesh positions.
+          for(let i=0;i<count;i++){
+            if(!region[i])continue;
+            point.fromBufferAttribute(position,i);
+            const k=[point.x,point.y,point.z].map(x=>Math.round(x/eps)).join(',');
+            if(welded.has(k))join(i,welded.get(k));else welded.set(k,i);
+          }
+          const faces=[];
+          for(let i=0;i+2<faceCount;i+=3){
+            const a=idx?idx.getX(i):i,b=idx?idx.getX(i+1):i+1,c=idx?idx.getX(i+2):i+2;
+            if(!region[a]||!region[b]||!region[c])continue;
+            faces.push(a,b,c);join(a,b);join(a,c);
+          }
+          const segments=[];
+          const segment=(a,b)=>{
+            const d=b.clone().sub(a);
+            segments.push({a,d,inv:1/Math.max(1e-9,d.lengthSq())});
+          };
+          segment(wrist,baseJoint('Forearm'));
+          for(const digit of ['Thumb','Index','Middle','Ring','Pinky']){
+            const a=baseJoint(digit+'1'),b=baseJoint(digit+'2'),c=baseJoint(digit+'3');
+            segment(wrist,a);segment(a,b);segment(b,c.clone().addScaledVector(c.clone().sub(b),.5));
+          }
+          const delta=new THREE.Vector3(),distance=new Float32Array(count);
+          distance.fill(-1);
+          function nearest(i){
+            if(distance[i]>=0)return distance[i];
+            point.fromBufferAttribute(position,i);
+            mesh.localToWorld(point);
+            let best=Infinity;
+            for(const {a,d,inv} of segments){
+              delta.copy(point).sub(a);
+              const t=Math.max(0,Math.min(1,delta.dot(d)*inv));
+              delta.addScaledVector(d,-t);best=Math.min(best,delta.lengthSq());
+            }
+            return distance[i]=Math.sqrt(best);
+          }
+          const stats=new Map();
+          for(let i=0;i<faces.length;i+=3){
+            const r=root(faces[i]);let st=stats.get(r);
+            if(!st){st={count:0,sum:0,min:Infinity};stats.set(r,st);}
+            for(let k=0;k<3;k++){
+              const d=nearest(faces[i+k]);st.count++;st.sum+=d;st.min=Math.min(st.min,d);
+            }
+          }
+          // Measured against the six current source rigs: remove isolated islands
+          // only when even their closest vertex lies away from the limb and the
+          // entire island is far on average. Keep connected cuffs and glove trim.
+          const bad=new Set();
+          for(const [r,st] of stats){
+            if(st.min>.060&&st.sum/st.count>.085)bad.add(r);
+          }
+          rejected=new Uint8Array(count);
+          for(let i=0;i<count;i++)if(region[i]&&bad.has(root(i)))rejected[i]=1;
+          cache.set(key,rejected);
+        }
+        let removed=0;
+        for(let i=0;i<region.length;i++)if(region[i]&&rejected[i]){region[i]=0;removed++;}
+        return removed;
+      }
       function buildFirstPersonHands(asset,settings=knifeGripDefaults,sides=['L','R'],adjustments={}) {
         return sides.map(side=>{
           const posed=THREE.SkeletonUtils.clone(asset.scene);
@@ -4400,6 +4478,8 @@ window.setModeMaps=function(mode,select,wanted){
               for(let i=0;i<position.count;i++)if(region[i]&&!accepted.has(root(i))){region[i]=0;removed++;}
               result.userData.sageExcludedVertices=(result.userData.sageExcludedVertices||0)+removed;
             }
+            const excluded=excludeDetachedViewHandSurfaces(asset,side,mesh,region,wrist,baseJoint);
+            result.userData.detachedExcludedVertices=(result.userData.detachedExcludedVertices||0)+excluded;
             for(let j=0;j<(idx?.count??position.count);j+=3){
               const a=idx?idx.getX(j):j,b=idx?idx.getX(j+1):j+1,c=idx?idx.getX(j+2):j+2;
               if(!region[a]||!region[b]||!region[c])continue;
