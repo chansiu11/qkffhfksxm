@@ -5,7 +5,7 @@
   const NICKNAME_KEY='ascent-player-nickname-v1';
   const normalizeNickname=value=>Array.from(String(value||'').replace(/[^\p{L}\p{N}_ -]/gu,'').trim().replace(/ +/g,' ')).slice(0,16).join('');
   let nickname='';
-  try{nickname=normalizeNickname(localStorage.getItem(NICKNAME_KEY));}catch(_){}
+  try{nickname=normalizeNickname(localStorage.getItem(NICKNAME_KEY));if(nickname==='눈작은올챙이')nickname='';}catch(_){}
   window.getGameNickname=()=>nickname;
   window.normalizeGameNickname=normalizeNickname;
   window.setGameNickname=value=>{

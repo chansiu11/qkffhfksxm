@@ -167,12 +167,25 @@
     },
     "bugReportAdmins": {
       "$uid": {
-        ".read": "auth != null && auth.uid === $uid && auth.token.firebase.sign_in_provider === 'password'",
-        ".write": false
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid && auth.token.firebase.sign_in_provider === 'anonymous' && (!newData.exists() || (newData.child('proof').val() === '__SET_PRIVATE_ADMIN_SHA256__' && newData.child('created').val() === now))",
+        ".validate": "newData.hasChildren(['name','proof','created'])",
+        "name": {
+          ".validate": "newData.val() === '눈작은올챙이'"
+        },
+        "proof": {
+          ".validate": "newData.isString() && newData.val().matches(/^[0-9a-f]{64}$/)"
+        },
+        "created": {
+          ".validate": "newData.val() === now"
+        },
+        "$other": {
+          ".validate": false
+        }
       }
     },
     "bugReports": {
-      ".read": "auth != null && auth.token.firebase.sign_in_provider === 'password' && root.child('bugReportAdmins').child(auth.uid).child('name').val() === '눈작은올챙이'",
+      ".read": "auth != null && auth.token.firebase.sign_in_provider === 'anonymous' && root.child('bugReportAdmins').child(auth.uid).child('name').val() === '눈작은올챙이' && root.child('bugReportAdmins').child(auth.uid).child('proof').val() === '__SET_PRIVATE_ADMIN_SHA256__' && root.child('bugReportAdmins').child(auth.uid).child('created').val() > now - 43200000",
       "$report": {
         ".write": "auth != null && !data.exists() && newData.exists() && newData.child('reporterUid').val() === auth.uid",
         ".validate": "newData.hasChildren(['reporterUid','nickname','details','created'])",

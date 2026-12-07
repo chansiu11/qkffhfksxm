@@ -113,7 +113,7 @@
         if(window.gameBugReports?.isCredential(value)){
           button.disabled=true;input.value='';
           try{await window.gameBugReports.login(value);value=window.getGameNickname();}
-          catch(error){input.setCustomValidity('관리자 인증 실패. Firebase 관리자 설정 또는 암호를 확인하세요.');input.reportValidity();return;}
+          catch(error){input.setCustomValidity('관리자 인증 실패. Firebase 규칙 또는 암호를 확인하세요.');input.reportValidity();return;}
           finally{button.disabled=false;}
         }
         if(!accept(value)){input.setCustomValidity('사용 가능한 게임 닉네임을 입력하세요.');input.reportValidity();return;}

@@ -1,8 +1,8 @@
-/* Private bug reports and separately authenticated administrator access. */
+/* Private bug reports; anonymous Firebase UID with server-validated administrator grant. */
 (function(){
   'use strict';
-  const ADMIN_NAME='눈작은올챙이', ADMIN_EMAIL='bug-admin@qkffhfksxm.example.com';
-  let session, connected=false, admin=null, authSession, authApi, adminWatch, reportWatch;
+  const ADMIN_NAME='눈작은올챙이', ADMIN_LIFETIME=12*60*60*1000;
+  let session, connected=false, admin=null, adminWatch, reportWatch, expiryTimer;
   let priorName='', loginPending=false, lastSent=0, dialog, form, details, status, list, heading, logoutButton, currentMode='', previousFocus;
   const isAdmin=()=>!!admin;
   // Punctuation is not valid in ordinary nicknames. Treat ! as a private login input.
@@ -18,31 +18,34 @@
   function clearReportList(){reportWatch?.();reportWatch=null;if(list)list.replaceChildren();}
   function close(){if(dialog?.open)dialog.close();clearReportList();currentMode='';}
   function clearAdmin(){
-    const wasAdmin=!!admin;admin=null;adminWatch?.();adminWatch=null;
+    const wasAdmin=!!admin;admin=null;adminWatch?.();adminWatch=null;clearTimeout(expiryTimer);
     clearReportList();if(currentMode==='admin')close();
     if(wasAdmin){window.setGameNickname?.(priorName&&priorName!==ADMIN_NAME?priorName:'플레이어');}
     updateButtons();
   }
-  async function logout(){clearAdmin();if(authSession)await authApi.signOut(authSession).catch(()=>{});}
+  async function logout(){
+    const active=admin;clearAdmin();
+    if(active)try{await active.api.remove(active.api.ref(active.db,'bugReportAdmins/'+active.uid));}
+    catch(error){console.warn('Admin grant removal:',error.code||error.message);}
+  }
   async function login(password){
     if(loginPending)throw Error('인증 진행 중');
     loginPending=true;
     try{
-      const [apps,auth,api]=await loadRoomModules();
-      const instance=apps.getApps().find(x=>x.name==='bug-report-admin')||apps.initializeApp(window.GAME_FIREBASE_CONFIG,'bug-report-admin');
-      authApi=auth;authSession=auth.getAuth(instance);
-      await auth.setPersistence(authSession,auth.inMemoryPersistence);
-      const credential=await auth.signInWithEmailAndPassword(authSession,ADMIN_EMAIL,String(password));
-      const db=api.getDatabase(instance), uid=credential.user.uid;
+      const {uid,api,db}=await getGameFirebaseSession();
+      const proof=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(String(password)))),b=>b.toString(16).padStart(2,'0')).join('');
       const profileRef=api.ref(db,'bugReportAdmins/'+uid);
+      // Only Firebase rules know the configured verifier. Never trust the nickname alone.
+      await api.set(profileRef,{name:ADMIN_NAME,proof,created:api.serverTimestamp()});
       const profile=(await api.get(profileRef)).val();
-      if(profile?.name!==ADMIN_NAME)throw Error('관리자 권한 없음');
+      if(profile?.name!==ADMIN_NAME||profile.proof!==proof||!Number.isFinite(profile.created))throw Error('관리자 권한 없음');
       if(!admin)priorName=window.getGameNickname?.()||'';
-      adminWatch?.();admin={uid,api,db};
+      adminWatch?.();clearTimeout(expiryTimer);admin={uid,api,db};
       window.setGameNickname?.(ADMIN_NAME);updateButtons();
-      adminWatch=api.onValue(profileRef,s=>{if(s.val()?.name!==ADMIN_NAME)void logout();},()=>{void logout();});
+      expiryTimer=setTimeout(()=>void logout(),ADMIN_LIFETIME);
+      adminWatch=api.onValue(profileRef,s=>{const p=s.val();if(p?.name!==ADMIN_NAME||p.proof!==proof)clearAdmin();},()=>clearAdmin());
       return ADMIN_NAME;
-    }catch(error){await logout();throw error;}
+    }catch(error){throw error;}
     finally{loginPending=false;}
   }
   function setup(){
@@ -118,7 +121,7 @@
         title.textContent=String(item.nickname||'플레이어');when.textContent=' · '+(Number.isFinite(item.created)?new Date(item.created).toLocaleString('ko-KR'):'시간 미상');body.textContent=String(item.details||'');
         row.append(title,when,body);return row;
       }));
-    },()=>{clearReportList();say('제보 열람 권한이 없거나 Firebase 연결에 실패했습니다.');});
+    },()=>{clearReportList();say('제보 열람 권한이 없거나 Firebase 연결에 실패했습니다.');clearAdmin();});
   }
   function connect(value){if(session)return;session=value;value.api.onValue(value.api.ref(value.db,'.info/connected'),s=>{connected=s.val()===true;updateButtons();});}
   window.gameBugReports={connect,isAdmin,isCredential,login};
