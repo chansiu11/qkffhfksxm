@@ -6,3 +6,5 @@ Use ascentGeometryQueries(THREE, world) as the geometry adapter. Build with boun
 Tests: node --test tests/ai-navigation.test.mjs tests/ai-movement.test.mjs
 Actual local Ascent model smoke test (requires full repository checkout with binary map asset): node tests/ai-ascent-walk.mjs
 The synthetic movement tests were executed with the repository movement physics; the real map test is added but not yet executed.
+
+Stage 3: isolated NPC personality and bounded short-term movement memory. Experimental administrator-only settings UI uses existing admin login state and a separate module Worker to train a small 1→8→8→1 neural network on synthetic walking-speed examples; progress, stop and JSON export are available. No player tracking, combat learning, actual gameplay model inference, or Firebase model storage. UI and worker integration are not browser-tested. The real Ascent smoke test remains unexecuted. Run `node --test tests/ai-character-learning.test.mjs`.
