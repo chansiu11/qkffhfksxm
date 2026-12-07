@@ -63,3 +63,21 @@ test('logout while cloud saves are pending prevents another cycle',async()=>{
  for(const resolve of requests)resolve();await settle();
  assert.equal(f.timers.size,0);assert.equal(f.workers.length,0);assert.equal(f.section.hidden,true);
 });
+
+test('repeated independent cycles confirm saves and release workers and timers',async()=>{
+ const f=fixture({publish:async()=>{}});completedStudies(f);f.q('[data-start]').click();await settle();
+ assert.match(f.q('[data-repeat-metrics]').textContent,/확인 주기: 1/);
+ for(let i=0;i<3;i++){
+  f.runNext();const w=f.workers.at(-1);assert.equal(w.request.epochs,500);w.complete();assert.equal(w.terminated,true);
+  const p=f.workers.at(-1);assert.equal(p.request.episodes,20000);p.complete();assert.equal(p.terminated,true);
+  await settle();assert.equal(f.timers.size,1);assert.match(f.q('[data-repeat-metrics]').textContent,new RegExp('확인 주기: '+(i+2)));
+  assert.equal(f.workers.filter(w=>!w.terminated).length,0);
+ }
+ f.q('[data-stop]').click();assert.equal(f.timers.size,0);assert.equal(f.q('[data-start]').disabled,false);
+});
+test('save confirmation timeout stops loop even if cloud writes never resolve',async()=>{
+ const requests=[];const f=fixture({publish:()=>new Promise(resolve=>requests.push(resolve))});completedStudies(f);f.q('[data-start]').click();
+ const entry=[...f.timers].find(([,t])=>t.ms===15000);assert.ok(entry);f.timers.delete(entry[0]);entry[1].fn();await settle();
+ assert.match(f.q('[role=status]').textContent,/자동 저장 미완료/);assert.equal(f.timers.size,0);assert.equal(f.q('[data-start]').disabled,false);
+ for(const resolve of requests)resolve();await settle();assert.equal(f.workers.length,0);
+});

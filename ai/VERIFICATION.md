@@ -105,3 +105,7 @@ The administrator's default automatic start now completes the current saved educ
 ### Repeat verification follow-up
 
 Run 47837505987 passed all browser checks and 95 of 96 unit tests; the failed assertion sampled the promise chain before it had settled. Tests now wait for the event-loop turn, explicitly hold each mock Firebase write, and check that a failed save or logout prevents the next cycle. Progress also identifies the current cycle. Actual Firebase credentials and live server behavior are not covered by these mocks.
+
+## Long-running lifecycle hardening
+
+Run 47839822715 for `215a7180` passed 99/99 unit tests, 25/25 garden cases and all browser smoke checks. The follow-up adds a session confirmed-cycle counter, cancellation of pending checkpoint confirmation waiters on stop/logout/timeout, and a multi-cycle integration test with actual synthetic worker handlers and a mock cloud adapter. A simulated nonresponding save also exercises the timeout path. The models remain bounded, and each completed worker is terminated. This is a lifecycle test, not a measured long-duration heap profile or live Firebase test. New checks must be run independently.
