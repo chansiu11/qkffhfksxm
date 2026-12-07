@@ -4056,7 +4056,7 @@ window.setModeMaps=function(mode,select,wanted){
         ares:aresPartDefaults,
         odin:odinPartDefaults
       };
-      // Character-specific first-person cosmetic presets; keep original rigs and shared ADS values intact.
+      // Shared Jett first-person cosmetic pose presets; keep each character's own mesh and rig.
       const jettFirstPersonParts={
         "knife":{"handL":[0.031,-0.024,0.131,-25,-8,-9,1.5],"forearmL":[-0.197,0.007,-0.077,41,0,3,1,"bottom"],"forearmR":[-0.013,0.059,0,-26,-22,-4,1,129],"weapon":[0.039,-0.007,0.009,-34,-14,-8,1.3],"handR":[-0.058,-0.037,0,15,-5,4,1.5],"Thumb1L":[-0.006,-0.025,0.024,-17,-22,7,1],"Thumb2L":[0,0,0,-14,-16,-14,1],"Index1L":[0.009,-0.031,0.007,7,17,0,1],"Middle1L":[0,-0.013,0.007,23,-12,-31,1],"Ring1L":[0,0,0,0,-19,-34,1],"Pinky1L":[0,0,0,-3,17,-36,1]},
         "classic":{"weapon":[-0.015,-0.013,-0.007,4,-20,7,1.26],"forearmL":[-0.053,0.07,0.085,89,-66,28,1,"bottom"],"forearmR":[-0.252,0.026,0.018,124,15,-24,1,"bottom"],"Thumb1L":[0.013,-0.007,0,13,4,-15,1],"Thumb2L":[0,0,0,-1,-52,-39,1],"Index1L":[0,0,0,0,27,-12,1],"Index2L":[0,0,0,7,-3,0,1],"Thumb1R":[0.022,-0.02,0.02,17,54,0,1],"Thumb2R":[-0.002,0.002,-0.016,-17,-17,63,1],"Index1R":[0,0,-0.007,0,-17,33,1],"handR":[-0.064,0.103,0.199,26,38,-74,1.5],"handL":[-0.127,0.109,0.053,-11,-7,-59,1.5]},
@@ -4080,18 +4080,15 @@ window.setModeMaps=function(mode,select,wanted){
         "ares":{"weapon":[0.116,0.058,0.117,6,-19,7,1.46],"handR":[-0.085,0.107,0.197,50,-21,172,0.73],"handL":[-0.252,-0.011,0.291,0,0,-74,1.21],"forearmR":[-0.114,-0.175,-0.092,39,-20,14,1,"bottom"],"forearmL":[0,0,0,0,0,0,1,"bottom"]},
         "odin":{"weapon":[-0.096,-0.035,-0.022,6,-18,8,1.5],"handR":[-0.094,0.07,0.114,53,-17,180,0.73],"handL":[-0.252,0.002,0.291,0,0,-74,1.21],"forearmR":[-0.088,0.3,0.004,39,-20,14,1,"bottom"],"Thumb1R":[0,0,0,0,28,20,1],"Index1R":[0,0,0,-3,-16,-16,1],"forearmL":[0,0,0,0,0,0,1,"bottom"]}
       };
-      const temporarySharedFirstPersonCharacter='jett';
-      const firstPersonAppearanceId=id=>id&&id!=='legacy'&&temporarySharedFirstPersonCharacter?temporarySharedFirstPersonCharacter:id;
-      const editorAppearanceId=id=>new URLSearchParams(location.search).get('original-character')==='1'?id:firstPersonAppearanceId(id);
+      const firstPersonAppearanceId=id=>id;
+      const editorAppearanceId=id=>id;
       function characterCosmeticDefaults(id,parts){
-        if(!id||id==='legacy')return parts||{};
-        // Offsets calibrated for the original hands are not anatomical defaults for other meshes.
+        if(!Object.hasOwn(playableCharacterNames,id))return structuredClone(parts||{});
+        // Preserve the exact Jett defaults, including the finger and forearm
+        // screen-edge values, while loading the selected character's own mesh.
         const base=Object.fromEntries(Object.entries(parts||{}).filter(([key])=>!/^(Thumb|Index|Middle|Ring|Pinky)[123][LR]$/.test(key)));
-        if(id==='jett'){
-          const weaponId=Object.keys(weaponPartDefaults).find(key=>weaponPartDefaults[key]===parts);
-          return structuredClone({...base,...jettFirstPersonParts[weaponId]});
-        }
-        return base;
+        const weaponId=Object.keys(weaponPartDefaults).find(key=>weaponPartDefaults[key]===parts);
+        return structuredClone({...base,...jettFirstPersonParts[weaponId]});
       }
       function buildFirstPersonHands(asset,settings=knifeGripDefaults,sides=['L','R'],adjustments={}) {
         return sides.map(side=>{
@@ -4374,7 +4371,7 @@ window.setModeMaps=function(mode,select,wanted){
             const parts=characterCosmeticDefaults(asset.id,weaponPartDefaults[heldId]);
             if(!parts)return null;
             try{
-              const posedHands=heldId==='knife'&&asset.id!=='jett'?[buildFirstPersonHands(asset,knifeGripDefaults,['L'],parts)[0],hands[1]]:
+              const posedHands=heldId==='knife'&&!Object.hasOwn(playableCharacterNames,asset.id)?[buildFirstPersonHands(asset,knifeGripDefaults,['L'],parts)[0],hands[1]]:
                 buildFirstPersonHands(asset,knifeGripDefaults,['L','R'],parts);
               if(!validFirstPersonHands(posedHands))throw Error('Invalid appearance geometry');
               return {edits:parts,hands:posedHands};
