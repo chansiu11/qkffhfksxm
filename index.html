@@ -1537,7 +1537,7 @@
       }
       measureGameViewport();
       const coarseDevice = matchMedia('(pointer: coarse)').matches;
-      const renderer = new THREE.WebGLRenderer({ canvas, antialias: !coarseDevice, powerPreference: 'high-performance' });
+      const renderer = new THREE.WebGLRenderer({ canvas, antialias: !coarseDevice, stencil: true, powerPreference: 'high-performance' });
       const renderQuality = {
         dpr: Math.min(window.devicePixelRatio || 1, coarseDevice ? 1.0 : 1.25),
         max: Math.min(window.devicePixelRatio || 1, coarseDevice ? 1.2 : 1.5),
@@ -4403,9 +4403,30 @@ window.setModeMaps=function(mode,select,wanted){
         model.updateMatrixWorld(true);
       }
 
-      const enemyOutlineMaterial=new THREE.MeshBasicMaterial({
-        color:0xffda42, side:THREE.BackSide, depthTest:true, depthWrite:false
-      });
+      // Reserve one stencil bit for the visible union of avatar surfaces.
+      // Expanded shells may draw only outside that union, never across body seams.
+      function markAvatarOutlineInterior(material) {
+        for(const mat of [].concat(material||[])){
+          mat.stencilWrite=true;
+          mat.stencilRef=1;
+          mat.stencilFuncMask=1;
+          mat.stencilWriteMask=1;
+          mat.stencilFunc=THREE.AlwaysStencilFunc;
+          mat.stencilFail=THREE.KeepStencilOp;
+          mat.stencilZFail=THREE.KeepStencilOp;
+          mat.stencilZPass=THREE.ReplaceStencilOp;
+        }
+      }
+      const enemyOutlineStyle={
+        color:0xffda42, side:THREE.BackSide, depthTest:true, depthWrite:false,
+        // Render after avatar surfaces, including transparent accessories.
+        transparent:true, opacity:1,
+        stencilWrite:true, stencilRef:1, stencilFuncMask:1, stencilWriteMask:0,
+        stencilFunc:THREE.NotEqualStencilFunc,
+        stencilFail:THREE.KeepStencilOp, stencilZFail:THREE.KeepStencilOp,
+        stencilZPass:THREE.KeepStencilOp
+      };
+      const enemyOutlineMaterial=new THREE.MeshBasicMaterial(enemyOutlineStyle);
       enemyOutlineMaterial.skinning=true;
       enemyOutlineMaterial.onBeforeCompile=shader=>{
         shader.vertexShader=shader.vertexShader.replace('#include <project_vertex>',`
@@ -4436,6 +4457,7 @@ window.setModeMaps=function(mode,select,wanted){
           const accents = [];
           const outlineSources=[];
           model.traverse(obj => {
+            if(obj.isMesh&&!obj.isSkinnedMesh)markAvatarOutlineInterior(obj.material);
             if (!obj.isSkinnedMesh) return;
             if(obj.geometry.attributes.normal)outlineSources.push(obj);
             obj.castShadow = true;
@@ -4444,6 +4466,7 @@ window.setModeMaps=function(mode,select,wanted){
               obj.material = obj.material.clone();
               accents.push({ material: obj.material, color: obj.material.color.clone(), light: obj.material.emissive.clone() });
             }
+            markAvatarOutlineInterior(obj.material);
           });
           const outlines=outlineSources.map(obj=>{
             const rim=new THREE.SkinnedMesh(obj.geometry,enemyOutlineMaterial);
@@ -4481,6 +4504,7 @@ window.setModeMaps=function(mode,select,wanted){
             // Keep the actual mesh raycastable for offline hits.
             box.material.colorWrite = false;
             box.material.depthWrite = false;
+            box.material.stencilWrite = false;
             box.castShadow = false;
           }
           group.userData.enemyOutlineParts.forEach(part => {part.visible = false;});
@@ -4702,16 +4726,14 @@ window.setModeMaps=function(mode,select,wanted){
 
         // Yellow silhouette on opponents; occluded by world geometry (no wall hack).
         const outlineParts = [];
-        const rimMat = new THREE.MeshBasicMaterial({ color: 0xffda42, side: THREE.BackSide, depthWrite: false });
-        const edgeMat = new THREE.LineBasicMaterial({ color: 0xffeb70, transparent: true, opacity: 0.95, depthTest: true });
+        const rimMat = new THREE.MeshBasicMaterial(enemyOutlineStyle);
         for (const mesh of hitMeshes) {
+          markAvatarOutlineInterior(mesh.material);
           const rim = new THREE.Mesh(mesh.geometry, rimMat);
           rim.scale.set(1.15, 1.10, 1.19);
+          rim.renderOrder=1;
           mesh.add(rim);
-          const edges = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry), edgeMat);
-          edges.scale.set(1.02, 1.02, 1.02);
-          mesh.add(edges);
-          outlineParts.push(rim, edges);
+          outlineParts.push(rim);
         }
         group.userData.enemyOutlineParts = outlineParts;
         outlineParts.forEach(part => { part.visible = !isAlly; });
