@@ -1,6 +1,6 @@
 # Independent NPC experiment — verification guide
 
-Status: experimental standalone ambient garden and educational walking-curve demo. Not integrated with live matches, not a competitive AI, not deployed.
+Status: experimental standalone ambient garden and educational walking-curve demo. Not integrated with live matches, not a competitive AI. Source is merged into main; publication must be verified separately.
 
 ## Run locally from a full checkout
 
@@ -24,7 +24,7 @@ No actual game integration, P2P, production Firebase model storage, existing gam
 
 ## Branch-only automated checks
 
-The `Standalone NPC experiment checks` workflow is scoped to pushes affecting the standalone experiment on `ai/navigation-stage1`. It runs the synthetic test suite and both local-browser smoke scripts on GitHub-hosted runners. It has read-only repository permissions and no publishing step. A green result is required before describing browser verification as passed. Workflow execution depends on repository Actions permissions and runner availability. No change to Pages deployment.
+The `Standalone NPC experiment checks` workflow is scoped to pushes affecting the standalone experiment on `ai/navigation-stage1` and `main`. It runs the synthetic test suite and both local-browser smoke scripts on GitHub-hosted runners. It has read-only repository permissions and no publishing step. A green result is required before describing browser verification as passed. Workflow execution depends on repository Actions permissions and runner availability. The automated test workflow does not publish Pages.
 
 ## Confirmed baseline
 
@@ -33,3 +33,7 @@ Commit `8d947ea2f299a3aed17b33ded32acbc7278ae761`, Actions run `47813051639`: co
 ## Handoff
 
 The standalone non-combat garden and synthetic scalar-curve educational demonstration have reached their planned baseline. The tested implementation is retained in the experimental branch. This handoff changes documentation only; the verified source and tests are unchanged. The workflow may run again for this documentation commit. Outstanding checks (actual Firebase authorization, explicit context-loss/tab lifecycle tests and map assets) are outside the verified baseline. No claim of live match readiness or actual gameplay inference is made.
+
+## Main branch and Pages packaging
+
+Main commit `bbbded861dd17ed08f6dd81b70d749247c273cec`, Actions run `47815088678`: all synthetic and browser jobs completed successfully. The manual Pages workflow now includes the standalone experiment's HTML/ES modules and existing admin-menu script plus map loader, and checks their presence before uploading the Pages artifact. The existing manual deployment trigger remains unchanged. No production deployment was requested through a workflow dispatch by this change; a successful live deployment and actual Firebase authorization still need independent verification. After an authorized manual Pages deployment, the standalone pages are under `/ai/preview.html` and `/ai/animation-study.html`. The educational model remains local and is not connected to match behavior.
