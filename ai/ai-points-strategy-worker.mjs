@@ -1,0 +1,2 @@
+import {trainPointsStrategy} from './ai-points-strategy.mjs';
+self.onmessage=({data})=>{if(data?.type!=='train')return;try{let best;const model=trainPointsStrategy({episodes:data.episodes,previous:data.previous??null,onCheckpoint:c=>{best=c.best;self.postMessage({type:'checkpoint',...c});}});self.postMessage({type:'done',model,best});}catch(e){self.postMessage({type:'error',message:e.message});}};

@@ -1,21 +1,17 @@
-import {trainPointsStrategy,choosePointsStrategy} from './ai-points-strategy.mjs';
+import {choosePointsStrategy,validatePointsModel} from './ai-points-strategy.mjs';
+import {createCheckpointQueue} from './ai-cloud-store.mjs';
 const $=id=>document.getElementById(id);
-let model=null;
-function showDecision(){
- if(!model)return;
- try{const result=choosePointsStrategy(model,{remaining:Number($('remaining').value),scoreDifference:Number($('difference').value),points:Number($('points').value)});
- $('decision').textContent='선택: '+result.label+' · 소비 포인트 '+result.cost+'\n'+result.values.map(v=>v.label+': '+v.value.toFixed(3)).join('\n');
- }catch(e){$('decision').textContent=e.message;}
-}
-$('train').onclick=()=>{
- const episodes=Number($('episodes').value);
- $('train').disabled=true;$('status').textContent='학습 중…';
- setTimeout(()=>{try{
- model=trainPointsStrategy({episodes});
- const fmt=r=>'승 '+(100*r.wins/r.episodes).toFixed(1)+'% / 무 '+(100*r.ties/r.episodes).toFixed(1)+'% / 패 '+(100*r.losses/r.episodes).toFixed(1)+'%';
- $('results').textContent='초기 정책: '+fmt(model.before)+'\n학습 정책: '+fmt(model.after)+'\n평가 경기: '+model.after.episodes+'회\n\n학습 기록\n'+model.history.map(h=>h.episode+'회 · '+fmt(h)).join('\n');
- $('status').textContent='학습 완료 · '+model.episodes+'회';$('save').disabled=$('choose').disabled=false;showDecision();
- }catch(e){$('status').textContent=e.message;}finally{$('train').disabled=false;}},0);
-};
-$('choose').onclick=showDecision;
+let model=null,worker=null,generation=0;
+const bridge=()=>{try{const b=window.parent!==window?window.parent.gameBugReports:null;return b?.isAdmin()===true&&typeof b.publishAIModel==='function'?b:null;}catch{return null;}};
+const localKey='abstract-points-strategy-v1';
+const queue=createCheckpointQueue({enabled:()=>!!bridge(),publish:(...args)=>{const b=bridge();if(!b)throw Error('관리자 권한 필요');return b.publishAIModel(...args);},report:m=>{$('cloud-status').textContent=m;}});
+function buttons(){const busy=!!worker;$('train').disabled=busy;$('resume').disabled=busy||!model||model.episodes>=20000;$('cloud-latest').disabled=$('cloud-best').disabled=busy||!bridge();$('save').disabled=$('choose').disabled=!model||busy;}
+function showDecision(){if(!model)return;try{const result=choosePointsStrategy(model,{remaining:Number($('remaining').value),scoreDifference:Number($('difference').value),points:Number($('points').value)});$('decision').textContent='선택: '+result.label+' · 소비 포인트 '+result.cost+'\n'+result.values.map(v=>v.label+': '+v.value.toFixed(3)).join('\n');}catch(e){$('decision').textContent=e.message;}}
+function show(m){model=validatePointsModel(m);const fmt=r=>'승 '+(100*r.wins/r.episodes).toFixed(1)+'% / 무 '+(100*r.ties/r.episodes).toFixed(1)+'% / 패 '+(100*r.losses/r.episodes).toFixed(1)+'%';$('results').textContent='초기 정책: '+fmt(model.before)+'\n학습 정책: '+fmt(model.after)+'\n누적 학습: '+model.episodes+'회';$('status').textContent='모델 준비 완료';showDecision();buttons();}
+function saveCheckpoint(latest,best){try{localStorage.setItem(localKey,JSON.stringify(validatePointsModel(latest)));}catch{}if(bridge())queue.put('abstractStrategy',latest,best);}
+function finish(){worker?.terminate();worker=null;buttons();}
+function begin(resume){if(worker)return;const episodes=Number($('episodes').value),previous=resume?model:null;if(!Number.isInteger(episodes)||episodes<100||episodes+(previous?.episodes??0)>20000){$('status').textContent='100~20000회, 누적 최대 20000회';return;}generation++;try{worker=new Worker(new URL('./ai-points-strategy-worker.mjs',import.meta.url),{type:'module'});}catch(e){$('status').textContent=e.message;return;}const active=worker;buttons();$('status').textContent='학습 중';worker.onmessage=({data})=>{if(worker!==active)return;try{if(data.type==='checkpoint'){saveCheckpoint(data.latest,data.best);$('status').textContent='학습 '+data.latest.episodes+'회';}else if(data.type==='done'){show(data.model);saveCheckpoint(model,data.best);finish();}else if(data.type==='error'){finish();$('status').textContent=data.message;}}catch(e){finish();$('status').textContent=e.message;}};worker.onerror=()=>{finish();$('status').textContent='학습 Worker 오류';};try{worker.postMessage({type:'train',episodes,previous});}catch(e){finish();$('status').textContent=e.message;}}
+async function load(slot){const b=bridge();if(!b||worker)return;const token=++generation;try{const m=await b.loadAIModel('abstractStrategy',slot);if(token!==generation||!bridge())return;if(!m){$('cloud-status').textContent='저장된 모델 없음';return;}show(m);try{localStorage.setItem(localKey,JSON.stringify(model));}catch{}$('cloud-status').textContent='Firebase 모델 불러오기 완료';}catch(e){if(token===generation)$('cloud-status').textContent='Firebase 불러오기 실패: '+e.message;}}
+$('train').onclick=()=>begin(false);$('resume').onclick=()=>begin(true);$('cloud-latest').onclick=()=>void load('latest');$('cloud-best').onclick=()=>void load('best');$('choose').onclick=showDecision;
 $('save').onclick=()=>{if(!model)return;const url=URL.createObjectURL(new Blob([JSON.stringify(model)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='abstract-points-strategy.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+try{const raw=localStorage.getItem(localKey);if(raw)show(JSON.parse(raw));}catch{}if(bridge())$('cloud-status').textContent='Firebase 자동 저장 활성화 (관리자 연결 필요)';buttons();

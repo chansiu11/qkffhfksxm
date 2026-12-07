@@ -125,7 +125,18 @@
     },()=>{clearReportList();say('제보 열람 권한이 없거나 Firebase 연결에 실패했습니다.');clearAdmin();});
   }
   function connect(value){if(session)return;session=value;value.api.onValue(value.api.ref(value.db,'.info/connected'),s=>{connected=s.val()===true;updateButtons();});}
-  window.gameBugReports={connect,isAdmin,isCredential,login};
+  let cloudModule;
+  async function cloudForAdmin(){
+    const grant=admin;if(!grant||!connected)throw Error('Firebase 관리자 연결 필요');
+    cloudModule??=import('./ai/ai-cloud-store.mjs').catch(e=>{cloudModule=null;throw e;});
+    const {createModelCloud}=await cloudModule;
+    if(admin!==grant)throw Error('관리자 권한 변경');
+    return createModelCloud({api:grant.api,db:grant.db,authorized:()=>admin===grant&&connected});
+  }
+  window.gameBugReports={connect,isAdmin,isCredential,login,
+    publishAIModel:async(kind,latest,best)=>{const cloud=await cloudForAdmin();return cloud.publish(kind,latest,best);},
+    loadAIModel:async(kind,slot)=>{const cloud=await cloudForAdmin();return cloud.load(kind,slot);}
+  };
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',setup,{once:true});else setup();
 })();
 // Experimental local NPC learning controls (existing admin state only).

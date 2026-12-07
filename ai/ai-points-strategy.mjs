@@ -25,9 +25,11 @@ function evaluate(q,seed=991,episodes=1000){
  }
  return {episodes,wins,ties,losses,meanDifference:total/episodes};
 }
-export function trainPointsStrategy({episodes=6000,seed=17}={}){
+export function trainPointsStrategy({episodes=6000,seed=17,previous=null,onCheckpoint=()=>{}}={}){
  if(!Number.isInteger(episodes)||episodes<100||episodes>20000)throw Error('학습 횟수는 100~20000회입니다.');
- const random=rng(seed),q=new Float64Array(tableSize),before=evaluate(q),history=[];
+ const prior=previous?validatePointsModel(previous):null,offset=prior?.episodes??0;if(offset+episodes>20000)throw Error('누적 학습은 20000회까지 가능합니다.');
+ const random=rng(seed+offset),q=prior?Float64Array.from(prior.q):new Float64Array(tableSize),before=prior?.before??evaluate(q),history=prior?[...prior.history]:[];
+ let best=prior;
  const interval=Math.max(100,Math.floor(episodes/10));
  for(let n=1;n<=episodes;n++){
   let left=ROUNDS,diff=0,points=2;
@@ -39,13 +41,20 @@ export function trainPointsStrategy({episodes=6000,seed=17}={}){
    q[i]+=.10*(next.reward+.97*future-q[i]);
    ({left,diff,points}=next);
   }
-  if(n%interval===0||n===episodes)history.push({episode:n,...evaluate(q)});
+  if(n%100===0||n===episodes){const after=evaluate(q);if(n%interval===0||n===episodes){history.push({episode:offset+n,...after});if(history.length>201)history.shift();}const checkpoint={version:1,kind:'abstract-points-strategy',episodes:offset+n,q:Array.from(q),before,after,history:[...history.filter(h=>h.episode<offset+n),{episode:offset+n,...after}].slice(-201)};if(!best||after.wins+.5*after.ties>best.after.wins+.5*best.after.ties)best=checkpoint;onCheckpoint({latest:checkpoint,best});}
  }
- return {version:1,kind:'abstract-points-strategy',episodes,q:Array.from(q),before,after:evaluate(q),history};
+ return {version:1,kind:'abstract-points-strategy',episodes:offset+episodes,q:Array.from(q),before,after:evaluate(q),history};
 }
 export function choosePointsStrategy(model,{remaining,scoreDifference,points}){
  if(!model||model.kind!=='abstract-points-strategy'||model.version!==1||!Array.isArray(model.q)||model.q.length!==tableSize||!model.q.every(Number.isFinite))throw Error('올바른 전략 모델이 아닙니다.');
  if(!Number.isInteger(remaining)||remaining<1||remaining>8||!Number.isInteger(scoreDifference)||Math.abs(scoreDifference)>8-remaining||!Number.isInteger(points)||points<0||points>MAX_POINTS)throw Error('가상 경기 상황이 올바르지 않습니다.');
  const a=greedy(model.q,remaining,scoreDifference,points);
  return {action:a,label:STRATEGY_ACTIONS[a],cost:a,values:STRATEGY_ACTIONS.slice(0,Math.min(2,points)+1).map((label,a)=>({label,value:model.q[index(remaining,scoreDifference,points,a)]}))};
+}
+
+export function validatePointsModel(m){
+ const score=r=>r&&r.episodes===1000&&['wins','ties','losses'].every(k=>Number.isInteger(r[k])&&r[k]>=0&&r[k]<=1000)&&r.wins+r.ties+r.losses===1000&&Number.isFinite(r.meanDifference)&&Math.abs(r.meanDifference)<=8;
+ if(!m||m.version!==1||m.kind!=='abstract-points-strategy'||!Number.isInteger(m.episodes)||m.episodes<100||m.episodes>20000||!Array.isArray(m.q)||m.q.length!==tableSize||!Array.from(m.q).every(v=>Number.isFinite(v)&&Math.abs(v)<=1.01)||!score(m.before)||!score(m.after)||!Array.isArray(m.history)||m.history.length<1||m.history.length>201)throw Error('잘못된 가상 전략 모델');
+ let last=0;for(const h of m.history){if(!score(h)||!Number.isInteger(h.episode)||h.episode<=last||h.episode>m.episodes)throw Error('잘못된 학습 기록');last=h.episode;}if(last!==m.episodes)throw Error('학습 기록 불일치');
+ const clean=r=>({episodes:r.episodes,wins:r.wins,ties:r.ties,losses:r.losses,meanDifference:r.meanDifference});return {version:1,kind:m.kind,episodes:m.episodes,q:[...m.q],before:clean(m.before),after:clean(m.after),history:m.history.map(h=>({episode:h.episode,...clean(h)}))};
 }

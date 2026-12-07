@@ -1,7 +1,7 @@
 import {validateWalkModel} from './ai-model-store.mjs';
 // Educational deep learning demo: a 1→8→8→1 neural network learns
 // a synthetic smooth walking-speed curve. No player, map or combat data.
-export function trainWalkCurve({epochs=120,seed=7,previous=null,onProgress=()=>{},onSummary=()=>{}}={}){
+export function trainWalkCurve({epochs=120,seed=7,previous=null,onProgress=()=>{},onSummary=()=>{},onCheckpoint=()=>{}}={}){
  if(!Number.isInteger(epochs)||epochs<1||epochs>500)throw Error('invalid epochs');
  const prior=previous===null?null:validateWalkModel(previous);
  const offset=prior?.history.at(-1).epoch??0;
@@ -29,6 +29,7 @@ export function trainWalkCurve({epochs=120,seed=7,previous=null,onProgress=()=>{
   const value=loss();
   if(!best||value<best.loss)best=copy(offset+epoch);
   if((offset+epoch)%5===0||epoch===epochs){history.push({epoch:offset+epoch,loss:value});if(history.length>101)history.splice(0,history.length-101);onProgress({epoch,epochs,totalEpoch:offset+epoch,loss:value,trainLoss:loss(samples),bestLoss:best.loss});}
+  if((offset+epoch)%100===0&&epoch!==epochs){const latest={version:1,kind:'synthetic-walk-curve',layers:[1,8,8,1],weights:w,biases:b,initialLoss,finalLoss:value,history};const chosen={...latest,weights:best.weights,biases:best.biases,finalLoss:best.loss,history:[...history.filter(h=>h.epoch<best.epoch),{epoch:best.epoch,loss:best.loss}].slice(-101)};onCheckpoint({latest:validateWalkModel(latest),best:validateWalkModel(chosen)});}
  }
  const result={version:1,kind:'synthetic-walk-curve',layers:[1,8,8,1],weights:w,biases:b,initialLoss,finalLoss:loss(),history};
  const bestHistory=[...history.filter(h=>h.epoch<best.epoch),{epoch:best.epoch,loss:best.loss}].slice(-101);
