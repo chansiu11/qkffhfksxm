@@ -3023,11 +3023,41 @@ window.setModeMaps=function(mode,select,wanted){
         spikeBadge.visible=!!carrier&&carrier.group.visible;
         if(spikeBadge.visible)spikeBadge.position.copy(carrier.group.position).y+=2.05;
       }
+      // Keep avatar surfaces crisp without changing map fog or global render scale.
+      const crispAvatarTextures=new WeakSet(),crispAvatarMaterials=new WeakSet();
+      function configureAvatarVisual(root){
+        const anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
+        root.traverse(mesh=>{
+          if(!mesh.isMesh)return;
+          for(const mat of Array.isArray(mesh.material)?mesh.material:[mesh.material]){
+            if(!mat||crispAvatarMaterials.has(mat))continue;
+            crispAvatarMaterials.add(mat);
+            if('fog' in mat){mat.fog=false;mat.needsUpdate=true;}
+            for(const key of ['map','normalMap','roughnessMap','metalnessMap','emissiveMap','alphaMap','aoMap']){
+              const tex=mat[key];
+              if(!tex?.isTexture||crispAvatarTextures.has(tex))continue;
+              crispAvatarTextures.add(tex);
+              tex.anisotropy=Math.max(tex.anisotropy||1,anisotropy);
+              tex.magFilter=THREE.LinearFilter;
+              // Three r128/WebGL1 cannot generate mipmaps for NPOT images.
+              const image=tex.image;
+              const w=image?.width,h=image?.height;
+              const mipCapable=renderer.capabilities.isWebGL2||(w>0&&h>0&&THREE.MathUtils.isPowerOfTwo(w)&&THREE.MathUtils.isPowerOfTwo(h));
+              if(!tex.isCompressedTexture&&!tex.isVideoTexture&&mipCapable){
+                tex.generateMipmaps=true;
+                tex.minFilter=THREE.LinearMipmapLinearFilter;
+              }
+              tex.needsUpdate=true;
+            }
+          }
+        });
+      }
       let characterAsset;
       function loadCharacterAsset() {
         if (!characterAsset && THREE.GLTFLoader && THREE.SkeletonUtils) {
           characterAsset = new THREE.GLTFLoader().loadAsync('assets/characters/kayo-grip.glb')
             .then(asset => {
+              configureAvatarVisual(asset.scene);
               const clips = new Map(asset.animations.map(clip => [clip.name, clip]));
               const armTrack = track => /^(?:Clavicle|UpperArm|Forearm|Hand)[LR]/.test(track.name.replaceAll('.', ''));
               const mainArmTrack = track => /^(?:Clavicle|UpperArm|Forearm|Hand)L/.test(track.name.replaceAll('.', ''));
@@ -4055,6 +4085,7 @@ window.setModeMaps=function(mode,select,wanted){
             let skinned=false;asset.scene.traverse(o=>{if(o.isSkinnedMesh)skinned=true;});
             if(!skinned)throw Error('Character has no skin');
             const model=asset.scene;
+            configureAvatarVisual(model);
             // The training robot uses Blender's .L/.R bone naming. Normalize only the names.
             if(id==='training_bot')model.traverse(node=>{if(node.isBone)node.name=node.name.replace(/\.([LR])$/,'$1');});
             // Never modify the corrected GLB's joint positions a second time.
@@ -4956,7 +4987,7 @@ window.setModeMaps=function(mode,select,wanted){
         stencilFail:THREE.KeepStencilOp, stencilZFail:THREE.KeepStencilOp,
         stencilZPass:THREE.KeepStencilOp
       };
-      const enemyOutlineMaterial=new THREE.MeshBasicMaterial(enemyOutlineStyle);
+      const enemyOutlineMaterial=new THREE.MeshBasicMaterial({...enemyOutlineStyle,fog:false});
       enemyOutlineMaterial.skinning=true;
       enemyOutlineMaterial.onBeforeCompile=shader=>{
         shader.vertexShader=shader.vertexShader.replace('#include <project_vertex>',`
