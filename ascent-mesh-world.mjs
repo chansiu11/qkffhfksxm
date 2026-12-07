@@ -797,9 +797,9 @@ function lotusVisualBatches(){
 }
 // Recover the inner edge of a projected site-outline strip. Weld vertices
 // in X/Z so separate GLTF primitives and duplicated UV vertices share edges.
-function outlineRing(faces,center){
+function outlineRing(faces,center,weld=200){
   const points=new Map(),edges=new Map(),seen=new Set();
-  const id=p=>{const k=Math.round(p[0]*200)+','+Math.round(p[1]*200);if(!points.has(k))points.set(k,p);return k;};
+  const id=p=>{const k=Math.round(p[0]*weld)+','+Math.round(p[1]*weld);if(!points.has(k))points.set(k,p);return k;};
   const area=p=>Math.abs(p.reduce((n,a,i)=>{const b=p[(i+1)%p.length];return n+a[0]*b[1]-b[0]*a[1];},0)/2);
   const contains=(p,x,z)=>{let inPoly=false;for(let i=0,j=p.length-1;i<p.length;j=i++){const a=p[i],b=p[j];if((a[1]>z)!==(b[1]>z)&&x<(b[0]-a[0])*(z-a[1])/(b[1]-a[1])+a[0])inPoly=!inPoly;}return inPoly;};
   for(const face of faces){
@@ -831,7 +831,57 @@ function outlineRing(faces,center){
   const near=loops.map(p=>({p,d:Math.hypot(p.reduce((n,a)=>n+a[0],0)/p.length-center[0],p.reduce((n,a)=>n+a[1],0)/p.length-center[1])})).filter(q=>q.d<12).sort((a,b)=>a.d-b.d||area(b.p)-area(a.p));
   return near[0]?.p??null;
 }
-function lotusModelPlant(sites){
+// For fragmented outline decals, align the existing polygon to the actual
+// painted strips. Only accept a small translation supported by most edges.
+function alignLotusOutline(poly,faces){
+  if(!poly?.length||!faces.length)return null;
+  const samples=[];
+  for(let i=0;i<poly.length;i++){
+    const a=poly[i],b=poly[(i+1)%poly.length],n=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/.5));
+    for(let j=0;j<n;j++)samples.push([a[0]+(b[0]-a[0])*j/n,a[1]+(b[1]-a[1])*j/n]);
+  }
+  const segmentDistance=(x,z,a,b)=>{
+    const dx=b[0]-a[0],dz=b[1]-a[1],d=dx*dx+dz*dz;
+    const t=d?Math.max(0,Math.min(1,((x-a[0])*dx+(z-a[1])*dz)/d)):0;
+    return (x-a[0]-dx*t)**2+(z-a[1]-dz*t)**2;
+  };
+  const cells=new Map(),cell=1;
+  for(const f of faces){
+    for(let i=0;i<3;i++){
+      const a=f[i],b=f[(i+1)%3],minX=Math.floor(Math.min(a[0],b[0])/cell),maxX=Math.floor(Math.max(a[0],b[0])/cell),
+        minZ=Math.floor(Math.min(a[1],b[1])/cell),maxZ=Math.floor(Math.max(a[1],b[1])/cell);
+      if(maxX-minX>30||maxZ-minZ>30)continue;
+      const seg=[a,b];
+      for(let x=minX;x<=maxX;x++)for(let z=minZ;z<=maxZ;z++){
+        const k=x+','+z;if(!cells.has(k))cells.set(k,[]);cells.get(k).push(seg);
+      }
+    }
+  }
+  const score=(dx,dz)=>{
+    let loss=0,matched=0;
+    for(const p of samples){
+      const x=p[0]+dx,z=p[1]+dz,cx=Math.floor(x/cell),cz=Math.floor(z/cell);
+      let best=1.44;
+      for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++){
+        for(const seg of cells.get((cx+a)+','+(cz+b))??[])best=Math.min(best,segmentDistance(x,z,...seg));
+      }
+      loss+=best;if(best<=.36)matched++;
+    }
+    return {loss:loss/samples.length,coverage:matched/samples.length,dx,dz};
+  };
+  const base=score(0,0);let best=base;
+  for(let x=-2.5;x<=2.5;x+=.5)for(let z=-2.5;z<=2.5;z+=.5){
+    const q=score(x,z);if(q.loss<best.loss)best=q;
+  }
+  const coarse=best;
+  for(let i=-5;i<=5;i++)for(let j=-5;j<=5;j++){
+    const q=score(coarse.dx+i*.05,coarse.dz+j*.05);
+    if(Math.abs(q.dx)<=2.75&&Math.abs(q.dz)<=2.75&&q.loss<best.loss)best=q;
+  }
+  if(best.coverage<.65||best.loss>base.loss*.8||Math.hypot(best.dx,best.dz)<.08)return null;
+  return poly.map(([x,z])=>[x+best.dx,z+best.dz]);
+}
+function lotusModelPlant(sites,referencePlant={}){
   if(map!=='lotus')return {};
   const groups=Object.fromEntries(Object.keys(sites).map(k=>[k,[]]));
   const marker=/bomb[_ .-]?site[_ .-]?outline|bomb[_ .-]?marking|plant[_ .-]?(?:zone|area|outline)|site[_ .-]?boundary/i;
@@ -855,7 +905,14 @@ function lotusModelPlant(sites){
   });
   const result={};
   for(const [name,faces] of Object.entries(groups)){
-    const ring=outlineRing(faces,sites[name]);
+    // Preserve the already-correct A zone. For B/C, tolerate small
+    // unwelded seams in the model outline and align fragmented decals.
+    let ring=outlineRing(faces,sites[name]);
+    if(name!=='A'){
+      const fine=ring??outlineRing(faces,sites[name],50)??outlineRing(faces,sites[name],20);
+      ring=fine??alignLotusOutline(referencePlant[name],faces);
+      if(fine)ring=alignLotusOutline(fine,faces)??fine;
+    }
     if(ring)result[name]=ring;
   }
   return result;
