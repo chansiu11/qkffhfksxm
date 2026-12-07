@@ -3,10 +3,14 @@ No production administrator credentials, live match data or Firebase writes.
 """
 import functools
 import http.server
+import os
 from pathlib import Path
 import threading
 from playwright.sync_api import sync_playwright, expect
 
+cycles = int(os.environ.get('AI_REPEAT_CYCLES', '12'))
+if not 3 <= cycles <= 30:
+    raise ValueError('AI_REPEAT_CYCLES must be between 3 and 30')
 root = Path(__file__).resolve().parents[1]
 server = http.server.ThreadingHTTPServer(
     ("127.0.0.1", 0),
@@ -56,20 +60,28 @@ try:
             cdp = page.context.new_cdp_session(page)
             cdp.send("HeapProfiler.collectGarbage")
             before = cdp.send("Runtime.getHeapUsage")["usedSize"]
+            heap_samples = [{"cycle": 0, "bytes": before}]
             panel.locator("[data-start]").click()
-            page.wait_for_function("""() => {
+            for target in range(3, cycles, 3):
+                page.wait_for_function("""target => {
+                    const text=document.querySelector('[data-repeat-metrics]').textContent;
+                    return Number(text.match(/확인 주기: ([0-9]+)/)?.[1]??0)>=target;
+                }""", arg=target, timeout=180000)
+                cdp.send("HeapProfiler.collectGarbage")
+                heap_samples.append({"cycle": target, "bytes": cdp.send("Runtime.getHeapUsage")["usedSize"]})
+            page.wait_for_function("""target => {
                 const text=document.querySelector('[data-repeat-metrics]').textContent;
-                const completed=Number(text.match(/확인 주기: (\d+)/)?.[1]??0);
-                if(completed<3)return false;
+                const completed=Number(text.match(/확인 주기: ([0-9]+)/)?.[1]??0);
+                if(completed<target)return false;
                 document.querySelector('[data-stop]').click();
                 return true;
-            }""", timeout=120000)
+            }""", arg=cycles, timeout=180000)
             expect(panel.locator("[data-start]")).to_be_enabled()
             count = page.evaluate("fixtureCounters()")
-            assert count["created"] >= 6, count
+            assert count["created"] == 2 * cycles, count
             assert count["active"] == 0 and count["created"] == count["terminated"], count
             assert count["maxActive"] == 1, count
-            assert count["writes"] >= 6, count
+            assert count["writes"] >= 2 * cycles, count
             page.wait_for_timeout(1300)
             assert page.evaluate("fixtureCounters()") == count
             panel.locator("[data-cloud-check]").click()
@@ -84,7 +96,9 @@ try:
             assert saved["abstract-points-strategy-v1"]["episodes"] == 20000
             cdp.send("HeapProfiler.collectGarbage")
             after = cdp.send("Runtime.getHeapUsage")["usedSize"]
-            print(f"Real Chromium repeat checks passed: {count}; page heap before={before}, after={after} bytes (diagnostic only)")
+            heap_samples.append({"cycle": cycles, "bytes": after})
+            print(f"Real Chromium repeat checks passed: {count}; completed cycles={cycles}")
+            print(f"Page heap samples after garbage collection: {heap_samples} (diagnostic only)")
             assert not errors, errors
         finally:
             browser.close()
