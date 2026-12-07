@@ -215,7 +215,7 @@ function renderBatches(entries) {
       varying vec3 viewPosition;
       void main() {
         float fog = smoothstep(${map === 'pearl' ? '300.0, 520.0' : '100.0, 185.0'}, -viewPosition.z);
-        gl_FragColor = vec4(mix(pow(tint, vec3(0.62)), sky, fog), 1.0);
+        gl_FragColor = vec4(mix(pow(tint, vec3(0.95)), sky, fog), 1.0);
         #include <encodings_fragment>
       }
     `,
@@ -446,6 +446,7 @@ model.traverseVisible(mesh => {
 if (!entries.length) throw new Error('Ascent has no collision meshes');
 staircaseSurfaces(entries);
 world = build(entries);
+// Map shader fog mixes in linear space before encodings_fragment.
 const scene = { background: new T.Color(0x91a8bb).convertSRGBToLinear() };
 // Visit only bounds crossed by the ray, nearest first. A nearby wall can
 // eliminate entire branches before their triangle geometry is touched.
@@ -558,7 +559,7 @@ if(render && map==='lotus'){
         float hi=max(rgb.r,max(rgb.g,rgb.b));
         float lo=min(rgb.r,min(rgb.g,rgb.b));
         float white=smoothstep(.78,.97,lo)*(1.0-smoothstep(.04,.16,hi-lo));
-        vec3 lifted=rgb*(1.0+.35*(1.0-hi));
+        vec3 lifted=rgb*(1.0+.12*(1.0-hi));
         gl_FragColor.rgb=mix(lifted,lifted*vec3(.88,.89,.90),white);
       `);
     };
