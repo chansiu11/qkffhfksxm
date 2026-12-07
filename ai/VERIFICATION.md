@@ -73,3 +73,7 @@ The abstract points study can train 2–5 independent models using distinct dete
 ## Stage 12: ambient personality presets
 
 The standalone synthetic garden offers natural, calm, curious, steady and mixed personality selections. Mixed assigns a deterministic repeating set of profiles to the mannequins. Presets change only bounded leisure pace, curiosity and rest tendency within existing limits; the default seeded personality is unchanged. Selecting a preset rebuilds the garden and clears its transient diagnostics. The optional local-map preview retains the original default personality. No match difficulty or competitive behavior is changed; full runtime verification is deferred.
+
+## Stage 13: synthetic garden movement validation matrix
+
+Run `node tests/ai-garden-validation.mjs` from a full checkout to compare five mannequin personality presets and five population sizes (25 flat synthetic garden cases, 30 simulated seconds each). Checks cover finite in-bounds positions, minimum mannequin spacing, maximum per-step displacement and walking/rest sample accounting. Completion, blocked and yielding counts are reported rather than guaranteed. Existing default benchmark inputs remain unchanged. This is not real-map navigation testing or game performance verification. The final full execution is deferred.
