@@ -1,0 +1,69 @@
+import {createAmbientNPC} from './ai-ambient.mjs';
+import {buildNavigation} from './ai-pathfinding.mjs';
+import {createWalkAnimation} from './ai-animation.mjs';
+const T=window.THREE;
+const status=document.querySelector('#status'),toggle=document.querySelector('#toggle'),reset=document.querySelector('#reset'),load=document.querySelector('#real-map');
+const scene=new T.Scene();scene.background=new T.Color(0x182733);
+const renderer=new T.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.5));renderer.outputEncoding=T.sRGBEncoding;document.querySelector('#view').append(renderer.domElement);
+const camera=new T.PerspectiveCamera(55,1,.1,250);
+scene.add(new T.HemisphereLight(0xffffff,0x526174,1.1));
+const sun=new T.DirectionalLight(0xffffff,.85);sun.position.set(5,10,4);scene.add(sun);
+const stage=new T.Group();scene.add(stage);let agents=[],mesh,graph,center={x:0,y:0,z:0},running=true,busy=false,mode='garden',last=performance.now();
+function disposeStage(){for(const obj of [...stage.children]){stage.remove(obj);obj.traverse(n=>{n.geometry?.dispose();if(Array.isArray(n.material))n.material.forEach(m=>m.dispose());else n.material?.dispose();});}agents=[];}
+function box(w,h,d,color){return new T.Mesh(new T.BoxGeometry(w,h,d),new T.MeshStandardMaterial({color}));}
+function avatar(color){
+ const root=new T.Group(),body=new T.Group();root.add(body);
+ const torso=box(.42,.53,.25,color);torso.position.y=1.12;body.add(torso);
+ const head=new T.Mesh(new T.SphereGeometry(.17,12,8),new T.MeshStandardMaterial({color:0xe5bf9d}));head.position.y=1.59;body.add(head);
+ const eye=box(.12,.035,.02,0x29323a);eye.position.set(0,1.61,.16);body.add(eye);
+ function limb(x,y,w,len,d,c){const pivot=new T.Group();pivot.position.set(x,y,0);const part=box(w,len,d,c);part.position.y=-len/2;pivot.add(part);body.add(pivot);return pivot;}
+ const ll=limb(-.12,.83,.16,.79,.18,0x34495e),rl=limb(.12,.83,.16,.79,.18,0x34495e),la=limb(-.31,1.36,.13,.52,.15,color),ra=limb(.31,1.36,.13,.52,.15,color);
+ return {root,body,ll,rl,la,ra,animate:createWalkAnimation()};
+}
+function setAgents(points){
+ const palette=[0x5ed6bd,0xf0a65b,0x82a8ff];
+ points.forEach((p,i)=>{const a=avatar(palette[i%palette.length]);stage.add(a.root);a.npc=createAmbientNPC({graph,mesh,position:p,physics:window.GameMovement,seed:13+i*19});a.previous={...p};a.root.position.set(p.x,p.y,p.z);agents.push(a);});
+}
+function garden(){
+ disposeStage();mode='garden';center={x:0,y:0,z:0};camera.position.set(9,11,12);camera.lookAt(0,0,0);
+ const floor=box(12,.15,12,0x405568);floor.position.y=-.075;stage.add(floor);
+ const grid=new T.GridHelper(12,24,0x9caab8,0x607687);grid.position.y=.003;stage.add(grid);
+ const obstacles=[{x:0,z:0,w:2,d:2},{x:-3,z:2,w:1.1,d:2}];
+ for(const o of obstacles){const b=box(o.w,1,o.d,0x8194a0);b.position.set(o.x,.5,o.z);stage.add(b);}
+ function free(x,z){return Math.abs(x)<=5.5&&Math.abs(z)<=5.5&&!obstacles.some(o=>Math.abs(x-o.x)<=o.w/2+.38&&Math.abs(z-o.z)<=o.d/2+.38);}
+ mesh={surfaceBelow(x,z,top,bottom){return free(x,z)&&bottom<=0&&top>=0?0:NaN;},move(a,b){const n=Math.max(1,Math.ceil(Math.hypot(b.x-a.x,b.z-a.z)/.08));for(let i=1;i<=n;i++){if(!free(a.x+(b.x-a.x)*i/n,a.z+(b.z-a.z)*i/n))return {wall:true,position:a};}return {position:{...b}};}};
+ const points=[{x:-4,y:.035,z:-4},{x:4,y:.035,z:-4},{x:4,y:.035,z:4}];
+ graph=buildNavigation({mesh,seeds:points,bounds:{minX:-5.5,maxX:5.5,minZ:-5.5,maxZ:5.5}});
+ setAgents(points);status.textContent='테스트 정원 · 이동 그래프 '+graph.nodes.length+'개';
+}
+async function actual(){
+ if(busy)return;busy=true;load.disabled=reset.disabled=toggle.disabled=true;status.textContent='어센트 모델 불러오는 중…';
+ try{
+  const [{loadMapBuffer},{createAscentMeshWorld},{ascentGeometryQueries},{withAscentGeometry,ASCENT_MODEL_OFFSET}]=await Promise.all([import('../map-model-loader.mjs'),import('../ascent-mesh-world.mjs'),import('../ascent-geometry-queries.mjs'),import('../ascent-room-ground.mjs')]);
+  const buffer=await loadMapBuffer('ascent');const {scene:model}=await new Promise((ok,fail)=>new T.GLTFLoader().parse(buffer,'',ok,fail));
+  const world=createAscentMeshWorld(T,model,{map:'ascent',offset:ASCENT_MODEL_OFFSET,radius:.38,render:true});
+  const queries=ascentGeometryQueries(T,world);
+  const legacy={maps:{ascent:{}},gates:{},interactives:{}};
+  const spawn=withAscentGeometry(legacy,queries).spawnPoint('ascent','attack',0);
+  if(!spawn)throw Error('유효한 시작 위치 없음');
+  const [x,z,y]=spawn,p={x,y,z};
+  // Only a small local walking area; never builds a full match navigation graph.
+  const g=buildNavigation({mesh:queries,seeds:[p],bounds:{minX:x-4,maxX:x+4,minZ:z-4,maxZ:z+4},maxNodes:500});
+  if(g.truncated||g.nodes.length<6)throw Error('이동 구역 검증 실패: '+g.nodes.length);
+  const start=g.nodes[0];disposeStage();mesh=queries;graph=g;mode='ascent';stage.add(world.visuals);center={x:start.x,y:start.y,z:start.z};
+  camera.position.set(center.x+8,center.y+12,center.z+9);camera.lookAt(center.x,center.y,center.z);
+  setAgents([{x:start.x,y:start.y,z:start.z}]);status.textContent='어센트 시작점 주변 · '+g.nodes.length+'개 이동 노드 · NPC 1명';
+ }catch(e){garden();status.textContent='어센트 테스트 실패 · '+e.message;}finally{busy=false;load.disabled=reset.disabled=toggle.disabled=false;}
+}
+function resize(){const view=document.querySelector('#view');renderer.setSize(Math.max(1,view.clientWidth),Math.max(1,view.clientHeight));camera.aspect=Math.max(1,view.clientWidth)/Math.max(1,view.clientHeight);camera.updateProjectionMatrix();}
+window.addEventListener('resize',resize);resize();garden();
+toggle.onclick=()=>{running=!running;toggle.textContent=running?'일시정지':'계속';};reset.onclick=garden;load.onclick=actual;
+function frame(now){
+ const dt=Math.max(0,Math.min(.05,(now-last)/1000));last=now;
+ if(running&&!busy)for(const a of agents){
+  const s=a.npc.tick(dt),p=s.position,speed=dt?Math.hypot(p.x-a.previous.x,p.z-a.previous.z)/dt:0;
+  const pose=a.animate(dt,speed);a.root.position.set(p.x,p.y,p.z);a.root.rotation.y=s.yaw;a.body.position.y=pose.bob;a.ll.rotation.x=pose.leftLeg;a.rl.rotation.x=pose.rightLeg;a.la.rotation.x=pose.leftArm;a.ra.rotation.x=pose.rightArm;a.previous={...p};
+ }
+ renderer.render(scene,camera);requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
