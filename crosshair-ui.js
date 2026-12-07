@@ -7,9 +7,20 @@
   let nickname='';
   try{nickname=normalizeNickname(localStorage.getItem(NICKNAME_KEY));}catch(_){}
   window.getGameNickname=()=>nickname;
-  function saveNickname(input){
-    nickname=normalizeNickname(input.value);
+  window.normalizeGameNickname=normalizeNickname;
+  window.setGameNickname=value=>{
+    const next=normalizeNickname(value);
+    if(!next)return nickname;
+    nickname=next;
     try{localStorage.setItem(NICKNAME_KEY,nickname);}catch(_){}
+    const input=document.getElementById('player-nickname');
+    if(input&&input.value!==nickname)input.value=nickname;
+    window.dispatchEvent(new CustomEvent('game-nickname-changed',{detail:nickname}));
+    return nickname;
+  };
+  function saveNickname(input){
+    // Publish a committed nickname, not every intermediate keystroke.
+    window.setGameNickname(input.value);
   }
   let profile=null, firingUntil=0, lastErrorFrame=0;
   let editorSection='P';
@@ -160,7 +171,7 @@
   };
   document.addEventListener('DOMContentLoaded',()=>{
     const nicknameInput=get('player-nickname');
-    if(nicknameInput){nicknameInput.value=nickname;nicknameInput.addEventListener('input',()=>saveNickname(nicknameInput));nicknameInput.addEventListener('change',()=>{saveNickname(nicknameInput);nicknameInput.value=nickname;});}
+    if(nicknameInput){nicknameInput.value=nickname;nicknameInput.addEventListener('change',()=>{saveNickname(nicknameInput);nicknameInput.value=nickname;});}
     buildEditor();
     get('crosshair-form').addEventListener('submit',e=>{
       e.preventDefault();

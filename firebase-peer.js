@@ -7,6 +7,19 @@ function loadRoomModules(){
 const warmRoomModules=()=>{loadRoomModules().catch(()=>{});};
 if(window.requestIdleCallback)window.requestIdleCallback(warmRoomModules,{timeout:3000});
 else setTimeout(warmRoomModules,1000);
+// Share one anonymous authentication task between startup presence and room entry.
+let gameFirebaseSession;
+function getGameFirebaseSession(){
+  return gameFirebaseSession??=(async()=>{
+    const [app,auth,api]=await loadRoomModules();
+    const instance=app.getApps().length?app.getApp():app.initializeApp(window.GAME_FIREBASE_CONFIG);
+    const session=auth.getAuth(instance);
+    await auth.setPersistence(session,auth.browserSessionPersistence).catch(()=>auth.setPersistence(session,auth.inMemoryPersistence));
+    await session.authStateReady();
+    const user=session.currentUser?.isAnonymous?session.currentUser:(await auth.signInAnonymously(session)).user;
+    return {uid:user.uid,api,db:api.getDatabase(instance)};
+  })().catch(error=>{gameFirebaseSession=null;throw error;});
+}
 window.createFirebasePeer=function(mp){
   const links=new Map(), cleanups=[];
   let db,api,uid,request,host,invite,worker,closed=false,roomRef,signals,lease,retry,deadline=0,owned=false,disconnectOp,registration=null,admissions,ownAdmission,admissionTimer,admissionId,approved=false;
@@ -373,17 +386,9 @@ window.createFirebasePeer=function(mp){
     if(!consent&&!confirm('신뢰하는 사람과만 직접 연결하세요. 상대방에게 네트워크 주소가 노출될 수 있습니다. 동의합니까?'))throw Error('직접 연결 동의를 취소했습니다.');
     if(!host)prepareConnection('host');
     mp.status('Firebase 인증 및 방 연결 중…');
-    const [app,auth,database]=await loadRoomModules();
+    const session=await bounded(getGameFirebaseSession(),30000,'Firebase 익명 인증 시간 초과');
     if(closed)return;
-    const instance=app.getApps().length?app.getApp():app.initializeApp(window.GAME_FIREBASE_CONFIG);
-    const session=auth.getAuth(instance);
-    // Preserve the anonymous identity within this browser tab across refreshes.
-    // Do not share it across tabs or persist it after the tab is closed.
-    await auth.setPersistence(session,auth.browserSessionPersistence).catch(()=>auth.setPersistence(session,auth.inMemoryPersistence));
-    await bounded(session.authStateReady(),12000,'Firebase 인증 초기화 시간 초과');
-    const user=session.currentUser?.isAnonymous?session.currentUser:(await bounded(auth.signInAnonymously(session),15000,'Firebase 익명 인증 시간 초과')).user;
-    if(closed)return;
-    uid=user.uid;api=database;db=api.getDatabase(instance);
+    ({uid,api,db}=session);
     if(host)invite=savedInvite()||invite;
     roomRef=api.ref(db,'rooms/'+request.code);
     admissions=api.ref(db,'admissions/'+request.code);

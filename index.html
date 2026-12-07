@@ -36,7 +36,8 @@
   <script src="match-plans.js?v=map-barrier-layout5"></script>
   <script src="lotus-doors.js?v=rotation-audio3"></script>
   <script src="config.js?v=lotus-map2"></script>
-  <script src="firebase-peer.js?v=character-select1"></script>
+  <script src="firebase-peer.js?v=presence1"></script>
+  <script src="online-presence.js?v=1" defer></script>
   <script src="host-transport.js?v=match-final-audio2"></script>
   <script src="movement-physics.js?v=move25"></script>
   <script src="multiplayer-client.js?v=character-hands1"></script>
@@ -51,7 +52,7 @@
   <script src="shotgun-pellets.js"></script>
   <script src="shooting-spread.js?v=weapon-leg-values2"></script>
   <script src="crosshair-profile.js?v=visibility3"></script>
-  <script src="crosshair-ui.js?v=nickname1" defer></script>
+  <script src="crosshair-ui.js?v=presence1" defer></script>
   <script src="ads-system.js?v=armory20"></script>
   <script src="weapon-viewmodels.js?v=forearm-angle1"></script>
 
@@ -427,6 +428,27 @@
       body { -webkit-touch-callout:none; }
       #ingame-hud,canvas,button { -webkit-user-select:none; user-select:none; }
     </style>
+<style>
+  .online-players{box-sizing:border-box;background:#15232f;border:1px solid #3a5363;color:#eaf5f6;padding:16px;text-align:left;min-width:0;font:600 14px system-ui;align-self:start}
+  .online-players header{display:flex;justify-content:space-between;gap:8px;align-items:center;border-bottom:1px solid #38505f;padding-bottom:10px}
+  .online-players header b{color:#38e2c7;background:#203c40;padding:3px 8px;border-radius:8px}
+  .online-players p{color:#a8b9c4;font-size:12px;margin:9px 0}
+  .online-players ul{list-style:none;padding:0;margin:0;max-height:48vh;overflow-y:auto}
+  .online-players li{display:flex;align-items:center;gap:9px;min-height:33px;border-bottom:1px solid #263b49;font-size:13px;overflow-wrap:anywhere}
+  .presence-dot{width:8px;height:8px;border-radius:50%;background:#38e2c7;flex-shrink:0}
+  #asset-loading .startup-roster{position:absolute;right:clamp(12px,3vw,44px);top:50%;transform:translateY(-50%);width:clamp(168px,20vw,260px)}
+  #asset-loading #startup-name-form{width:min(330px,85vw);text-align:left;padding:13px;border:1px solid #536f7b;background:#182935;justify-self:center}
+  #startup-name-form[hidden],#startup-name-confirmed[hidden]{display:none}
+  #startup-name-form input{width:100%;margin:8px 0;padding:10px;background:#0c1520;border:1px solid #6a8795;color:white;font-size:16px}
+  #startup-name-form button{width:100%;padding:10px;background:#38e2c7;color:#10232b;font-weight:800}
+  #startup-name-form small{display:block;color:#b7c6ce;font-size:12px;line-height:1.5;margin-bottom:10px}
+  #startup-name-confirmed{color:#a5e8df;font-size:13px}
+  #entry-screen .menu-presence{width:100%;align-self:center}
+  @media(min-width:1281px){#entry-screen .menu-main{grid-template-columns:minmax(210px,.65fr) minmax(510px,1.45fr) minmax(175px,.48fr);gap:clamp(14px,2vw,32px)}}
+  @media(min-width:1021px) and (max-width:1280px){#entry-screen .menu-presence{grid-column:2;justify-self:end;max-width:290px}}
+  @media(max-width:1020px){#entry-screen .menu-presence{justify-self:end;max-width:900px}}
+  @media(max-width:760px){#asset-loading{overflow-y:auto;align-content:safe center}#asset-loading .startup-roster{position:static;transform:none;width:min(330px,85vw);justify-self:center}#asset-loading .startup-roster ul{max-height:120px}}
+  </style>
 </head>
 <body>
   <div id="asset-loading" style="position:fixed;inset:0;z-index:2147483647;background:#101921;color:white;display:grid;place-content:center;text-align:center;gap:12px;font:600 18px system-ui">
@@ -434,10 +456,13 @@
     <progress id="asset-progress" aria-label="로딩 진행률" value="0" max="100" style="width:min(300px,80vw);accent-color:#38e2c7"></progress>
     <button id="asset-skip" type="button" hidden disabled style="justify-self:center;padding:9px 22px;border:1px solid #38e2c7;background:#172c34;color:#ece8e1;border-radius:3px;cursor:pointer">로딩 건너뛰기</button>
     <span id="asset-skip-hint" hidden style="font-size:12px;color:#b7c6ce">3D 모델만 건너뛸 수 있습니다. 필요한 모델은 사용 시 불러옵니다.</span>
+    <form id="startup-name-form" hidden><label for="startup-nickname">게임 닉네임</label><input id="startup-nickname" type="text" maxlength="24" required autocomplete="off" placeholder="닉네임 입력"><small>닉네임은 접속 중인 다른 플레이어에게 표시됩니다. 실명, 학교명, 연락처 대신 게임 닉네임을 사용하세요.</small><button type="submit">닉네임 확정</button></form>
+    <span id="startup-name-confirmed" hidden></span>
+    <aside class="online-players startup-roster" data-online-players aria-label="현재 접속 중인 플레이어"><header><strong>온라인 플레이어</strong><b data-online-count>—</b></header><p data-online-state role="status">Firebase 연결 대기 중…</p><ul data-online-list><li>연결 후 표시됩니다.</li></ul></aside>
   </div>
   <script>
     function blockLoadingKeys(event){
-      if(document.getElementById('asset-loading') && event.target?.id!=='asset-skip'){
+      if(document.getElementById('asset-loading') && event.target?.id!=='asset-skip' && !event.target?.closest?.('#startup-name-form')){
         event.stopImmediatePropagation();
         if(event.key!=='Tab')event.preventDefault();
       }
@@ -1010,6 +1035,7 @@
           </div>
           <p class="menu-hub-note"><span class="menu-note-indicator">●</span> Firebase와 P2P로 연결됩니다. 신뢰하는 친구만 승인하세요. 직접 연결 시 상대방에게 네트워크 주소가 노출될 수 있습니다.</p>
         </section>
+        <aside class="online-players menu-presence" data-online-players aria-label="현재 접속 중인 플레이어"><header><strong>온라인 플레이어</strong><b data-online-count>—</b></header><p data-online-state role="status">Firebase 연결 대기 중…</p><ul data-online-list><li>연결 후 표시됩니다.</li></ul></aside>
       </main>
       <footer class="menu-footer"><span>© WEB FPS PROJECT</span><span>DESIGNED FOR PC &amp; MOBILE</span><span>ASCENT / HAVEN</span></footer>
     </div>
@@ -9012,7 +9038,11 @@ window.setModeMaps=function(mode,select,wanted){
         for(const element of document.body.children)if(element!==overlay && element.tagName!=='SCRIPT')element.inert=true;
         let entered=false, skipped=false, stage='data';
         skip.hidden=true;skip.disabled=true;hint.hidden=true;
-        function enter(){
+        const nameReady=window.prepareGamePresence();
+        document.getElementById('startup-name-form').addEventListener('keydown',e=>e.stopPropagation());
+        document.getElementById('startup-name-form').addEventListener('keyup',e=>e.stopPropagation());
+        async function enter(){
+          await nameReady;
           if(entered)return;
           entered=true;
           viewmodel.enableModelLoading();
