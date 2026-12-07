@@ -1,3 +1,4 @@
+import {AMBIENT_LABELS} from './ai-ambient-lifecycle.mjs';
 import {createGardenReport,gardenReportCsv} from './ai-garden-report.mjs';
 import {createGardenTrace} from './ai-garden-trace.mjs';
 import {previewPixelRatio,createPreviewFrameClock} from './ai-preview-quality.mjs';
@@ -81,7 +82,7 @@ function updateTrace(){if(!tracePanel.open)return;const r=trace.read(traceSelect
 function exportGarden(format){if(mode!=='garden'||busy||!agents.length)return;const report=createGardenReport(trace,agents.map(a=>a.id),manager.stats().elapsed);const csv=format==='csv',body=csv?gardenReportCsv(report):JSON.stringify(report,null,2);const url=URL.createObjectURL(new Blob([body],{type:csv?'text/csv;charset=utf-8':'application/json'}));const a=document.createElement('a');a.href=url;a.download='garden-diagnostics.'+format;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 jsonButton.onclick=()=>exportGarden('json');csvButton.onclick=()=>exportGarden('csv');
 traceSelect.onchange=updateTrace;tracePanel.addEventListener('toggle',updateTrace);
-function updateDetails(){if(!details.open)return;const lines=agents.map((a,i)=>{const s=manager.snapshot(a.id),d=s.diagnostics;return 'NPC '+(i+1)+' · '+(s.mode==='walk'?'이동':'휴식')+' · 완료 '+d.completed+' · 막힘 '+d.blocked+' · 양보 '+d.yielded+' · 연속 중단 '+d.consecutive;});details.querySelector('pre').textContent=lines.join('\n');}
+function updateDetails(){if(!details.open)return;const lines=agents.map((a,i)=>{const s=manager.snapshot(a.id),d=s.diagnostics;return 'NPC '+(i+1)+' · '+(AMBIENT_LABELS[s.behavior?.state]??(s.mode==='walk'?'이동':'휴식'))+' · '+((s.behavior?.durationMs??0)/1000).toFixed(1)+'초 · 전환 '+(s.behavior?.transitionCount??0)+' · 완료 '+d.completed+' · 막힘 '+d.blocked+' · 양보 '+d.yielded+' · 연속 중단 '+d.consecutive;});details.querySelector('pre').textContent=lines.join('\n');}
 details.addEventListener('toggle',updateDetails);
 function frame(now){
  if(document.hidden||contextLost){clock.reset();requestAnimationFrame(frame);return;}

@@ -57,3 +57,7 @@ The administrator overview displays lifecycle, progress, model schema version, t
 ## Abstract points state representation
 
 Stage 8 adds a shared state normalizer for the independent eight-turn synthetic points contest. It validates integer fields and the score/round parity invariant, derives score totals and display progress, and supports score-based state entry. The existing table dimensions, model format and Firebase paths remain unchanged. No live game state is read. Browser integration is pending final verification.
+
+## Ambient mannequin lifecycle (stage 9)
+
+A finite-state lifecycle now tracks waiting, walking, resting, blocked, yielding and no-route states in the existing isolated mannequin preview. It records simulation-clock state durations and bounded transition history, and exposes summary information to the diagnostics panel. The legacy walk/rest mode is retained for existing consumers; path choice, speeds, collision rules and game logic are unchanged. The unit test file was added; full execution and browser verification are deferred.
