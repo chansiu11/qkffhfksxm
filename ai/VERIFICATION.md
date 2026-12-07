@@ -117,3 +117,7 @@ Run 47840863667 (`429db7bf`) passed 102/102 unit tests, 25/25 synthetic garden c
 ## Synthetic curve quality acceptance
 
 Run 47841742889 for `4e00ed12` passed 104/104 unit tests, 25/25 synthetic garden cases and all browser smoke checks, including the read-only cloud check. A new administrator button compares locally saved latest and best walking models against a simple linear baseline at 201 curve points. This is a deterministic curve approximation check, not independent real-world data or a game performance metric. No saved model or Firebase data is modified. New unit checks added; actual Firebase and extended device measurements remain pending.
+
+## Real browser repeat acceptance
+
+Run 47842348426 passed 106/106 unit tests, 25/25 garden cases and all browser smoke checks. Added a separate bounded Chromium acceptance check running at least three complete cycles with real synthetic Web Workers and a delayed in-memory cloud bridge. Checks include one active worker at a time, worker termination, no restart after stop, four validated cloud/local model slots, and final iteration counts. Chromium page heap before and after garbage collection is reported for diagnostics only (not a proof of no memory leak, nor worker/process total memory). This is not a live Firebase check. New browser acceptance results must be checked independently.

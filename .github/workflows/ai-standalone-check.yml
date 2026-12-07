@@ -45,3 +45,7 @@ jobs:
       - name: Standalone abstract points study
         if: success() || failure()
         run: python tests/ai-points-browser-smoke.py
+
+      - name: Real browser repeated synthetic learning
+        if: success() || failure()
+        run: python tests/ai-repeat-browser-smoke.py
