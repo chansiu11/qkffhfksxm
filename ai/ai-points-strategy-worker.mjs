@@ -11,7 +11,7 @@ export function handlePointsTraining(data,post,now=()=>performance.now()){
    gate.finish({type:'done',...result});
   }else{
    let best;
-   const model=trainPointsStrategy({episodes:data.episodes,previous:data.previous??null,onCheckpoint:c=>{
+   const model=trainPointsStrategy({episodes:data.episodes,seed:data.seed??17,previous:data.previous??null,onCheckpoint:c=>{
     best=c.best;
     gate.progress({type:'training-progress',completed:c.latest.episodes});
     gate.checkpoint({type:'checkpoint',...c});

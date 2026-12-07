@@ -27,7 +27,8 @@ export function createModelCloud({api,db,authorized}){
 }
 // Keep at most one in-flight and one pending checkpoint per UI.
 export function createCheckpointQueue({publish,report=()=>{},enabled=()=>true}){
- let pending=null,busy=false;
- async function drain(){if(busy)return;busy=true;try{while(pending&&enabled()){const task=pending;pending=null;try{await publish(...task);if(enabled())report('Firebase 자동 저장 완료');}catch(e){if(enabled())report('Firebase 저장 실패 · 로컬 모델 유지 ('+(e.code||e.message)+')');}}}finally{busy=false;if(!enabled())pending=null;}}
- return {put(...task){if(!enabled())return;pending=task;void drain();},clear(){pending=null;}};
+ let pending=null,busy=false,ok=true,waiters=[];
+ function settle(result){for(const resolve of waiters.splice(0))resolve(result);}
+ async function drain(){if(busy)return;busy=true;try{while(pending&&enabled()){const task=pending;pending=null;try{await publish(...task);ok=true;if(enabled())report('Firebase 자동 저장 완료');}catch(e){ok=false;if(enabled())report('Firebase 저장 실패 · 로컬 모델 유지 ('+(e.code||e.message)+')');}}}finally{busy=false;if(!enabled()){pending=null;ok=false;}settle(ok);}}
+ return {put(...task){if(!enabled())return;pending=task;void drain();},flush(){return busy||pending?new Promise(resolve=>waiters.push(resolve)):Promise.resolve(ok);},clear(){pending=null;settle(false);}};
 }
