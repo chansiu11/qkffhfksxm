@@ -1,3 +1,4 @@
+import {AMBIENT_PROFILES,resolveGardenProfile} from './ai-character.mjs';
 import {AMBIENT_LABELS} from './ai-ambient-lifecycle.mjs';
 import {createGardenReport,gardenReportCsv} from './ai-garden-report.mjs';
 import {createGardenTrace} from './ai-garden-trace.mjs';
@@ -12,6 +13,7 @@ const T=window.THREE;
 const quality=document.querySelector('#render-quality'),renderMetrics=document.querySelector('#render-metrics'),clock=createPreviewFrameClock(),meter=createFrameMeter();
 let contextLost=false;
 const status=document.querySelector('#status'),toggle=document.querySelector('#toggle'),reset=document.querySelector('#reset'),load=document.querySelector('#real-map');
+const profile=document.querySelector('#npc-profile');
 const count=document.querySelector('#npc-count'),metrics=document.querySelector('#npc-metrics'),details=document.querySelector('#npc-details');
 const trace=createGardenTrace(),traceSelect=document.querySelector('#trace-select'),tracePanel=document.querySelector('#trace-panel'),traceText=document.querySelector('#trace-text'),jsonButton=document.querySelector('#trace-json'),csvButton=document.querySelector('#trace-csv');
 const manager=createAmbientManager({createNPC:createAmbientNPC,maxAgents:12});
@@ -34,7 +36,7 @@ function avatar(color){
 }
 function setAgents(points){
  const palette=[0x5ed6bd,0xf0a65b,0x82a8ff];
- points.forEach((p,i)=>{const a=avatar(palette[i%palette.length]);stage.add(a.root);a.id='npc-'+i;manager.add(a.id,{graph,mesh,position:p,physics:window.GameMovement,seed:13+i*19,initialRestMs:mode==='garden'?i*240:0});a.previous={...p};a.root.position.set(p.x,p.y,p.z);agents.push(a);const option=document.createElement('option');option.value=a.id;option.textContent='NPC '+(i+1);traceSelect.append(option);trace.observe(a.id,manager.snapshot(a.id),0);});
+ points.forEach((p,i)=>{const a=avatar(palette[i%palette.length]);stage.add(a.root);a.id='npc-'+i;a.profile=mode==='garden'?resolveGardenProfile(profile.value,i):'natural';manager.add(a.id,{graph,mesh,position:p,physics:window.GameMovement,seed:13+i*19,initialRestMs:mode==='garden'?i*240:0,profile:a.profile});a.previous={...p};a.root.position.set(p.x,p.y,p.z);agents.push(a);const option=document.createElement('option');option.value=a.id;option.textContent='NPC '+(i+1)+' · '+AMBIENT_PROFILES[a.profile];traceSelect.append(option);trace.observe(a.id,manager.snapshot(a.id),0);});
 }
 function garden(){
  disposeStage();mode='garden';center={x:0,y:0,z:0};camera.position.set(9,11,12);camera.lookAt(0,0,0);
@@ -46,10 +48,10 @@ function garden(){
  mesh={surfaceBelow(x,z,top,bottom){return free(x,z)&&bottom<=0&&top>=0?0:NaN;},move(a,b){const n=Math.max(1,Math.ceil(Math.hypot(b.x-a.x,b.z-a.z)/.08));for(let i=1;i<=n;i++){if(!free(a.x+(b.x-a.x)*i/n,a.z+(b.z-a.z)*i/n))return {wall:true,position:a};}return {position:{...b}};}};
  const points=[{x:-4,y:.035,z:-4},{x:4,y:.035,z:-4},{x:4,y:.035,z:4}];
  graph=buildNavigation({mesh,seeds:points,bounds:{minX:-5.5,maxX:5.5,minZ:-5.5,maxZ:5.5}});
- const wanted=Number(count.value);const chosen=spreadGardenStarts(graph.nodes.filter(n=>Math.abs(n.x)<=5&&Math.abs(n.z)<=5),wanted);setAgents(chosen);jsonButton.disabled=csvButton.disabled=!chosen.length;count.disabled=false;status.textContent='테스트 정원 · 이동 그래프 '+graph.nodes.length+'개';
+ const wanted=Number(count.value);const chosen=spreadGardenStarts(graph.nodes.filter(n=>Math.abs(n.x)<=5&&Math.abs(n.z)<=5),wanted);setAgents(chosen);jsonButton.disabled=csvButton.disabled=!chosen.length;count.disabled=profile.disabled=false;status.textContent='테스트 정원 · 이동 그래프 '+graph.nodes.length+'개';
 }
 async function actual(){
- if(busy)return;busy=true;load.disabled=reset.disabled=toggle.disabled=count.disabled=true;status.textContent='어센트 모델 불러오는 중…';
+ if(busy)return;busy=true;load.disabled=reset.disabled=toggle.disabled=count.disabled=profile.disabled=true;status.textContent='어센트 모델 불러오는 중…';
  try{
   const [{loadMapBuffer},{createAscentMeshWorld},{ascentGeometryQueries},{withAscentGeometry,ASCENT_MODEL_OFFSET}]=await Promise.all([import('../map-model-loader.mjs'),import('../ascent-mesh-world.mjs'),import('../ascent-geometry-queries.mjs'),import('../ascent-room-ground.mjs')]);
   const buffer=await loadMapBuffer('ascent');const {scene:model}=await new Promise((ok,fail)=>new T.GLTFLoader().parse(buffer,'',ok,fail));
@@ -65,7 +67,7 @@ async function actual(){
   const start=g.nodes[0];disposeStage();mesh=queries;graph=g;mode='ascent';stage.add(world.visuals);center={x:start.x,y:start.y,z:start.z};
   camera.position.set(center.x+8,center.y+12,center.z+9);camera.lookAt(center.x,center.y,center.z);
   setAgents([{x:start.x,y:start.y,z:start.z}]);status.textContent='어센트 시작점 주변 · '+g.nodes.length+'개 이동 노드 · NPC 1명';
- }catch(e){garden();status.textContent='어센트 테스트 실패 · '+e.message;}finally{busy=false;load.disabled=reset.disabled=toggle.disabled=false;count.disabled=mode==='ascent';}
+ }catch(e){garden();status.textContent='어센트 테스트 실패 · '+e.message;}finally{busy=false;load.disabled=reset.disabled=toggle.disabled=false;count.disabled=profile.disabled=mode==='ascent';}
 }
 function resize(){const view=document.querySelector('#view');renderer.setSize(Math.max(1,view.clientWidth),Math.max(1,view.clientHeight));camera.aspect=Math.max(1,view.clientWidth)/Math.max(1,view.clientHeight);camera.updateProjectionMatrix();}
 window.addEventListener('resize',resize);
@@ -75,14 +77,14 @@ quality.onchange=()=>{renderer.setPixelRatio(previewPixelRatio(quality.value,win
 document.addEventListener('visibilitychange',()=>{clock.reset();meter.clear();});
 renderer.domElement.addEventListener('webglcontextlost',event=>{event.preventDefault();contextLost=true;status.textContent='WebGL 연결 끊김 · 복구 대기';clock.reset();meter.clear();});
 renderer.domElement.addEventListener('webglcontextrestored',()=>{contextLost=false;clock.reset();meter.clear();status.textContent='WebGL 복구 완료';});
-toggle.onclick=()=>{running=!running;manager.setPaused(!running);toggle.textContent=running?'일시정지':'계속';};reset.onclick=garden;load.onclick=actual;count.onchange=()=>{if(!busy&&mode==='garden')garden();};
+toggle.onclick=()=>{running=!running;manager.setPaused(!running);toggle.textContent=running?'일시정지':'계속';};reset.onclick=garden;load.onclick=actual;count.onchange=profile.onchange=()=>{if(!busy&&mode==='garden')garden();};
 let lastMetrics=0;
 const labels={walk:'산책',rest:'휴식',initial:'출발 대기',arrived:'산책 완료 후 휴식',blocked:'이동 실패 후 휴식',yield:'양보 후 휴식'};
 function updateTrace(){if(!tracePanel.open)return;const r=trace.read(traceSelect.value);traceText.textContent=r?['현재: '+labels[r.label]+' ('+r.duration.toFixed(1)+'초)','누적 산책 '+r.seconds.walk.toFixed(1)+'초 · 휴식 '+r.seconds.rest.toFixed(1)+'초','최근 상태 전환',...r.events.slice(-12).reverse().map(e=>e.time.toFixed(2)+'초 · '+labels[e.label])].join('\n'):'기록 없음';}
 function exportGarden(format){if(mode!=='garden'||busy||!agents.length)return;const report=createGardenReport(trace,agents.map(a=>a.id),manager.stats().elapsed);const csv=format==='csv',body=csv?gardenReportCsv(report):JSON.stringify(report,null,2);const url=URL.createObjectURL(new Blob([body],{type:csv?'text/csv;charset=utf-8':'application/json'}));const a=document.createElement('a');a.href=url;a.download='garden-diagnostics.'+format;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 jsonButton.onclick=()=>exportGarden('json');csvButton.onclick=()=>exportGarden('csv');
 traceSelect.onchange=updateTrace;tracePanel.addEventListener('toggle',updateTrace);
-function updateDetails(){if(!details.open)return;const lines=agents.map((a,i)=>{const s=manager.snapshot(a.id),d=s.diagnostics;return 'NPC '+(i+1)+' · '+(AMBIENT_LABELS[s.behavior?.state]??(s.mode==='walk'?'이동':'휴식'))+' · '+((s.behavior?.durationMs??0)/1000).toFixed(1)+'초 · 전환 '+(s.behavior?.transitionCount??0)+' · 완료 '+d.completed+' · 막힘 '+d.blocked+' · 양보 '+d.yielded+' · 연속 중단 '+d.consecutive;});details.querySelector('pre').textContent=lines.join('\n');}
+function updateDetails(){if(!details.open)return;const lines=agents.map((a,i)=>{const s=manager.snapshot(a.id),d=s.diagnostics;return 'NPC '+(i+1)+' · '+AMBIENT_PROFILES[a.profile]+' · '+(AMBIENT_LABELS[s.behavior?.state]??(s.mode==='walk'?'이동':'휴식'))+' · '+((s.behavior?.durationMs??0)/1000).toFixed(1)+'초 · 전환 '+(s.behavior?.transitionCount??0)+' · 완료 '+d.completed+' · 막힘 '+d.blocked+' · 양보 '+d.yielded+' · 연속 중단 '+d.consecutive;});details.querySelector('pre').textContent=lines.join('\n');}
 details.addEventListener('toggle',updateDetails);
 function frame(now){
  if(document.hidden||contextLost){clock.reset();requestAnimationFrame(frame);return;}

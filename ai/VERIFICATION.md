@@ -69,3 +69,7 @@ The standalone points experiment compares the saved learned policy with two fixe
 ## Stage 11: repeated synthetic points study
 
 The abstract points study can train 2–5 independent models using distinct deterministic training seeds and at most 20,000 total simulated episodes. Each trial selects its validation checkpoint; the winning trial is chosen solely by the existing validation score. Three separate fixed evaluation seeds (500 games each by default) provide a report-only held-out estimate of the selected model. The report does not alter the existing model schema or cloud ranking. Only the selected model is stored when the batch completes; stopping the batch preserves the previous saved model. The study is independent of actual game matches. Full runtime and Firebase verification remain pending.
+
+## Stage 12: ambient personality presets
+
+The standalone synthetic garden offers natural, calm, curious, steady and mixed personality selections. Mixed assigns a deterministic repeating set of profiles to the mannequins. Presets change only bounded leisure pace, curiosity and rest tendency within existing limits; the default seeded personality is unchanged. Selecting a preset rebuilds the garden and clears its transient diagnostics. The optional local-map preview retains the original default personality. No match difficulty or competitive behavior is changed; full runtime verification is deferred.
