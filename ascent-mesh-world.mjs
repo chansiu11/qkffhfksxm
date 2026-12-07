@@ -81,14 +81,15 @@ function isFloorDecoration(mesh,bounds) {
   return false;
 }
 const wiringMaterial = /^Wires(?:Dark)?_/i;
+const groundFaceNormal=v();
 function eachTriangle(worldBounds, accept, ignoreWiring = false) {
   visit(world, worldBounds, entry => {
     const localBounds = box().copy(worldBounds).applyMatrix4(entry.inverse);
     const { matrixWorld, material, name } = entry.mesh;
     const geometry=entry.stairs??entry.mesh.geometry;
-    if (ignoreWiring && entry.floorDecoration) return;
+    if (ignoreWiring && entry.floorDecoration && !entry.ascentGrassGround) return;
     visit(geometryTree(geometry), localBounds, item => {
-      if (ignoreWiring && !entry.solidContainer) {
+      if (ignoreWiring && !entry.solidContainer && !entry.ascentGrassGround) {
         const group = Array.isArray(material) && geometry.groups.find(({start,count}) =>
           item.offset >= start && item.offset < start + count);
         const part = Array.isArray(material) ? material[group?.materialIndex] : material;
@@ -98,6 +99,12 @@ function eachTriangle(worldBounds, accept, ignoreWiring = false) {
       triangle.a.applyMatrix4(matrixWorld);
       triangle.b.applyMatrix4(matrixWorld);
       triangle.c.applyMatrix4(matrixWorld);
+      // In A site, broad grass/soil surfaces are real ground, not grass cards.
+      // Restore only near-horizontal faces of the selected ground mesh.
+      if(ignoreWiring && entry.ascentGrassGround){
+        triangle.getNormal(groundFaceNormal);
+        if(Math.abs(groundFaceNormal.y)<.85 || triangle.getArea()<.015)return;
+      }
       accept(triangle,entry);
     });
   });
@@ -474,7 +481,17 @@ model.traverseVisible(mesh => {
   const floorPanel=smoothFloorMap && !solid && !stairs &&
     /floor|ground|pavement|walkway|planks|floorrectangle/i.test(floorName) &&
     !/wall|stair|steps|door|gate|pillar|column|ledge|crate|box/i.test(floorName);
-  entries.push({ mesh, bounds, stairs, deck, floorPanel, solidContainer:solid, floorDecoration:!solid&&isFloorDecoration(mesh,bounds), center: bounds.getCenter(v()), inverse: matrixWorld.clone().invert() });
+  const ancestry=[];
+  for(let node=mesh;node&&node!==model;node=node.parent)ancestry.push(node.name);
+  const groundName=ancestry.join(' ');
+  const ascentGrassGround=map==='ascent' && !solid &&
+    bounds.min.x<68 && bounds.max.x>30 && bounds.min.z<10 && bounds.max.z>-27 &&
+    Math.min(bounds.max.x-bounds.min.x,bounds.max.z-bounds.min.z)>.65 &&
+    bounds.max.y-bounds.min.y<.65 &&
+    /(?:grass|turf|lawn|soil|groundleaves)/i.test(groundName+' '+(mesh.material?.name??'')) &&
+    !/bush|shrub|tree|flower|grass.*(?:cards|clump)|wall|stair|crate|box/i.test(groundName);
+  const stairEntry=map==='ascent' && !solid && /stair|steps|stp_/i.test(groundName);
+  entries.push({ mesh, bounds, stairs, deck, floorPanel, ascentGrassGround, stairEntry, solidContainer:solid, floorDecoration:!solid&&isFloorDecoration(mesh,bounds), center: bounds.getCenter(v()), inverse: matrixWorld.clone().invert() });
 });
 if (!entries.length) throw new Error('Ascent has no collision meshes');
 staircaseSurfaces(entries);
@@ -574,6 +591,14 @@ function clipMovementBoundary(before, candidate, capsuleHeight) {
   }
   return globalThis.playableMaps.clip(map,before,candidate);
 }
+function ascentStairLip(position){
+  if(map!=='ascent')return false;
+  const bounds=box().set(v(position.x-radius-.12,position.y-.12,position.z-radius-.12),
+    v(position.x+radius+.12,position.y+.46,position.z+radius+.12));
+  let nearby=false;
+  visit(world,bounds,entry=>{if(entry.stairEntry||entry.stairs)nearby=true;});
+  return nearby;
+}
 function resolveMovement(from, to, stepHeight = 0, capsuleHeight = height) {
   const position = from.clone();
   const steps = Math.max(1, Math.ceil(from.distanceTo(to) / (radius * .3)));
@@ -586,18 +611,29 @@ function resolveMovement(from, to, stepHeight = 0, capsuleHeight = height) {
       Math.hypot(increment.x,increment.z) > .0001;
     if (walking) {
       const top = from.y + stepHeight;
-      const support = supportBelow(target.x,target.z,top,before.y-.18);
-      if (Number.isFinite(support)) {
-        const raised = target.clone();
-        raised.y = support+.0004;
-        const hit = resolve(raised, capsuleHeight);
-        if (!hit.wall && !hit.ceiling && raised.y <= top+.001 &&
-            Math.hypot(raised.x-target.x,raised.z-target.z)<.02) {
-          wall=clipMovementBoundary(before,raised,capsuleHeight)||wall;
-          position.copy(raised);
-          floor = true;
-          continue;
+      const tryStep=limit=>{
+        const support=supportBelow(target.x,target.z,limit,before.y-.18);
+        if(!Number.isFinite(support))return null;
+        const raised=target.clone();
+        raised.y=support+.0004;
+        const hit=resolve(raised,capsuleHeight);
+        if(raised.y>limit+.001||Math.hypot(raised.x-target.x,raised.z-target.z)>=.02)return null;
+        if(hit.wall||hit.ceiling){
+          if(map!=='ascent'||!ascentStairLip(before))return null;
+          const probe=raised.clone();
+          resolve(probe,capsuleHeight);
+          if(probe.distanceTo(raised)>.001)return null;
         }
+        return raised;
+      };
+      let raised=tryStep(top);
+      // Only real stair geometry gets a second chance at a higher landing lip.
+      if(!raised && ascentStairLip(before))raised=tryStep(from.y+Math.max(stepHeight,.46));
+      if(raised){
+        wall=clipMovementBoundary(before,raised,capsuleHeight)||wall;
+        position.copy(raised);
+        floor=true;
+        continue;
       }
     }
     position.copy(target);
