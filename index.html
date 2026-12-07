@@ -37,7 +37,7 @@
   <script src="lotus-doors.js?v=rotation-audio3"></script>
   <script src="config.js?v=lotus-map2"></script>
   <script src="firebase-peer.js?v=presence1"></script>
-  <script src="game-social.js?v=1" defer></script>
+  <script src="game-social.js?v=toast1" defer></script>
   <script src="online-presence.js?v=2" defer></script>
   <script src="host-transport.js?v=match-final-audio2"></script>
   <script src="movement-physics.js?v=move25"></script>
@@ -552,6 +552,26 @@
   #social-form{display:flex;gap:6px}
   #social-input{min-width:0;flex:1;background:#0b1821;border:1px solid #56727d;padding:8px;color:white;font-size:16px;user-select:text}
   #social-inbox-list button{display:block;width:100%;text-align:left;margin-bottom:5px}
+  /* Non-modal notification strip. Only its explicit buttons capture input. */
+  #social-notices{position:fixed;left:50%;bottom:max(16px,env(safe-area-inset-bottom,0px));transform:translateX(-50%);width:min(620px,calc(100% - 24px));z-index:85;display:flex;flex-direction:column;gap:8px;pointer-events:none;font-family:system-ui}
+  #social-notices:empty{display:none}
+  .social-notice{display:grid;grid-template-columns:42px minmax(0,1fr) auto;align-items:center;gap:12px;padding:15px 16px;background:linear-gradient(110deg,#19323ef5,#101d2bf5);border:1px solid #5f8b93;border-left:5px solid #38e2c7;color:#f1fbfa;box-shadow:0 6px 26px #0008;pointer-events:none}
+  .social-notice-icon{display:grid;place-items:center;width:42px;height:42px;border:1px solid #588c90;color:#38e2c7;font-size:23px;background:#12303b}
+  .social-notice-copy{min-width:0}
+  .social-notice-copy strong{display:block;font-size:18px;font-weight:800;line-height:1.3;overflow-wrap:anywhere}
+  .social-notice-copy span{display:block;margin-top:3px;font-size:13px;color:#c7dce0;line-height:1.4;overflow-wrap:anywhere}
+  .social-notice-actions{display:flex;align-items:center;gap:7px;pointer-events:none}
+  .social-notice button{pointer-events:auto;touch-action:manipulation;font:700 13px system-ui;padding:9px 12px;background:#234751;color:#e9fffb;border:1px solid #649399;min-height:38px;cursor:pointer}
+  .social-notice button[data-close]{font-size:21px;line-height:1;background:#182833;min-width:38px;padding:6px}
+  .social-notice button:focus-visible{outline:2px solid #38e2c7;outline-offset:2px}
+  #social-notices.notice-quiet{width:min(390px,calc(100% - 24px));left:auto;right:12px;transform:none;bottom:max(8px,env(safe-area-inset-bottom,0px))}
+  #social-notices.notice-quiet .social-notice{padding:8px 10px;gap:8px;grid-template-columns:26px minmax(0,1fr) auto}
+  #social-notices.notice-quiet .social-notice-icon{width:26px;height:26px;font-size:16px}
+  #social-notices.notice-quiet .social-notice-copy strong{font-size:14px}
+  #social-notices.notice-quiet .social-notice-copy span{font-size:11px}
+  #social-notices.notice-quiet [data-open]{display:none}
+  @media(max-width:620px){.social-notice{grid-template-columns:30px minmax(0,1fr) auto;gap:8px;padding:10px}.social-notice-icon{width:30px;height:30px;font-size:18px}.social-notice-copy strong{font-size:16px}.social-notice-copy span{font-size:12px}.social-notice button{padding:8px;font-size:12px}.social-notice button[data-close]{font-size:20px}}
+  @media(max-height:430px){#social-notices{bottom:8px}.social-notice{padding:7px 10px}.social-notice-copy strong{font-size:15px}.social-notice-copy span{font-size:11px}}
   </style>
 </head>
 <body>
@@ -1202,6 +1222,7 @@
     </div>
   </div>
 
+  <div id="social-notices" aria-label="새 요청 및 초대 알림" aria-live="polite" aria-atomic="false"></div>
   <div id="social-dialog" class="social-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="social-title">
     <div class="social-card"><header><strong id="social-title">플레이어</strong><button type="button" id="social-close">닫기 ×</button></header>
       <p id="social-status" role="status"></p>

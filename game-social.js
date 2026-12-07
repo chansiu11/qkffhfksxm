@@ -2,7 +2,7 @@
 (function(){
   'use strict';
   let uid,api,db,selected='',online=new Map(),allowed={},blocked={},remoteAllowed=false,unwatch,connected=false,mailReady=false;
-  const pending=new Map(),threads=new Map(),seen=new Set();
+  const pending=new Map(),threads=new Map(),seen=new Set(),notices=new Map();
   let lastSend=0,initialized=false;
   const el=id=>document.getElementById(id);
   const visible=id=>{const n=el(id);return n&&!n.classList.contains('hidden');};
@@ -22,6 +22,37 @@
     }
   }
   function status(s){el('social-status').textContent=s;}
+  const noticeLabels={request:'채팅 요청',invite:'방 초대',join:'방 참가 요청'};
+  function quietNotices(){
+    return !menuVisible()||visible('crosshair-settings')||visible('cheat-modal')||visible('buy-shop-overlay')||
+      !el('social-dialog').hidden||!el('social-inbox').hidden;
+  }
+  function renderNotices(){
+    const root=el('social-notices');if(!root)return;
+    const quiet=quietNotices();root.classList.toggle('notice-quiet',quiet);
+    const recent=[...notices.entries()].filter(([id])=>!blocked[id]).slice(-(quiet?1:2));
+    root.replaceChildren(...recent.map(([id,item])=>{
+      const card=document.createElement('div');card.className='social-notice';
+      const icon=document.createElement('span');icon.className='social-notice-icon';icon.textContent=item.type==='invite'?'↗':item.type==='join'?'＋':'✉';icon.setAttribute('aria-hidden','true');
+      const copy=document.createElement('div');copy.className='social-notice-copy';
+      const title=document.createElement('strong');title.textContent=noticeLabels[item.type]+' 도착';
+      const description=document.createElement('span');description.textContent=name(id)+' 님'+(item.type==='invite'?' · '+item.room+'번 방':'')+' · 메시지함에서 확인할 수 있습니다.';
+      copy.append(title,description);
+      const actions=document.createElement('div');actions.className='social-notice-actions';
+      const view=document.createElement('button');view.type='button';view.dataset.open='';view.textContent='확인';
+      view.onclick=e=>{e.stopPropagation();if(quietNotices())return;notices.delete(id);open(id,name(id));renderNotices();};
+      const dismiss=document.createElement('button');dismiss.type='button';dismiss.dataset.close='';dismiss.textContent='×';dismiss.setAttribute('aria-label',name(id)+' 님의 알림 닫기');
+      dismiss.onclick=e=>{e.stopPropagation();notices.delete(id);renderNotices();};
+      actions.append(view,dismiss);card.append(icon,copy,actions);return card;
+    }));
+  }
+  function notifyRequest(id,item){
+    if(!noticeLabels[item.type])return;
+    notices.delete(id);notices.set(id,item);
+    // The inbox keeps all pending requests even when old banners are dropped.
+    while(notices.size>8)notices.delete(notices.keys().next().value);
+    renderNotices();
+  }
   function append(id,kind,value){
     const t=thread(id);t.items.push({kind,value});if(t.items.length>80)t.items.shift();
     if(id===selected)render();
@@ -51,7 +82,7 @@
   }
   function inbox(){
     if(!menuVisible())return;
-    el('social-inbox').hidden=false;
+    el('social-inbox').hidden=false;renderNotices();
     const list=el('social-inbox-list');list.replaceChildren();
     for(const [id,item] of pending){
       if(blocked[id])continue;
@@ -66,9 +97,9 @@
     unwatch?.();
     unwatch=api.onValue(api.ref(db,'socialAllowed/'+id+'/'+uid),s=>{remoteAllowed=s.val()===true;render();},()=>{remoteAllowed=false;render();});
     if(['chat','accepted','declined'].includes(pending.get(id)?.type))pending.delete(id);
-    el('social-dialog').hidden=false;el('social-input').value='';render();
+    notices.delete(id);el('social-dialog').hidden=false;el('social-input').value='';render();renderNotices();
   }
-  function close(){selected='';unwatch?.();unwatch=null;el('social-dialog').hidden=true;}
+  function close(){selected='';unwatch?.();unwatch=null;el('social-dialog').hidden=true;renderNotices();}
   async function send(to,type,value=''){
     if(!connected||!mailReady||!to||to===uid||blocked[to])throw Error('연결 상태를 확인하세요.');
     if(now()-lastSend<650)throw Error('잠시 후 다시 보내세요.');
@@ -100,7 +131,7 @@
           if(['accepted','declined'].includes(item.type)){
             append(from,'system',item.type==='accepted'?'채팅 요청이 수락되었습니다.':'요청이 거절되었습니다.');
             if(selected!==from&&!pending.has(from))pending.set(from,item);
-          }else pending.set(from,item);
+          }else{pending.set(from,item);if(selected!==from||el('social-dialog').hidden)notifyRequest(from,item);}
         }
       }
     }
@@ -112,7 +143,9 @@
   }
   function bind(){
     el('social-close').onclick=close;
-    el('social-inbox-close').onclick=()=>{el('social-inbox').hidden=true;};
+    el('social-inbox-close').onclick=()=>{el('social-inbox').hidden=true;renderNotices();};
+    el('social-notices').addEventListener('keydown',e=>e.stopPropagation());
+    el('social-notices').addEventListener('keyup',e=>e.stopPropagation());
     for(const b of document.querySelectorAll('[data-social-inbox]'))b.onclick=inbox;
     for(const root of [el('social-dialog'),el('social-inbox')]){
       root.addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Escape'){e.preventDefault();close();el('social-inbox').hidden=true;}});
@@ -127,7 +160,7 @@
     });
     el('social-block').onclick=()=>run(async id=>{
       if(blocked[id])await api.remove(api.ref(db,'socialBlocked/'+uid+'/'+id));
-      else{await api.set(api.ref(db,'socialBlocked/'+uid+'/'+id),true);await grant(id,false);pending.delete(id);threads.delete(id);}
+      else{await api.set(api.ref(db,'socialBlocked/'+uid+'/'+id),true);await grant(id,false);pending.delete(id);threads.delete(id);notices.delete(id);renderNotices();}
       render();
     });
     el('social-form').onsubmit=e=>{
@@ -154,8 +187,10 @@
       const item=pending.get(id);if(item?.type==='request')await grant(id,false);
       await send(id,'declined');pending.delete(id);render();
     });
-    const screenObserver=new MutationObserver(()=>{if(!menuVisible()){close();el('social-inbox').hidden=true;}else if(selected)render();});
-    for(const id of ['entry-screen','waiting-lobby'])screenObserver.observe(el(id),{attributes:true,attributeFilter:['class']});
+    const screenObserver=new MutationObserver(()=>{if(!menuVisible()){if(!el('social-dialog').hidden)close();if(!el('social-inbox').hidden)el('social-inbox').hidden=true;}else if(selected)render();renderNotices();});
+    for(const id of ['entry-screen','waiting-lobby','crosshair-settings','cheat-modal','buy-shop-overlay','social-dialog','social-inbox']){
+      const node=el(id);if(node)screenObserver.observe(node,{attributes:true,attributeFilter:['class','hidden']});
+    }
   }
   function connect(session){
     if(initialized)return;
