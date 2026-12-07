@@ -332,10 +332,11 @@ window.createFirebasePeer=function(mp){
       name.textContent=(r.name||'이름 없음')+' ';
       row.append(name);
       for(const yes of [true,false]){
-        const button=document.createElement('button');button.type='button';button.textContent=yes?'승인':'거절';
+        const button=document.createElement('button');button.type='button';button.textContent=yes?'수락':'거절';
         button.style.cssText='margin:4px;padding:7px;border:1px solid #71818c';
         button.onclick=async()=>{
-          if(yes&&!window.confirm('이 참가자가 실제로 아는 친구인지 확인했나요? 승인하면 상대방과 네트워크 주소가 공유될 수 있습니다.'))return;
+          if(closed||!host||!owned)return;
+          if(yes&&window.gameSocial?.isBlocked?.(child.key))return;
           button.disabled=true;
           if(yes)prepareConnection(child.key);
           try{await api.set(api.child(child.ref,'grant'),{id:r.id,invite:yes?invite:'denied'});}
