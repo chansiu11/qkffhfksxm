@@ -82,6 +82,7 @@
     el('social-room').textContent=code?'방 초대':'방 참가 요청';
     el('social-room').hidden=isBlocked;
     el('social-room').disabled=!connected||!mailReady||!online.has(selected);
+    el('social-join-consent').hidden=isBlocked||!!code;
     el('social-input').disabled=!canChat;el('social-send').disabled=!canChat;
     el('social-block').textContent=isBlocked?'차단 해제':'차단';
     el('social-block').disabled=!connected||!mailReady;
@@ -131,7 +132,7 @@
     }
     if(type==='join'){
       if(window.MP?.active||!visible('entry-screen'))throw Error('현재 방에서 나온 후 참가 요청을 보내세요.');
-      if(!confirm('실제로 아는 친구에게만 요청하세요. 방장이 수락하면 자동으로 입장하며 P2P 연결로 네트워크 주소가 공유될 수 있습니다. 참가 요청을 보낼까요?'))throw Error('참가 요청을 취소했습니다.');
+      // The visible request notice explains automatic entry and P2P consent.
       const token=joinToken();
       for(const [id,request] of outgoingJoins)if(request.expires<=now())outgoingJoins.delete(id);
       outgoingJoins.set(to,{token,expires:now()+600000});
