@@ -1,15 +1,18 @@
+import {createAmbientManager} from './ai-manager.mjs';
 import {createAmbientNPC} from './ai-ambient.mjs';
 import {buildNavigation} from './ai-pathfinding.mjs';
 import {createWalkAnimation} from './ai-animation.mjs';
 const T=window.THREE;
 const status=document.querySelector('#status'),toggle=document.querySelector('#toggle'),reset=document.querySelector('#reset'),load=document.querySelector('#real-map');
+const count=document.querySelector('#npc-count'),metrics=document.querySelector('#npc-metrics');
+const manager=createAmbientManager({createNPC:createAmbientNPC,maxAgents:12});
 const scene=new T.Scene();scene.background=new T.Color(0x182733);
 const renderer=new T.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.5));renderer.outputEncoding=T.sRGBEncoding;document.querySelector('#view').append(renderer.domElement);
 const camera=new T.PerspectiveCamera(55,1,.1,250);
 scene.add(new T.HemisphereLight(0xffffff,0x526174,1.1));
 const sun=new T.DirectionalLight(0xffffff,.85);sun.position.set(5,10,4);scene.add(sun);
 const stage=new T.Group();scene.add(stage);let agents=[],mesh,graph,center={x:0,y:0,z:0},running=true,busy=false,mode='garden',last=performance.now();
-function disposeStage(){for(const obj of [...stage.children]){stage.remove(obj);obj.traverse(n=>{n.geometry?.dispose();if(Array.isArray(n.material))n.material.forEach(m=>m.dispose());else n.material?.dispose();});}agents=[];}
+function disposeStage(){manager.clear();for(const obj of [...stage.children]){stage.remove(obj);obj.traverse(n=>{n.geometry?.dispose();if(Array.isArray(n.material))n.material.forEach(m=>m.dispose());else n.material?.dispose();});}agents=[];}
 function box(w,h,d,color){return new T.Mesh(new T.BoxGeometry(w,h,d),new T.MeshStandardMaterial({color}));}
 function avatar(color){
  const root=new T.Group(),body=new T.Group();root.add(body);
@@ -22,7 +25,7 @@ function avatar(color){
 }
 function setAgents(points){
  const palette=[0x5ed6bd,0xf0a65b,0x82a8ff];
- points.forEach((p,i)=>{const a=avatar(palette[i%palette.length]);stage.add(a.root);a.npc=createAmbientNPC({graph,mesh,position:p,physics:window.GameMovement,seed:13+i*19});a.previous={...p};a.root.position.set(p.x,p.y,p.z);agents.push(a);});
+ points.forEach((p,i)=>{const a=avatar(palette[i%palette.length]);stage.add(a.root);a.id='npc-'+i;manager.add(a.id,{graph,mesh,position:p,physics:window.GameMovement,seed:13+i*19});a.previous={...p};a.root.position.set(p.x,p.y,p.z);agents.push(a);});
 }
 function garden(){
  disposeStage();mode='garden';center={x:0,y:0,z:0};camera.position.set(9,11,12);camera.lookAt(0,0,0);
@@ -34,10 +37,10 @@ function garden(){
  mesh={surfaceBelow(x,z,top,bottom){return free(x,z)&&bottom<=0&&top>=0?0:NaN;},move(a,b){const n=Math.max(1,Math.ceil(Math.hypot(b.x-a.x,b.z-a.z)/.08));for(let i=1;i<=n;i++){if(!free(a.x+(b.x-a.x)*i/n,a.z+(b.z-a.z)*i/n))return {wall:true,position:a};}return {position:{...b}};}};
  const points=[{x:-4,y:.035,z:-4},{x:4,y:.035,z:-4},{x:4,y:.035,z:4}];
  graph=buildNavigation({mesh,seeds:points,bounds:{minX:-5.5,maxX:5.5,minZ:-5.5,maxZ:5.5}});
- setAgents(points);status.textContent='테스트 정원 · 이동 그래프 '+graph.nodes.length+'개';
+ const wanted=Number(count.value);const chosen=[];for(const p of [...points,...graph.nodes]){if(chosen.length>=wanted)break;if(chosen.every(q=>Math.hypot(p.x-q.x,p.z-q.z)>=1.2))chosen.push(p);}setAgents(chosen);count.disabled=false;status.textContent='테스트 정원 · 이동 그래프 '+graph.nodes.length+'개';
 }
 async function actual(){
- if(busy)return;busy=true;load.disabled=reset.disabled=toggle.disabled=true;status.textContent='어센트 모델 불러오는 중…';
+ if(busy)return;busy=true;load.disabled=reset.disabled=toggle.disabled=count.disabled=true;status.textContent='어센트 모델 불러오는 중…';
  try{
   const [{loadMapBuffer},{createAscentMeshWorld},{ascentGeometryQueries},{withAscentGeometry,ASCENT_MODEL_OFFSET}]=await Promise.all([import('../map-model-loader.mjs'),import('../ascent-mesh-world.mjs'),import('../ascent-geometry-queries.mjs'),import('../ascent-room-ground.mjs')]);
   const buffer=await loadMapBuffer('ascent');const {scene:model}=await new Promise((ok,fail)=>new T.GLTFLoader().parse(buffer,'',ok,fail));
@@ -53,17 +56,20 @@ async function actual(){
   const start=g.nodes[0];disposeStage();mesh=queries;graph=g;mode='ascent';stage.add(world.visuals);center={x:start.x,y:start.y,z:start.z};
   camera.position.set(center.x+8,center.y+12,center.z+9);camera.lookAt(center.x,center.y,center.z);
   setAgents([{x:start.x,y:start.y,z:start.z}]);status.textContent='어센트 시작점 주변 · '+g.nodes.length+'개 이동 노드 · NPC 1명';
- }catch(e){garden();status.textContent='어센트 테스트 실패 · '+e.message;}finally{busy=false;load.disabled=reset.disabled=toggle.disabled=false;}
+ }catch(e){garden();status.textContent='어센트 테스트 실패 · '+e.message;}finally{busy=false;load.disabled=reset.disabled=toggle.disabled=false;count.disabled=mode==='ascent';}
 }
 function resize(){const view=document.querySelector('#view');renderer.setSize(Math.max(1,view.clientWidth),Math.max(1,view.clientHeight));camera.aspect=Math.max(1,view.clientWidth)/Math.max(1,view.clientHeight);camera.updateProjectionMatrix();}
 window.addEventListener('resize',resize);resize();garden();
-toggle.onclick=()=>{running=!running;toggle.textContent=running?'일시정지':'계속';};reset.onclick=garden;load.onclick=actual;
+toggle.onclick=()=>{running=!running;manager.setPaused(!running);toggle.textContent=running?'일시정지':'계속';};reset.onclick=garden;load.onclick=actual;count.onchange=()=>{if(!busy&&mode==='garden')garden();};
+let lastMetrics=0;
 function frame(now){
  const dt=Math.max(0,Math.min(.05,(now-last)/1000));last=now;
- if(running&&!busy)for(const a of agents){
-  const s=a.npc.tick(dt),p=s.position,speed=dt?Math.hypot(p.x-a.previous.x,p.z-a.previous.z)/dt:0;
-  const pose=a.animate(dt,speed);a.root.position.set(p.x,p.y,p.z);a.root.rotation.y=s.yaw;a.body.position.y=pose.bob;a.ll.rotation.x=pose.leftLeg;a.rl.rotation.x=pose.rightLeg;a.la.rotation.x=pose.leftArm;a.ra.rotation.x=pose.rightArm;a.previous={...p};
+ const steps=running&&!busy?manager.tick(dt):0;
+ if(steps)for(const a of agents){
+  const s=manager.snapshot(a.id),p=s.position,speed=Math.hypot(p.x-a.previous.x,p.z-a.previous.z)/(steps*.02);
+  const pose=a.animate(steps*.02,speed);a.root.position.set(p.x,p.y,p.z);a.root.rotation.y=s.yaw;a.body.position.y=pose.bob;a.ll.rotation.x=pose.leftLeg;a.rl.rotation.x=pose.rightLeg;a.la.rotation.x=pose.leftArm;a.ra.rotation.x=pose.rightArm;a.previous={...p};
  }
+ if(now-lastMetrics>500){lastMetrics=now;const s=manager.stats();metrics.textContent='NPC '+s.count+'명 · 이동 '+s.walking+' · 휴식 '+s.resting+' · 누적 시뮬레이션 '+s.elapsed.toFixed(1)+'초';}
  renderer.render(scene,camera);requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
