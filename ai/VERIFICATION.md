@@ -53,3 +53,7 @@ The existing admin grant gates `aiModels/walking/{latest,best}` and `aiModels/ab
 ## Shared educational training coordinator
 
 The administrator overview displays lifecycle, progress, model schema version, training count, score and storage status for each of the two independent educational models. Within one admin page only one worker training job can acquire the shared lease; stop, completion, error, iframe closure and logout release it. The separate public demonstration retains an independent coordinator. This is not a cross-device lock or a live match AI manager. Existing Firebase rules and gameplay logic are unchanged. Full browser and live Firebase tests remain pending.
+
+## Abstract points state representation
+
+Stage 8 adds a shared state normalizer for the independent eight-turn synthetic points contest. It validates integer fields and the score/round parity invariant, derives score totals and display progress, and supports score-based state entry. The existing table dimensions, model format and Firebase paths remain unchanged. No live game state is read. Browser integration is pending final verification.
