@@ -56,6 +56,7 @@ const leafMaterial = /^(?:Pot_M_PlantAlpha_|Grass_M_Cards|Grass_Clump_M_|Foliage
 const decorativeSurface=/^(?:Wires?_|Grass_(?:Small|Chunk|Clump|Cracks|Bundle)|AGRound_Grass|Gravel_Pebbles|Prop_(?:TileBroken|TileRubble|VinesTechCables|AtkPathARubble)|Shell_(?:AtlasCable|DefPathSewerGrass)|(?:Prop_|Decal_|GroundDetail_)?(?:SandPatch|SandScatter|SandDecal|LooseSand|SandPile)|Tech_RebelExposedCable)/i;
 const solidContainer=/crate|(?:^|_|[a-z])Box|container|sandbag/i;
  const smoothFloorMap=map==='ascent'||map==='haven'||map==='pearl'||map==='lotus';
+ const compactMovementTree=map==='haven'||map==='pearl';
 function isFloorDecoration(mesh,bounds) {
   // GLTFLoader puts multi-material primitives below the named prop node.
   for(let node=mesh;node && node!==model;node=node.parent){
@@ -90,7 +91,7 @@ function eachTriangle(worldBounds, accept, ignoreWiring = false) {
     if (ignoreWiring && entry.floorDecoration && !entry.ascentGrassGround) return;
     visit(geometryTree(geometry), localBounds, item => {
       if (ignoreWiring && !entry.solidContainer && !entry.ascentGrassGround) {
-        if(map==='haven' && !Array.isArray(material)){
+        if(compactMovementTree && !Array.isArray(material)){
           if(entry.ignoreMovementMaterial)return;
         }else{
           const group = Array.isArray(material) && geometry.groups.find(({start,count}) =>
@@ -500,7 +501,7 @@ model.traverseVisible(mesh => {
 if (!entries.length) throw new Error('Ascent has no collision meshes');
 staircaseSurfaces(entries);
 world = build(entries);
-if(map==='haven'){
+if(compactMovementTree){
   // Static decorations stay in the visual/source tree. Movement and support
   // queries traverse a smaller tree with the exact same collision triangles.
   const movementEntries=entries.filter(entry=>{
@@ -566,8 +567,8 @@ function supportBelow(x, z, top, bottom) {
   const reach = radius * .95;
   for (let i = 0; i < 8; i++) {
     const angle = i * Math.PI / 4;
-    const sx=map==='haven'?supportOffsets[i][0]:Math.cos(angle)*reach;
-    const sz=map==='haven'?supportOffsets[i][1]:Math.sin(angle)*reach;
+    const sx=compactMovementTree?supportOffsets[i][0]:Math.cos(angle)*reach;
+    const sz=compactMovementTree?supportOffsets[i][1]:Math.sin(angle)*reach;
     support = Math.max(support, surfaceBelow(x+sx,z+sz,top,bottom));
   }
   if(smoothFloorMap && !Number.isFinite(support) && globalThis.playableMaps.inside(map,x,z) && (map!=='pearl'||insidePearl(x,z))){
