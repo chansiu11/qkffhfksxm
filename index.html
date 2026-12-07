@@ -1738,10 +1738,13 @@
       measureGameViewport();
       const coarseDevice = matchMedia('(pointer: coarse)').matches;
       const renderer = new THREE.WebGLRenderer({ canvas, antialias: !coarseDevice, stencil: true, powerPreference: 'high-performance' });
+      // Keep the same high-resolution policy for every map. A 1x floor
+      // avoids the blurry sub-native canvas used by the old adaptive mode.
+      const preferredDpr=Math.max(1,Math.min(window.devicePixelRatio||1,2));
       const renderQuality = {
-        dpr: Math.min(window.devicePixelRatio || 1, coarseDevice ? 1.0 : 1.25),
-        max: Math.min(window.devicePixelRatio || 1, coarseDevice ? 1.2 : 1.5),
-        min: coarseDevice ? 0.50 : 0.65,
+        dpr: preferredDpr,
+        max: preferredDpr,
+        min: 1,
         frames: 0, lastAt: performance.now(), fastestFrame: 100, warmup: 0, goodPeriods: 0
       };
       renderer.outputEncoding = THREE.sRGBEncoding;
@@ -1933,7 +1936,7 @@
       async function prepareOnlineAscentMesh(map='ascent',layout=null) {
         if (!meshRequests.has(map)) meshRequests.set(map,(async () => {
           const [{ createAscentMeshWorld }, { withAscentGeometry, withLotusGeometry, withPearlGeometry, PEARL_MODEL_OFFSET, withHavenGeometry, HAVEN_MODEL_OFFSET, ASCENT_MODEL_OFFSET, ASCENT_STEP_HEIGHT }, { ascentGeometryQueries }, decoded] =
-            await Promise.all([import('./ascent-mesh-world.mjs?v=lotus-fast-material3'), import('./ascent-room-ground.mjs?v=lotus-plant-zones3'),
+            await Promise.all([import('./ascent-mesh-world.mjs?v=lotus-footprint4'), import('./ascent-room-ground.mjs?v=lotus-plant-zones3'),
               import('./ascent-geometry-queries.mjs'), import('./map-model-loader.mjs?v=lotus-texture1').then(loader=>loader.loadMapBuffer(map,true))]);
           const { scene } = await new Promise((ok, fail) => new THREE.GLTFLoader().parse(decoded, '', ok, fail));
           const world = createAscentMeshWorld(THREE, scene, { map, offset: map==='lotus'?[-60,0,0]:map==='pearl'?PEARL_MODEL_OFFSET:map==='haven'?HAVEN_MODEL_OFFSET:ASCENT_MODEL_OFFSET, radius: .38 });
@@ -2670,11 +2673,8 @@ window.setModeMaps=function(mode,select,wanted){
         activeMap = next;
         lotusRopeAttached=false;
         camera.far = next === 'pearl' ? 550 : 230;
-        // Lotus has textured architecture; cap its initial resolution and
-        // allow the adaptive renderer to reduce it further on slower GPUs.
-        renderQuality.max=Math.min(window.devicePixelRatio||1,next==='lotus'?(coarseDevice?.85:1.0):(coarseDevice?1.2:1.5));
-        renderQuality.min=next==='lotus'?.40:(coarseDevice?.50:.65);
-        const nextDpr=Math.max(renderQuality.min,Math.min(renderQuality.dpr,renderQuality.max));
+        // All maps share the same resolution limits.
+        const nextDpr=renderQuality.max;
         if(nextDpr!==renderQuality.dpr){
           renderQuality.dpr=nextDpr;
           renderer.setPixelRatio(nextDpr);
