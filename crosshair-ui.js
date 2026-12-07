@@ -9,10 +9,11 @@
   window.getGameNickname=()=>nickname;
   window.normalizeGameNickname=normalizeNickname;
   window.setGameNickname=value=>{
-    const next=normalizeNickname(value);
-    if(!next)return nickname;
+    const admin=window.gameBugReports?.isAdmin()===true;
+    const next=admin?'눈작은올챙이':normalizeNickname(value);
+    if(!next||(!admin&&next==='눈작은올챙이'))return nickname;
     nickname=next;
-    try{localStorage.setItem(NICKNAME_KEY,nickname);}catch(_){}
+    if(!admin)try{localStorage.setItem(NICKNAME_KEY,nickname);}catch(_){}
     const input=document.getElementById('player-nickname');
     if(input&&input.value!==nickname)input.value=nickname;
     window.dispatchEvent(new CustomEvent('game-nickname-changed',{detail:nickname}));

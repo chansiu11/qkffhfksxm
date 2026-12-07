@@ -63,6 +63,7 @@
     try{
       ({uid,api,db}=await warm());
       window.gameSocial?.connect({uid,api,db});
+      window.gameBugReports?.connect({uid,api,db});
       // A new connection record per page protects another tab from our disconnect.
       const connection=api.push(api.ref(db,'onlinePlayers/'+uid)).key;
       ownRef=api.ref(db,'onlinePlayers/'+uid+'/'+connection);
@@ -95,7 +96,7 @@
     warm().catch(()=>{});
     function accept(value){
       name=safeName(value);
-      if(!name)return false;
+      if(!name || (name==='눈작은올챙이'&&!window.gameBugReports?.isAdmin()))return false;
       window.setGameNickname?.(name);
       try{localStorage.setItem(consentKey,'1');}catch{}
       form.hidden=true;confirmed.hidden=false;confirmed.textContent='닉네임: '+name;
@@ -104,9 +105,18 @@
     if(accepted&&accept(input.value))return Promise.resolve();
     form.hidden=false;
     return new Promise(resolve=>{
-      form.addEventListener('submit',event=>{
+      form.addEventListener('submit',async event=>{
         event.preventDefault();
-        if(!accept(input.value)){input.setCustomValidity('게임 닉네임을 입력하세요.');input.reportValidity();return;}
+        const button=form.querySelector('button[type="submit"]');
+        if(button.disabled)return;
+        let value=input.value;
+        if(window.gameBugReports?.isCredential(value)){
+          button.disabled=true;input.value='';
+          try{await window.gameBugReports.login(value);value=window.getGameNickname();}
+          catch(error){input.setCustomValidity('관리자 인증 실패. Firebase 관리자 설정 또는 암호를 확인하세요.');input.reportValidity();return;}
+          finally{button.disabled=false;}
+        }
+        if(!accept(value)){input.setCustomValidity('사용 가능한 게임 닉네임을 입력하세요.');input.reportValidity();return;}
         resolve();
       });
       input.addEventListener('input',()=>input.setCustomValidity(''));
