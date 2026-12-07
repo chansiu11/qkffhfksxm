@@ -56,7 +56,7 @@ const leafMaterial = /^(?:Pot_M_PlantAlpha_|Grass_M_Cards|Grass_Clump_M_|Foliage
 const decorativeSurface=/^(?:Wires?_|Grass_(?:Small|Chunk|Clump|Cracks|Bundle)|AGRound_Grass|Gravel_Pebbles|Prop_(?:TileBroken|TileRubble|VinesTechCables|AtkPathARubble)|Shell_(?:AtlasCable|DefPathSewerGrass)|(?:Prop_|Decal_|GroundDetail_)?(?:SandPatch|SandScatter|SandDecal|LooseSand|SandPile)|Tech_RebelExposedCable)/i;
 const solidContainer=/crate|(?:^|_|[a-z])Box|container|sandbag/i;
  const smoothFloorMap=map==='ascent'||map==='haven'||map==='pearl'||map==='lotus';
- const compactMovementTree=map==='haven'||map==='pearl';
+ const compactMovementTree=map==='haven'||map==='pearl'||map==='lotus';
 function isFloorDecoration(mesh,bounds) {
   // GLTFLoader puts multi-material primitives below the named prop node.
   for(let node=mesh;node && node!==model;node=node.parent){
@@ -673,7 +673,12 @@ function resolveMovement(from, to, stepHeight = 0, capsuleHeight = height) {
 let visuals=null;
 if(render && map==='lotus'){
   const adjusted=new Set();
+  // The imported architecture is static; interactive doors and the breakable
+  // panel are independent scene objects. Keep the current local transforms
+  // without recomposing them for every rendered frame.
+  model.updateMatrixWorld(true);
   model.traverse(mesh=>{
+    mesh.matrixAutoUpdate=false;
     if(!mesh.isMesh)return;
     const mat=mesh.material;
     mat.side=T.DoubleSide;
