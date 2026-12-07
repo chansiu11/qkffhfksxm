@@ -1,3 +1,4 @@
+import {spreadGardenStarts} from './ai-garden-layout.mjs';
 import {createAmbientManager} from './ai-manager.mjs';
 import {createAmbientNPC} from './ai-ambient.mjs';
 import {buildNavigation} from './ai-pathfinding.mjs';
@@ -25,7 +26,7 @@ function avatar(color){
 }
 function setAgents(points){
  const palette=[0x5ed6bd,0xf0a65b,0x82a8ff];
- points.forEach((p,i)=>{const a=avatar(palette[i%palette.length]);stage.add(a.root);a.id='npc-'+i;manager.add(a.id,{graph,mesh,position:p,physics:window.GameMovement,seed:13+i*19});a.previous={...p};a.root.position.set(p.x,p.y,p.z);agents.push(a);});
+ points.forEach((p,i)=>{const a=avatar(palette[i%palette.length]);stage.add(a.root);a.id='npc-'+i;manager.add(a.id,{graph,mesh,position:p,physics:window.GameMovement,seed:13+i*19,initialRestMs:mode==='garden'?i*240:0});a.previous={...p};a.root.position.set(p.x,p.y,p.z);agents.push(a);});
 }
 function garden(){
  disposeStage();mode='garden';center={x:0,y:0,z:0};camera.position.set(9,11,12);camera.lookAt(0,0,0);
@@ -37,7 +38,7 @@ function garden(){
  mesh={surfaceBelow(x,z,top,bottom){return free(x,z)&&bottom<=0&&top>=0?0:NaN;},move(a,b){const n=Math.max(1,Math.ceil(Math.hypot(b.x-a.x,b.z-a.z)/.08));for(let i=1;i<=n;i++){if(!free(a.x+(b.x-a.x)*i/n,a.z+(b.z-a.z)*i/n))return {wall:true,position:a};}return {position:{...b}};}};
  const points=[{x:-4,y:.035,z:-4},{x:4,y:.035,z:-4},{x:4,y:.035,z:4}];
  graph=buildNavigation({mesh,seeds:points,bounds:{minX:-5.5,maxX:5.5,minZ:-5.5,maxZ:5.5}});
- const wanted=Number(count.value);const chosen=[];for(const p of [...points,...graph.nodes]){if(chosen.length>=wanted)break;if(chosen.every(q=>Math.hypot(p.x-q.x,p.z-q.z)>=1.2))chosen.push(p);}setAgents(chosen);count.disabled=false;status.textContent='테스트 정원 · 이동 그래프 '+graph.nodes.length+'개';
+ const wanted=Number(count.value);const chosen=spreadGardenStarts(graph.nodes.filter(n=>Math.abs(n.x)<=5&&Math.abs(n.z)<=5),wanted);setAgents(chosen);count.disabled=false;status.textContent='테스트 정원 · 이동 그래프 '+graph.nodes.length+'개';
 }
 async function actual(){
  if(busy)return;busy=true;load.disabled=reset.disabled=toggle.disabled=count.disabled=true;status.textContent='어센트 모델 불러오는 중…';

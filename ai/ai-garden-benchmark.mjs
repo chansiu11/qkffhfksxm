@@ -1,14 +1,17 @@
+import {spreadGardenStarts} from './ai-garden-layout.mjs';
 import {buildNavigation} from './ai-pathfinding.mjs';
 import {createAmbientNPC} from './ai-ambient.mjs';
 import {createAmbientManager} from './ai-manager.mjs';
 // Synthetic garden benchmark only; excludes WebGL, actual maps and networking.
-export function runGardenBenchmark({physics,count=12,steps=1500,now=()=>globalThis.performance?.now()??Date.now()}={}){
+export function runGardenBenchmark({physics,count=12,steps=1500,spread=false,stagger=0,now=()=>globalThis.performance?.now()??Date.now()}={}){
  if(![1,3,6,9,12].includes(count)||!Number.isInteger(steps)||steps<1||steps>10000)throw Error('invalid benchmark options');
  const mesh={surfaceBelow:(x,z,top,bottom)=>x>=0&&x<=8&&z>=0&&z<=8&&top>=0&&bottom<=0?0:NaN,move:(a,b)=>({position:{...b}})};
- const points=Array.from({length:count},(_,i)=>({x:1+(i%4)*2,y:.035,z:1+Math.floor(i/4)*2}));
+ let points=Array.from({length:count},(_,i)=>({x:1+(i%4)*2,y:.035,z:1+Math.floor(i/4)*2}));
  const graph=buildNavigation({mesh,seeds:points,bounds:{minX:0,maxX:8,minZ:0,maxZ:8}});
+ if(spread)points=spreadGardenStarts(graph.nodes.filter(n=>n.x>=.5&&n.x<=7.5&&n.z>=.5&&n.z<=7.5),count);
+ if(points.length!==count)throw Error('insufficient garden starts');
  const manager=createAmbientManager({createNPC:createAmbientNPC,maxAgents:12});
- points.forEach((position,i)=>manager.add(i,{graph,mesh,position,physics,seed:13+i*19}));
+ points.forEach((position,i)=>manager.add(i,{graph,mesh,position,physics,seed:13+i*19,initialRestMs:i*stagger}));
  let minSpacing=Infinity,maxStepDistance=0,outOfBounds=0,tickMs=0,peakTickMs=0;
  let previous=points.map(p=>({...p}));
  for(let k=0;k<steps;k++){

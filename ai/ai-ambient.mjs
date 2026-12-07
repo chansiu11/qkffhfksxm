@@ -6,11 +6,11 @@ import {createPersonality,createMovementMemory} from './ai-character.mjs';
 // Ambient NPC only: visits nearby leisure waypoints and pauses.
 // No player observations or competitive-game actions are inputs.
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
-export function createAmbientNPC({graph,mesh,position,physics,seed=1}){
+export function createAmbientNPC({graph,mesh,position,physics,seed=1,initialRestMs=0}){
  if(!Array.isArray(graph?.nodes)||!graph.nodes.length||graph.truncated)throw Error('complete local navigation graph required');
  const personality=createPersonality(seed),memory=createMovementMemory(),diagnostics=createRestDiagnostics();
  const walker=createWalker({position,physics,maxSpeed:1.8*personality.pace,turnSpeed:personality.turnRate});
- let s=seed>>>0,clock=0,nextDecision=0,goal=null,mode='rest';
+ let s=seed>>>0,clock=0,nextDecision=Math.max(0,Math.min(4000,Number.isFinite(initialRestMs)?initialRestMs:0)),goal=null,mode='rest';
  const rand=()=>{s=(Math.imul(s,1664525)+1013904223)>>>0;return s/4294967296;};
  const pause=()=>{walker.setPath([]);goal=null;mode='rest';nextDecision=clock+diagnostics.restDelay(450+personality.patience*1200+rand()*450);};
  function choose(){
