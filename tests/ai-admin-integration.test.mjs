@@ -7,7 +7,7 @@ import {mountAdminAI} from '../ai/ai-admin-ui.mjs';
 import {handleTrainingMessage} from '../ai/ai-training-worker.mjs';
 import {loadLocalModel} from '../ai/ai-model-store.mjs';
 const settle=()=>new Promise(resolve=>setImmediate(resolve));
-function fixture({publish}={}){
+function fixture({publish,load}={}){
  let admin=false,section,listener,workers=[];
  const elements=new Map(),data=new Map();
  function node(){return {disabled:false,value:'',textContent:'',getContext:()=>null,click(){this.onclick?.();}};}
@@ -15,7 +15,7 @@ function fixture({publish}={}){
  const doc={querySelector:()=>host,getElementById:()=>section,createElement(){const n=node();n.querySelector=s=>{if(!elements.has(s))elements.set(s,node());return elements.get(s);};return n;},addEventListener(_,fn){listener=fn;}};
  const storage={setItem:(k,v)=>data.set(k,v),getItem:k=>data.get(k)??null,removeItem:k=>data.delete(k)};
  class WorkerClass{constructor(){workers.push(this);}postMessage(data){this.request=data;}terminate(){this.terminated=true;}complete(){(this.request.episodes===undefined?handleTrainingMessage:handlePointsTraining)(this.request,data=>this.onmessage?.({data}));}}
- const timers=new Map();let timerId=0;const opts={doc,win:{gameBugReports:{isAdmin:()=>admin,...(publish?{publishAIModel:publish}:{})}},WorkerClass,storage:()=>storage,workerUrl:'test-worker',schedule:(fn,ms)=>{const id=++timerId;timers.set(id,{fn,ms});return id;},cancelSchedule:id=>timers.delete(id)};
+ const timers=new Map();let timerId=0;const opts={doc,win:{gameBugReports:{isAdmin:()=>admin,...(publish?{publishAIModel:publish}:{}),...(load?{loadAIModel:load}:{})}},WorkerClass,storage:()=>storage,workerUrl:'test-worker',schedule:(fn,ms)=>{const id=++timerId;timers.set(id,{fn,ms});return id;},cancelSchedule:id=>timers.delete(id)};
  mountAdminAI(opts);
  return {q:s=>section.querySelector(s),section,storage,workers,timers,runNext(){const entry=[...timers].find(([,t])=>t.ms===1000);if(entry){timers.delete(entry[0]);entry[1].fn();}},grant(v){admin=v;listener();},remount:()=>mountAdminAI(opts)};
 }
@@ -81,3 +81,6 @@ test('save confirmation timeout stops loop even if cloud writes never resolve',a
  assert.match(f.q('[role=status]').textContent,/자동 저장 미완료/);assert.equal(f.timers.size,0);assert.equal(f.q('[data-start]').disabled,false);
  for(const resolve of requests)resolve();await settle();assert.equal(f.workers.length,0);
 });
+
+test('read-only cloud check verifies saved model and reports absent slots',async()=>{const m=trainWalkCurve({epochs:5});const calls=[];const f=fixture({load:async(kind,slot)=>{calls.push([kind,slot]);return kind==='walking'&&slot==='latest'?m:null;}});f.grant(true);f.storage.setItem('ambient-walk-curve-v1',JSON.stringify(m));f.q('[data-cloud-check]').click();await settle();assert.equal(calls.length,4);assert.match(f.q('[data-cloud-check-result]').textContent,/걷기 최신: 읽기 및 형식 검증 성공 · 5회 · 기기와 일치/);assert.match(f.q('[data-cloud-check-result]').textContent,/포인트 최고: 서버 모델 없음/);assert.equal(f.workers.length,0);});
+test('cloud check ignores stale response after logout',async()=>{const requests=[];const f=fixture({load:()=>new Promise(resolve=>requests.push(resolve))});f.grant(true);f.q('[data-cloud-check]').click();f.grant(false);for(const resolve of requests)resolve(null);await settle();assert.equal(f.q('[data-cloud-check-result]').textContent,'');assert.equal(f.section.hidden,true);});

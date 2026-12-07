@@ -109,3 +109,7 @@ Run 47837505987 passed all browser checks and 95 of 96 unit tests; the failed as
 ## Long-running lifecycle hardening
 
 Run 47839822715 for `215a7180` passed 99/99 unit tests, 25/25 garden cases and all browser smoke checks. The follow-up adds a session confirmed-cycle counter, cancellation of pending checkpoint confirmation waiters on stop/logout/timeout, and a multi-cycle integration test with actual synthetic worker handlers and a mock cloud adapter. A simulated nonresponding save also exercises the timeout path. The models remain bounded, and each completed worker is terminated. This is a lifecycle test, not a measured long-duration heap profile or live Firebase test. New checks must be run independently.
+
+## Deployment acceptance check
+
+Run 47840863667 (`429db7bf`) passed 102/102 unit tests, 25/25 synthetic garden cases and all browser smoke checks, including three complete repeat cycles and simulated save timeout. Added a read-only administrator button to check all four cloud model slots and compare validated model contents against local copies without overwriting either. Differences can also reflect a newer model from a different device; they are not proof of corruption. After deployment, sign in, run the independent studies, stop after a confirmed cycle, click Firebase 저장 상태 검증 and check all four read results. Live Firebase access is not verified by the GitHub mock adapter; browser heap profiling over an extended session remains a separate check. No new Firebase rules are required.
