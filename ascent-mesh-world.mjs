@@ -193,11 +193,21 @@ function isPearlLightEffect(mesh) {
   for(let node=mesh;node&&node!==model;node=node.parent){if(effect.test(node.name))return true;}
   return isMapLightEffect(mesh);
 }
+// The optimized Pearl export represents several transparent effect surfaces
+// as opaque pure red. Hide only those known effect materials, not red props.
+function isPearlRedOverlay(mesh) {
+  const overlay=/^(?:Water_M0_Sewer(?:StoneA|TileA|_Edge)_MI_(?:NV|V)|Water_M3_MI_V|M_Pitt_(?:Sewer_Splashes_(?:Top|Bottom)_SpriteStack_V|Fountain_SpriteStack_V)|DamageCracks_M0_B_MI_(?:NV|V)|Rift_Bombsite_plane_NV|Mat_bomb_marking_B_Inst_NV|TerrariumMister_M_Inst3_NV)$/i;
+  const materials=Array.isArray(mesh.material)?mesh.material:[mesh.material];
+  return materials.length>0 && materials.every(mat=>{
+    const c=mat?.color;
+    return overlay.test(mat?.name??'') && c && c.r>.9 && c.g<.06 && c.b<.06;
+  });
+}
 function renderBatches(entries) {
   const buckets = new Map();
   for (const entry of entries) {
     const {center, mesh} = entry;
-    if (isMapLightEffect(mesh)) continue;
+    if (isMapLightEffect(mesh) || (map==='pearl' && isPearlRedOverlay(mesh))) continue;
     const key = [center.x, center.y, center.z].map(value => Math.floor(value / 18)).join(',');
     if (!buckets.has(key)) buckets.set(key, []);
     buckets.get(key).push(mesh);
