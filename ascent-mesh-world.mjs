@@ -584,7 +584,19 @@ function lotusFootprintSupport(x,z,top,bottom){
   },true);
   return result;
 }
-function supportBelow(x, z, top, bottom) {
+const lotusSupportCache=new Map();
+function supportBelow(x,z,top,bottom){
+  if(map!=='lotus')return computeSupportBelow(x,z,top,bottom);
+  // The map collision geometry is static. Cache only exact queries, so
+  // stationary players reuse results without quantizing collision positions.
+  const key=x+':'+z+':'+top+':'+bottom;
+  if(lotusSupportCache.has(key))return lotusSupportCache.get(key);
+  const result=computeSupportBelow(x,z,top,bottom);
+  if(lotusSupportCache.size>=512)lotusSupportCache.clear();
+  lotusSupportCache.set(key,result);
+  return result;
+}
+function computeSupportBelow(x, z, top, bottom) {
   let support=map==='lotus'?lotusFootprintSupport(x,z,top,bottom):surfaceBelow(x,z,top,bottom);
   const reach=radius*.95;
   if(map!=='lotus')for(let i=0;i<8;i++){
@@ -715,7 +727,9 @@ function lotusVisualBatches(){
   }
   const addSingle=mesh=>{
     const copy=mesh.clone(false);
-    copy.geometry=mesh.geometry.clone();
+    // A standalone visual never mutates its source geometry.
+    // Share immutable buffers rather than duplicate them on the CPU.
+    copy.geometry=mesh.geometry;
     copy.material=fastMaterial(mesh.material);
     copy.castShadow=false;copy.receiveShadow=false;
     copy.matrix.copy(mesh.matrixWorld);
@@ -726,7 +740,9 @@ function lotusVisualBatches(){
     if(!mesh.isMesh||isMapLightEffect(mesh))return;
     const g=mesh.geometry,m=mesh.material;
     if(!g||!m)return;
-    const keys=Object.keys(g.attributes).sort();
+    // Basic materials do not consume normal or tangent attributes. Do
+    // not upload these unused attributes in combined visual meshes.
+    const keys=Object.keys(g.attributes).filter(k=>k!=='normal'&&k!=='tangent').sort();
     const compatible=!Array.isArray(m)&&!m.transparent&&!mesh.isSkinnedMesh&&!mesh.isInstancedMesh&&
       mesh.matrixWorld.determinant()>0&&g.attributes.position&&
       !Object.keys(g.morphAttributes||{}).length&&
@@ -742,7 +758,7 @@ function lotusVisualBatches(){
   });
   function merge(meshes){
     if(meshes.length===1){addSingle(meshes[0]);return;}
-    const first=meshes[0], attrs=first.geometry.attributes;
+    const first=meshes[0], attrs=Object.fromEntries(Object.entries(first.geometry.attributes).filter(([k])=>k!=='normal'&&k!=='tangent'));
     const vertexCount=meshes.reduce((n,m)=>n+m.geometry.attributes.position.count,0);
     const indexCount=meshes.reduce((n,m)=>n+(m.geometry.index?.count??m.geometry.attributes.position.count),0);
     const out=new T.BufferGeometry(),arrays={};
