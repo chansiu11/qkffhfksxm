@@ -1,0 +1,6 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createTrainingCoordinator,trainingSummary} from '../ai/ai-training-coordinator.mjs';
+test('one job at a time and stale lease ignored',()=>{const c=createTrainingCoordinator();const a=c.acquire('walking',20);assert.equal(c.acquire('abstractStrategy',100),null);c.progress(a,9);assert.equal(c.snapshot().tasks.walking.completed,9);c.finish(a,'stopped');const b=c.acquire('abstractStrategy',100);assert.equal(c.finish(a),false);assert.equal(c.snapshot().active,'abstractStrategy');c.finish(b);assert.equal(c.snapshot().tasks.abstractStrategy.completed,100);});
+test('model and cloud summaries are independent of jobs',()=>{const c=createTrainingCoordinator();c.model('walking',{version:1,iterations:12,score:.01});c.storage('walking','saved');assert.match(trainingSummary(c.snapshot()),/v1 \/ 12회/);assert.equal(c.snapshot().tasks.abstractStrategy.modelVersion,null);});
+test('cancel and reset clear state and reject stale messages',()=>{const c=createTrainingCoordinator();const a=c.acquire('abstractStrategy',100);c.cancel('abstractStrategy');assert.equal(c.progress(a,10),false);const b=c.acquire('walking',10);c.reset();assert.equal(c.finish(b),false);assert.equal(c.snapshot().active,null);assert.throws(()=>c.acquire('walking',501));});
