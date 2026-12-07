@@ -1,6 +1,6 @@
 // Standalone animation study. This only changes a drawing's visual pose.
 export function createCurveStudy(points){
- if(!Array.isArray(points)||points.length<2||points.length>201||!points.every(p=>Number.isFinite(p.prediction)))throw Error('invalid curve');
+ if(!Array.isArray(points)||points.length<2||points.length>201||!Array.from(points).every(p=>p&&Number.isFinite(p.prediction)))throw Error('invalid curve');
  const values=points.map(p=>Math.max(0,Math.min(1,p.prediction)));
  return function sample(t){
   const x=Math.max(0,Math.min(1,Number.isFinite(t)?t:0)),i=x*(values.length-1),a=Math.floor(i),b=Math.min(a+1,values.length-1);

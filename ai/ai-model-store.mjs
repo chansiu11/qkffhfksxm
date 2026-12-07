@@ -1,12 +1,13 @@
 // Only the educational synthetic walking-curve model is accepted.
 export const MODEL_KEY='ambient-walk-curve-v1';
 export function validateWalkModel(m){
+ const dense=(a,n,p)=>Array.isArray(a)&&a.length===n&&Array.from(a).every(p);
  const layers=[1,8,8,1],number=v=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<=1000,loss=v=>number(v)&&v>=0;
  if(!m||m.version!==1||m.kind!=='synthetic-walk-curve'||!Array.isArray(m.layers)||m.layers.length!==4||!layers.every((v,i)=>v===m.layers[i]))throw Error('지원하지 않는 모델');
  if(!Array.isArray(m.weights)||m.weights.length!==3||!Array.isArray(m.biases)||m.biases.length!==3)throw Error('잘못된 모델 구조');
  for(let i=0;i<3;i++){
-  if(!Array.isArray(m.weights[i])||m.weights[i].length!==layers[i+1]||!m.weights[i].every(row=>Array.isArray(row)&&row.length===layers[i]&&row.every(number)))throw Error('잘못된 가중치');
-  if(!Array.isArray(m.biases[i])||m.biases[i].length!==layers[i+1]||!m.biases[i].every(number))throw Error('잘못된 편향');
+  if(!dense(m.weights[i],layers[i+1],row=>dense(row,layers[i],number)))throw Error('잘못된 가중치');
+  if(!dense(m.biases[i],layers[i+1],number))throw Error('잘못된 편향');
  }
  if(!loss(m.initialLoss)||!loss(m.finalLoss)||!Array.isArray(m.history)||m.history.length<1||m.history.length>101)throw Error('잘못된 학습 기록');
  let last=0;
