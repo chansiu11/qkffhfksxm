@@ -755,6 +755,10 @@
             <span>그림자 효과</span><input id="graphics-shadows" type="checkbox" class="w-5 h-5 accent-[#38e2c7]">
           </label>
           <small class="block mt-1 text-slate-300">끄면 FPS 향상에 도움이 됩니다. 변경 즉시 적용됩니다.</small>
+          <label for="graphics-enemy-outline" class="flex items-center justify-between gap-3 mt-4">
+            <span>상대 외곽선 색상</span><span class="flex items-center gap-2"><span id="enemy-outline-swatch" aria-hidden="true" class="inline-block w-5 h-5 rounded-sm border border-white/40" style="background:#ffda42"></span><select id="graphics-enemy-outline" class="bg-[#0b131d] border border-white/25 p-2 text-white"><option value="red">빨간색</option><option value="yellow" selected>노란색</option><option value="purple">보라색</option></select></span>
+          </label>
+          <small class="block mt-1 text-slate-300">선택 즉시 적용되며 다음 접속에도 유지됩니다.</small>
         </div>
       </div>
       <div class="mb-5 border-t border-white/20 pt-3 text-white">
@@ -4978,8 +4982,15 @@ window.setModeMaps=function(mode,select,wanted){
           mat.stencilZPass=THREE.ReplaceStencilOp;
         }
       }
+      const enemyOutlineColors=Object.freeze({red:0xff4655,yellow:0xffda42,purple:0xc06bff});
+      const enemyOutlineSelect=document.getElementById('graphics-enemy-outline');
+      let enemyOutlineChoice='yellow';
+      try{
+        const saved=localStorage.getItem('graphics-enemy-outline-v1');
+        if(Object.hasOwn(enemyOutlineColors,saved))enemyOutlineChoice=saved;
+      }catch{}
       const enemyOutlineStyle={
-        color:0xffda42, side:THREE.BackSide, depthTest:true, depthWrite:false,
+        color:enemyOutlineColors[enemyOutlineChoice], side:THREE.BackSide, depthTest:true, depthWrite:false,
         // Render after avatar surfaces, including transparent accessories.
         transparent:true, opacity:1,
         stencilWrite:true, stencilRef:1, stencilFuncMask:1, stencilWriteMask:0,
@@ -4988,13 +4999,28 @@ window.setModeMaps=function(mode,select,wanted){
         stencilZPass:THREE.KeepStencilOp
       };
       const enemyOutlineMaterial=new THREE.MeshBasicMaterial({...enemyOutlineStyle,fog:false});
+      const fallbackEnemyOutlineMaterial=new THREE.MeshBasicMaterial({...enemyOutlineStyle,fog:false});
+      enemyOutlineSelect.value=enemyOutlineChoice;
+      function applyEnemyOutlineColor(){
+        const key=enemyOutlineSelect.value;
+        if(!Object.hasOwn(enemyOutlineColors,key))return;
+        enemyOutlineChoice=key;
+        const color=enemyOutlineColors[key];
+        enemyOutlineStyle.color=color;
+        enemyOutlineMaterial.color.setHex(color);
+        fallbackEnemyOutlineMaterial.color.setHex(color);
+        document.getElementById('enemy-outline-swatch').style.backgroundColor='#'+color.toString(16).padStart(6,'0');
+        try{localStorage.setItem('graphics-enemy-outline-v1',key);}catch{}
+      }
+      enemyOutlineSelect.addEventListener('change',applyEnemyOutlineColor);
+      applyEnemyOutlineColor();
       enemyOutlineMaterial.skinning=true;
       enemyOutlineMaterial.onBeforeCompile=shader=>{
         shader.vertexShader=shader.vertexShader.replace('#include <project_vertex>',`
           #include <beginnormal_vertex>
           #include <skinnormal_vertex>
           vec4 mvPosition=modelViewMatrix*vec4(transformed,1.0);
-          mvPosition.xyz+=normalize(normalMatrix*objectNormal)*.012;
+          mvPosition.xyz+=normalize(normalMatrix*objectNormal)*.018;
           gl_Position=projectionMatrix*mvPosition;
         `);
       };
@@ -5287,13 +5313,13 @@ window.setModeMaps=function(mode,select,wanted){
           return mesh;
         });
 
-        // Yellow silhouette on opponents; occluded by world geometry (no wall hack).
+        // Configurable silhouette on opponents; still occluded by world geometry.
         const outlineParts = [];
-        const rimMat = new THREE.MeshBasicMaterial(enemyOutlineStyle);
+        const rimMat = fallbackEnemyOutlineMaterial;
         for (const mesh of hitMeshes) {
           markAvatarOutlineInterior(mesh.material);
           const rim = new THREE.Mesh(mesh.geometry, rimMat);
-          rim.scale.set(1.15, 1.10, 1.19);
+          rim.scale.set(1.22, 1.15, 1.28);
           rim.renderOrder=1;
           mesh.add(rim);
           outlineParts.push(rim);
