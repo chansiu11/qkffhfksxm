@@ -795,11 +795,76 @@ function lotusVisualBatches(){
   group.updateMatrixWorld(true);
   return group;
 }
+// Recover the inner edge of a projected site-outline strip. Weld vertices
+// in X/Z so separate GLTF primitives and duplicated UV vertices share edges.
+function outlineRing(faces,center){
+  const points=new Map(),edges=new Map(),seen=new Set();
+  const id=p=>{const k=Math.round(p[0]*200)+','+Math.round(p[1]*200);if(!points.has(k))points.set(k,p);return k;};
+  const area=p=>Math.abs(p.reduce((n,a,i)=>{const b=p[(i+1)%p.length];return n+a[0]*b[1]-b[0]*a[1];},0)/2);
+  const contains=(p,x,z)=>{let inPoly=false;for(let i=0,j=p.length-1;i<p.length;j=i++){const a=p[i],b=p[j];if((a[1]>z)!==(b[1]>z)&&x<(b[0]-a[0])*(z-a[1])/(b[1]-a[1])+a[0])inPoly=!inPoly;}return inPoly;};
+  for(const face of faces){
+    if(area(face)<.00001)continue;
+    const ids=face.map(id),key=ids.slice().sort().join('|');
+    if(new Set(ids).size!==3||seen.has(key))continue;
+    seen.add(key);
+    for(let i=0;i<3;i++){const a=ids[i],b=ids[(i+1)%3],k=a<b?a+'|'+b:b+'|'+a;
+      const e=edges.get(k);if(e)e.count++;else edges.set(k,{a,b,count:1});}
+  }
+  const adj=new Map(),add=(a,b)=>{if(!adj.has(a))adj.set(a,new Set());adj.get(a).add(b);};
+  for(const {a,b,count} of edges.values())if(count===1){add(a,b);add(b,a);}
+  const loops=[],visited=new Set();
+  for(const [start,neighbors] of adj){
+    if(visited.has(start)||neighbors.size!==2)continue;
+    const ring=[];let prev=null,cur=start,closed=false;
+    for(let i=0;i<=adj.size;i++){
+      if(cur===start&&ring.length){closed=true;break;}
+      if(visited.has(cur)||adj.get(cur)?.size!==2)break;
+      visited.add(cur);ring.push(points.get(cur));
+      const next=[...adj.get(cur)].find(v=>v!==prev);prev=cur;cur=next;
+    }
+    if(closed&&ring.length>=3&&area(ring)>=4&&area(ring)<=700)loops.push(ring);
+  }
+  const candidates=loops.filter(p=>contains(p,center[0],center[1])).sort((a,b)=>area(a)-area(b));
+  // Nested outer/inner loops describe the painted strip; the inner edge
+  // is the allowed region, not the outside edge of the paint.
+  if(candidates.length)return candidates[0];
+  const near=loops.map(p=>({p,d:Math.hypot(p.reduce((n,a)=>n+a[0],0)/p.length-center[0],p.reduce((n,a)=>n+a[1],0)/p.length-center[1])})).filter(q=>q.d<12).sort((a,b)=>a.d-b.d||area(b.p)-area(a.p));
+  return near[0]?.p??null;
+}
+function lotusModelPlant(sites){
+  if(map!=='lotus')return {};
+  const groups=Object.fromEntries(Object.keys(sites).map(k=>[k,[]]));
+  const marker=/bomb[_ .-]?site[_ .-]?outline|bomb[_ .-]?marking|plant[_ .-]?(?:zone|area|outline)|site[_ .-]?boundary/i;
+  const temp=new T.Triangle();
+  model.traverse(mesh=>{
+    if(!mesh.isMesh||!mesh.geometry?.attributes.position)return;
+    let named=false;
+    for(let node=mesh;node&&node!==model;node=node.parent)if(marker.test(node.name??'')){named=true;break;}
+    const materials=Array.isArray(mesh.material)?mesh.material:[mesh.material];
+    if(!named&&!materials.some(m=>marker.test(m?.name??'')))return;
+    const g=mesh.geometry,count=g.index?.count??g.attributes.position.count;
+    for(let i=0;i+2<count;i+=3){
+      if(!named&&materials.length>1){const group=g.groups.find(q=>i>=q.start&&i<q.start+q.count);if(!marker.test(materials[group?.materialIndex]?.name??''))continue;}
+      readTriangle(g,i,temp);
+      for(const p of [temp.a,temp.b,temp.c])p.applyMatrix4(mesh.matrixWorld);
+      if(Math.abs(temp.getNormal(v()).y)<.65)continue;
+      const x=(temp.a.x+temp.b.x+temp.c.x)/3,z=(temp.a.z+temp.b.z+temp.c.z)/3;
+      const site=Object.entries(sites).map(([name,[sx,sz]])=>({name,d:Math.hypot(sx-x,sz-z)})).sort((a,b)=>a.d-b.d)[0];
+      if(site&&site.d<30)groups[site.name].push([temp.a,temp.b,temp.c].map(p=>[p.x,p.z]));
+    }
+  });
+  const result={};
+  for(const [name,faces] of Object.entries(groups)){
+    const ring=outlineRing(faces,sites[name]);
+    if(ring)result[name]=ring;
+  }
+  return result;
+}
 let visuals=null;
 if(render && map==='lotus'){
   model.updateMatrixWorld(true);
   model.traverse(node=>{node.matrixAutoUpdate=false;});
   visuals=lotusVisualBatches();
 }else if(render)visuals=renderBatches(entries);
-return { hitDistance, resolveMovement, collisionMeshCount: entries.length, resolve, canStand, surfaceBelow, supportBelow, visuals };
+return { hitDistance, resolveMovement, collisionMeshCount: entries.length, resolve, canStand, surfaceBelow, supportBelow, lotusModelPlant, visuals };
 }
