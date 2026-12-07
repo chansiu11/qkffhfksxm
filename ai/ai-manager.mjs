@@ -16,7 +16,16 @@ export function createAmbientManager({createNPC,maxAgents=12,step=.02,maxSteps=5
   acc+=dt;const available=Math.floor((acc+1e-9)/step),count=Math.min(maxSteps,available);
   if(available>maxSteps)dropped+=(available-maxSteps)*step;
   acc=Math.max(0,acc-available*step);
-  for(let i=0;i<count;i++){for(const entry of agents.values())entry.state=entry.npc.tick(step);elapsed+=step;}
+  for(let i=0;i<count;i++){
+   // Rotate update order so the same mannequin does not always go first.
+   const entries=[...agents.values()],offset=entries.length?Math.round(elapsed/step)%entries.length:0;
+   for(let j=0;j<entries.length;j++){
+    const entry=entries[(j+offset)%entries.length];
+    const neighbors=entries.filter(e=>e!==entry&&e.state.position).map(e=>e.state.position);
+    entry.state=entry.npc.tick(step,neighbors);
+   }
+   elapsed+=step;
+  }
   return count;
  }
  function snapshot(id){return agents.get(id)?.state;}

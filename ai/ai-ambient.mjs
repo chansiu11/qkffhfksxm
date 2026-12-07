@@ -1,3 +1,4 @@
+import {personalSpaceMesh} from './ai-personal-space.mjs';
 import {findPath} from './ai-pathfinding.mjs';
 import {createWalker} from './ai-movement.mjs';
 import {createPersonality,createMovementMemory} from './ai-character.mjs';
@@ -39,12 +40,16 @@ export function createAmbientNPC({graph,mesh,position,physics,seed=1}){
   }
   pause();
  }
- function tick(dt){
+ function tick(dt,neighbors=[]){
   if(!Number.isFinite(dt)||dt<=0)return snapshot();
   dt=Math.min(dt,.05);clock+=dt*1000;
   if(mode==='rest'&&clock>=nextDecision)choose();
   if(mode==='walk'){
-   walker.tick(dt,mesh);
+   let yielded=false;
+   const local=personalSpaceMesh(mesh,neighbors);
+   const adapter={surfaceBelow:local.surfaceBelow,move(...args){const hit=local.move(...args);yielded||=!!hit?.personalSpace;return hit;}};
+   walker.tick(dt,adapter);
+   if(yielded){pause();nextDecision=clock+250+rand()*650;return snapshot();}
    if(walker.state.status==='arrived'){memory.remember('visited',walker.state.position,clock);pause();}
    else if(walker.state.status==='blocked'){memory.remember('blocked',goal||walker.state.position,clock);pause();}
   }
