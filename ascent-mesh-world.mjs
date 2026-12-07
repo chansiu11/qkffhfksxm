@@ -1,5 +1,5 @@
 import './playable-maps.js';
-import {clipPearlExit} from './pearl-editor-floor.mjs';
+import {clipPearlExit,insidePearl} from './pearl-editor-floor.mjs';
 // Runtime for the optimized Ascent glTF geometry.
 export function createAscentMeshWorld(T, model, { radius = .32, height = 1.72, offset = [0, 0, 0], render = true, map } = {}) {
 const v = (x, y, z) => new T.Vector3(x, y, z);
@@ -185,6 +185,13 @@ function surfaceBelow(x, z, top, bottom) {
 function isMapLightEffect(mesh) {
   const effect = /lightshaft|lightcone|conelight|godray|sunray|lensflare|spotlightsprite|glowring|innerglow|(?:^|_)glow(?:_|$)|_spotlight_\d/i;
   return effect.test(mesh.name) || effect.test(mesh.material?.name || '') || /^Mat_Emissive_/i.test(mesh.material?.name || '');
+}
+function isPearlLightEffect(mesh) {
+  const effect=/(?:light[_ .-]?shaft|light[_ .-]?cone|cone[_ .-]?light|god[_ .-]?ray|sun[_ .-]?ray|lens[_ .-]?flare|sprite[_ .-]?glow|glow[_ .-]?sprite|lampcluster[_ .-]?glow|stringlights[_ .-]?glow|(?:^|_)glow(?:_|$)|light[_ .-]?beam|light[_ .-]?halo)/i;
+  const materials=Array.isArray(mesh.material)?mesh.material:[mesh.material];
+  if(materials.length && materials.every(m=>effect.test(m?.name??'')))return true;
+  for(let node=mesh;node&&node!==model;node=node.parent){if(effect.test(node.name))return true;}
+  return isMapLightEffect(mesh);
 }
 function renderBatches(entries) {
   const buckets = new Map();
@@ -425,8 +432,8 @@ model.traverseVisible(mesh => {
   if (!mesh.isMesh || !mesh.geometry.attributes.position) return;
   if (/^(shared_SkyDome|Skybox_|ABombsite_0_KingdomDoorRollUp|Vista_|LightBlocker_|Sunray_|SM_Pitt_Water_|SM_Pitt_Dome_Glass)/i.test(mesh.name)) return;
   if(map==='pearl'){
-    const glow=/^M_Pitt_(?:Conelight_SpriteGlow|LampCluster_Glow|StringLights_Glow)/i.test(mesh.material?.name??'');
-    if(glow && box().setFromObject(mesh).distanceToPoint(v(29,4,48))<28)return;
+    // Decorative light volumes must be absent from both batches and collision BVH.
+    if(isPearlLightEffect(mesh))return;
     recessPearlDoor(mesh);
   }
   const { geometry, matrixWorld } = mesh;
@@ -507,6 +514,23 @@ function canStand(position) {
   const hit = resolve(probe, height);
   return !hit.ceiling && !hit.wall && probe.distanceTo(position) < .025;
 }
+function clipMovementBoundary(before, candidate, capsuleHeight) {
+  if(map!=='pearl')return globalThis.playableMaps.clip(map,before,candidate);
+  const perimeterHit=clipPearlExit(before,candidate);
+  // A top-down mask cannot represent a low passage beneath another surface.
+  // Only allow its local mismatch inside the Pearl perimeter, on supported
+  // geometry with a clear crouching capsule and an actual overhead obstruction.
+  if(capsuleHeight<height && !perimeterHit && insidePearl(before.x,before.z) && insidePearl(candidate.x,candidate.z) &&
+     !globalThis.playableMaps.inside(map,candidate.x,candidate.z)) {
+    const floorY=surfaceBelow(candidate.x,candidate.z,candidate.y+.08,candidate.y-.22);
+    if(Number.isFinite(floorY)) {
+      const crouchProbe=candidate.clone(), standProbe=candidate.clone();
+      const crouchHit=resolve(crouchProbe,capsuleHeight), standHit=resolve(standProbe,height);
+      if(!crouchHit.wall && !crouchHit.ceiling && crouchProbe.distanceTo(candidate)<.025 && standHit.ceiling)return false;
+    }
+  }
+  return globalThis.playableMaps.clip(map,before,candidate)||perimeterHit;
+}
 function resolveMovement(from, to, stepHeight = 0, capsuleHeight = height) {
   const position = from.clone();
   const steps = Math.max(1, Math.ceil(from.distanceTo(to) / (radius * .3)));
@@ -526,8 +550,7 @@ function resolveMovement(from, to, stepHeight = 0, capsuleHeight = height) {
         const hit = resolve(raised, capsuleHeight);
         if (!hit.wall && !hit.ceiling && raised.y <= top+.001 &&
             Math.hypot(raised.x-target.x,raised.z-target.z)<.02) {
-          if(map==='pearl')wall=clipPearlExit(before,raised)||wall;
-    wall=globalThis.playableMaps.clip(map,before,raised)||wall;
+          wall=clipMovementBoundary(before,raised,capsuleHeight)||wall;
           position.copy(raised);
           floor = true;
           continue;
@@ -540,8 +563,7 @@ function resolveMovement(from, to, stepHeight = 0, capsuleHeight = height) {
       position.copy(before);
       hit.wall = true;
     }
-    if(map==='pearl')wall=clipPearlExit(before,position)||wall;
-    wall=globalThis.playableMaps.clip(map,before,position)||wall;
+    wall=clipMovementBoundary(before,position,capsuleHeight)||wall;
     floor ||= hit.floor;
     wall ||= hit.wall;
     ceiling ||= hit.ceiling;
