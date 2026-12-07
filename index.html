@@ -37,7 +37,7 @@
   <script src="lotus-doors.js?v=rotation-audio3"></script>
   <script src="config.js?v=lotus-map2"></script>
   <script src="firebase-peer.js?v=single-accept3"></script>
-  <script src="game-social.js?v=single-accept3" defer></script>
+  <script src="game-social.js?v=instant-join-request4" defer></script>
   <script src="bug-reports.js?v=admin-diagnostics4" defer></script>
   <script type="module" src="./ai/ai-visual-pace.mjs?v=1"></script>
   <script src="online-presence.js?v=admin-login3" defer></script>
@@ -1240,7 +1240,7 @@
   <div id="social-dialog" class="social-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="social-title">
     <div class="social-card"><header><strong id="social-title">플레이어</strong><button type="button" id="social-close">닫기 ×</button></header>
       <p id="social-status" role="status"></p>
-      <div id="social-actions"><button type="button" id="social-request">채팅 요청</button><button type="button" id="social-room">방 참가 요청</button><button type="button" id="social-block">차단</button></div>
+      <div id="social-actions"><button type="button" id="social-request">채팅 요청</button><button type="button" id="social-room" aria-describedby="social-join-consent">방 참가 요청</button><button type="button" id="social-block">차단</button></div><p id="social-join-consent" style="font-size:12px;line-height:1.45;margin:4px 0 8px;color:#b5c2ce" hidden>실제로 아는 친구에게만 요청하세요. 참가 요청 버튼을 누르면 P2P 연결에 동의하며, 방장이 수락하면 자동 입장하고 네트워크 주소가 공유될 수 있습니다.</p>
       <section id="social-pending" hidden><p id="social-pending-text"></p><button type="button" id="social-accept">수락</button><button type="button" id="social-decline">거절</button></section>
       <div id="social-log" role="log" aria-live="polite"></div>
       <form id="social-form"><input id="social-input" maxlength="200" placeholder="게임 관련 메시지" autocomplete="off" disabled><button type="submit" id="social-send" disabled>전송</button></form>
