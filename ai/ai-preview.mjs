@@ -4,7 +4,7 @@ import {buildNavigation} from './ai-pathfinding.mjs';
 import {createWalkAnimation} from './ai-animation.mjs';
 const T=window.THREE;
 const status=document.querySelector('#status'),toggle=document.querySelector('#toggle'),reset=document.querySelector('#reset'),load=document.querySelector('#real-map');
-const count=document.querySelector('#npc-count'),metrics=document.querySelector('#npc-metrics');
+const count=document.querySelector('#npc-count'),metrics=document.querySelector('#npc-metrics'),details=document.querySelector('#npc-details');
 const manager=createAmbientManager({createNPC:createAmbientNPC,maxAgents:12});
 const scene=new T.Scene();scene.background=new T.Color(0x182733);
 const renderer=new T.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.5));renderer.outputEncoding=T.sRGBEncoding;document.querySelector('#view').append(renderer.domElement);
@@ -62,6 +62,8 @@ function resize(){const view=document.querySelector('#view');renderer.setSize(Ma
 window.addEventListener('resize',resize);resize();garden();
 toggle.onclick=()=>{running=!running;manager.setPaused(!running);toggle.textContent=running?'일시정지':'계속';};reset.onclick=garden;load.onclick=actual;count.onchange=()=>{if(!busy&&mode==='garden')garden();};
 let lastMetrics=0;
+function updateDetails(){if(!details.open)return;const lines=agents.map((a,i)=>{const s=manager.snapshot(a.id),d=s.diagnostics;return 'NPC '+(i+1)+' · '+(s.mode==='walk'?'이동':'휴식')+' · 완료 '+d.completed+' · 막힘 '+d.blocked+' · 양보 '+d.yielded+' · 연속 중단 '+d.consecutive;});details.querySelector('pre').textContent=lines.join('\n');}
+details.addEventListener('toggle',updateDetails);
 function frame(now){
  const dt=Math.max(0,Math.min(.05,(now-last)/1000));last=now;
  const steps=running&&!busy?manager.tick(dt):0;
@@ -69,7 +71,7 @@ function frame(now){
   const s=manager.snapshot(a.id),p=s.position,speed=Math.hypot(p.x-a.previous.x,p.z-a.previous.z)/(steps*.02);
   const pose=a.animate(steps*.02,speed);a.root.position.set(p.x,p.y,p.z);a.root.rotation.y=s.yaw;a.body.position.y=pose.bob;a.ll.rotation.x=pose.leftLeg;a.rl.rotation.x=pose.rightLeg;a.la.rotation.x=pose.leftArm;a.ra.rotation.x=pose.rightArm;a.previous={...p};
  }
- if(now-lastMetrics>500){lastMetrics=now;const s=manager.stats();metrics.textContent='NPC '+s.count+'명 · 이동 '+s.walking+' · 휴식 '+s.resting+' · 누적 시뮬레이션 '+s.elapsed.toFixed(1)+'초';}
+ if(now-lastMetrics>500){lastMetrics=now;const s=manager.stats();metrics.textContent='NPC '+s.count+'명 · 이동 '+s.walking+' · 휴식 '+s.resting+' · 누적 시뮬레이션 '+s.elapsed.toFixed(1)+'초';updateDetails();}
  renderer.render(scene,camera);requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

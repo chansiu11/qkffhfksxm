@@ -1,3 +1,4 @@
+import {createRestDiagnostics} from './ai-rest-diagnostics.mjs';
 import {personalSpaceMesh} from './ai-personal-space.mjs';
 import {findPath} from './ai-pathfinding.mjs';
 import {createWalker} from './ai-movement.mjs';
@@ -7,11 +8,11 @@ import {createPersonality,createMovementMemory} from './ai-character.mjs';
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
 export function createAmbientNPC({graph,mesh,position,physics,seed=1}){
  if(!Array.isArray(graph?.nodes)||!graph.nodes.length||graph.truncated)throw Error('complete local navigation graph required');
- const personality=createPersonality(seed),memory=createMovementMemory();
+ const personality=createPersonality(seed),memory=createMovementMemory(),diagnostics=createRestDiagnostics();
  const walker=createWalker({position,physics,maxSpeed:1.8*personality.pace,turnSpeed:personality.turnRate});
  let s=seed>>>0,clock=0,nextDecision=0,goal=null,mode='rest';
  const rand=()=>{s=(Math.imul(s,1664525)+1013904223)>>>0;return s/4294967296;};
- const pause=()=>{walker.setPath([]);goal=null;mode='rest';nextDecision=clock+450+personality.patience*1200+rand()*450;};
+ const pause=()=>{walker.setPath([]);goal=null;mode='rest';nextDecision=clock+diagnostics.restDelay(450+personality.patience*1200+rand()*450);};
  function choose(){
   const p=walker.state.position,now=clock;
   let nearest=null,best=Infinity;
@@ -49,12 +50,12 @@ export function createAmbientNPC({graph,mesh,position,physics,seed=1}){
    const local=personalSpaceMesh(mesh,neighbors);
    const adapter={surfaceBelow:local.surfaceBelow,move(...args){const hit=local.move(...args);yielded||=!!hit?.personalSpace;return hit;}};
    walker.tick(dt,adapter);
-   if(yielded){pause();nextDecision=clock+250+rand()*650;return snapshot();}
-   if(walker.state.status==='arrived'){memory.remember('visited',walker.state.position,clock);pause();}
-   else if(walker.state.status==='blocked'){memory.remember('blocked',goal||walker.state.position,clock);pause();}
+   if(yielded){diagnostics.record('yield');pause();nextDecision=clock+diagnostics.restDelay(250+rand()*650);return snapshot();}
+   if(walker.state.status==='arrived'){diagnostics.record('arrived');memory.remember('visited',walker.state.position,clock);pause();}
+   else if(walker.state.status==='blocked'){diagnostics.record('blocked');memory.remember('blocked',goal||walker.state.position,clock);pause();}
   }
   return snapshot();
  }
- function snapshot(){return {mode,position:{...walker.state.position},yaw:walker.state.yaw,animation:walker.state.animation,goal:goal&&{...goal},personality};}
+ function snapshot(){return {mode,position:{...walker.state.position},yaw:walker.state.yaw,animation:walker.state.animation,goal:goal&&{...goal},personality,diagnostics:diagnostics.snapshot()};}
  return {tick,snapshot,history:()=>memory.read(clock)};
 }
