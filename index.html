@@ -1933,7 +1933,7 @@
       async function prepareOnlineAscentMesh(map='ascent',layout=null) {
         if (!meshRequests.has(map)) meshRequests.set(map,(async () => {
           const [{ createAscentMeshWorld }, { withAscentGeometry, withLotusGeometry, withPearlGeometry, PEARL_MODEL_OFFSET, withHavenGeometry, HAVEN_MODEL_OFFSET, ASCENT_MODEL_OFFSET, ASCENT_STEP_HEIGHT }, { ascentGeometryQueries }, decoded] =
-            await Promise.all([import('./ascent-mesh-world.mjs?v=lotus-render-batches2'), import('./ascent-room-ground.mjs?v=lotus-plant-zones3'),
+            await Promise.all([import('./ascent-mesh-world.mjs?v=lotus-fast-material3'), import('./ascent-room-ground.mjs?v=lotus-plant-zones3'),
               import('./ascent-geometry-queries.mjs'), import('./map-model-loader.mjs?v=lotus-texture1').then(loader=>loader.loadMapBuffer(map,true))]);
           const { scene } = await new Promise((ok, fail) => new THREE.GLTFLoader().parse(decoded, '', ok, fail));
           const world = createAscentMeshWorld(THREE, scene, { map, offset: map==='lotus'?[-60,0,0]:map==='pearl'?PEARL_MODEL_OFFSET:map==='haven'?HAVEN_MODEL_OFFSET:ASCENT_MODEL_OFFSET, radius: .38 });
@@ -2670,6 +2670,16 @@ window.setModeMaps=function(mode,select,wanted){
         activeMap = next;
         lotusRopeAttached=false;
         camera.far = next === 'pearl' ? 550 : 230;
+        // Lotus has textured architecture; cap its initial resolution and
+        // allow the adaptive renderer to reduce it further on slower GPUs.
+        renderQuality.max=Math.min(window.devicePixelRatio||1,next==='lotus'?(coarseDevice?.85:1.0):(coarseDevice?1.2:1.5));
+        renderQuality.min=next==='lotus'?.40:(coarseDevice?.50:.65);
+        const nextDpr=Math.max(renderQuality.min,Math.min(renderQuality.dpr,renderQuality.max));
+        if(nextDpr!==renderQuality.dpr){
+          renderQuality.dpr=nextDpr;
+          renderer.setPixelRatio(nextDpr);
+        }
+        renderQuality.goodPeriods=0;
         camera.updateProjectionMatrix();
         lotusLeaves.length=0;lotusTimes=[0,0];lotusClockOffset=0;
         mapObjects.clear();
