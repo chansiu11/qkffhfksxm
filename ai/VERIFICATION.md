@@ -81,3 +81,7 @@ Run `node tests/ai-garden-validation.mjs` from a full checkout to compare five m
 ## Stage 14: local cosmetic playback preference
 
 The existing offline cosmetic walk-clip link now has an administrator toggle and saved-model status. The preference is local to the browser, defaults to the previous enabled behavior, and can be disabled without deleting or changing the trained model. The cached reader refreshes within approximately one second of the next eligible playback update. Missing or inaccessible storage falls back to original playback. Actual movement, online state, match decisions and model training are unchanged. Two regression tests were added; full runtime and browser verification remain deferred.
+
+## Stage 15: educational worker message throttling
+
+The synthetic points learner still evaluates every 100 episodes; intermediate full model messages are delivered at most once per second and progress messages at most ten times per second. The final result (including the best checkpoint) is always delivered, independent of throttling. This reduces structured-clone work, local storage serialization and queued cloud writes on the main thread. Manual stop retains the last delivered checkpoint; rapid intermediate checkpoints may be skipped. Repeated experiments continue to save only their selected final model. No live game logic or Firebase schema changes. Syntax checks and focused deterministic gate tests were performed; full runtime, actual Firebase and device performance verification remain pending.

@@ -1,0 +1,6 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createTrainingMessageGate} from '../ai/ai-training-message-gate.mjs';
+import {handlePointsTraining} from '../ai/ai-points-strategy-worker.mjs';
+test('progress and full model messages have independent limits; terminal bypasses both',()=>{let t=0;const out=[];const g=createTrainingMessageGate({post:m=>out.push(m),now:()=>t});assert.equal(g.progress('p0'),true);assert.equal(g.checkpoint('c0'),true);t=99;assert.equal(g.progress('p99'),false);assert.equal(g.checkpoint('c99'),false);t=100;assert.equal(g.progress('p100'),true);t=1000;assert.equal(g.checkpoint('c1000'),true);assert.equal(g.finish('done'),true);assert.equal(g.progress('late'),false);assert.equal(g.finish('duplicate'),false);assert.deepEqual(out,['p0','c0','p100','c1000','done']);});
+test('fast synthetic training still sends final full model and best checkpoint',()=>{const out=[];handlePointsTraining({type:'train',episodes:300},m=>out.push(m),()=>0);assert.equal(out.filter(m=>m.type==='checkpoint').length,1);assert.equal(out.filter(m=>m.type==='training-progress').length,1);const done=out.at(-1);assert.equal(done.type,'done');assert.equal(done.model.episodes,300);assert.ok(done.best.episodes>=100);});
