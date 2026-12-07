@@ -113,3 +113,7 @@ Run 47839822715 for `215a7180` passed 99/99 unit tests, 25/25 garden cases and a
 ## Deployment acceptance check
 
 Run 47840863667 (`429db7bf`) passed 102/102 unit tests, 25/25 synthetic garden cases and all browser smoke checks, including three complete repeat cycles and simulated save timeout. Added a read-only administrator button to check all four cloud model slots and compare validated model contents against local copies without overwriting either. Differences can also reflect a newer model from a different device; they are not proof of corruption. After deployment, sign in, run the independent studies, stop after a confirmed cycle, click Firebase 저장 상태 검증 and check all four read results. Live Firebase access is not verified by the GitHub mock adapter; browser heap profiling over an extended session remains a separate check. No new Firebase rules are required.
+
+## Synthetic curve quality acceptance
+
+Run 47841742889 for `4e00ed12` passed 104/104 unit tests, 25/25 synthetic garden cases and all browser smoke checks, including the read-only cloud check. A new administrator button compares locally saved latest and best walking models against a simple linear baseline at 201 curve points. This is a deterministic curve approximation check, not independent real-world data or a game performance metric. No saved model or Firebase data is modified. New unit checks added; actual Firebase and extended device measurements remain pending.
