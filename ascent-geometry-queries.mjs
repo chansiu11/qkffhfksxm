@@ -2,6 +2,7 @@ export function ascentGeometryQueries(THREE, world) {
   const vector = ({x,y,z}) => new THREE.Vector3(x,y,z);
   return {
     surfaceBelow: world.surfaceBelow,
+    lotusModelPlant: world.lotusModelPlant,
     move(from, to, stepHeight = 0) {
       const a = vector(from), b = vector(to);
       let result;
