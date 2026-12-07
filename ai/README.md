@@ -8,3 +8,5 @@ Actual local Ascent model smoke test (requires full repository checkout with bin
 The synthetic movement tests were executed with the repository movement physics; the real map test is added but not yet executed.
 
 Stage 3: isolated NPC personality and bounded short-term movement memory. Experimental administrator-only settings UI uses existing admin login state and a separate module Worker to train a small 1→8→8→1 neural network on synthetic walking-speed examples; progress, stop and JSON export are available. No player tracking, combat learning, actual gameplay model inference, or Firebase model storage. UI and worker integration are not browser-tested. The real Ascent smoke test remains unexecuted. Run `node --test tests/ai-character-learning.test.mjs`.
+
+Stage 4: `ai-ambient.mjs` joins the walker, personality, movement memory and a bounded utility-style choice of local leisure waypoints. NPCs alternate walking/resting, remember recent destinations, and pause on obstruction. Uses no player observations or competitive actions. Synthetic tests executed against repository physics; no live integration yet. Run `node --test tests/ai-ambient.test.mjs`.
