@@ -478,11 +478,10 @@ const entries = [];
 model.traverseVisible(mesh => {
   if (!mesh.isMesh || !mesh.geometry.attributes.position) return;
   if (/^(shared_SkyDome|Skybox_|ABombsite_0_KingdomDoorRollUp|Vista_|LightBlocker_|Sunray_|SM_Pitt_Water_|SM_Pitt_Dome_Glass)/i.test(mesh.name)) return;
-  if(map==='pearl'){
-    // Decorative light volumes must be absent from both batches and collision BVH.
-    if(isPearlLightEffect(mesh))return;
-    recessPearlDoor(mesh);
-  }
+  // Haven and Pearl share the extended decorative light-effect filter.
+  // Exclude effect-only meshes before building either visuals or collision.
+  if((map==='haven'||map==='pearl') && isPearlLightEffect(mesh))return;
+  if(map==='pearl')recessPearlDoor(mesh);
   const { geometry, matrixWorld } = mesh;
   if (!geometry.boundingBox) geometry.computeBoundingBox();
   if (geometry.boundingBox.isEmpty() || !matrixWorld.determinant()) return;
