@@ -1933,7 +1933,7 @@
       async function prepareOnlineAscentMesh(map='ascent',layout=null) {
         if (!meshRequests.has(map)) meshRequests.set(map,(async () => {
           const [{ createAscentMeshWorld }, { withAscentGeometry, withLotusGeometry, withPearlGeometry, PEARL_MODEL_OFFSET, withHavenGeometry, HAVEN_MODEL_OFFSET, ASCENT_MODEL_OFFSET, ASCENT_STEP_HEIGHT }, { ascentGeometryQueries }, decoded] =
-            await Promise.all([import('./ascent-mesh-world.mjs?v=brightness1'), import('./ascent-room-ground.mjs?v=lotus-interactives1'),
+            await Promise.all([import('./ascent-mesh-world.mjs?v=brightness-crouch1'), import('./ascent-room-ground.mjs?v=lotus-interactives1'),
               import('./ascent-geometry-queries.mjs'), import('./map-model-loader.mjs?v=lotus-texture1').then(loader=>loader.loadMapBuffer(map,true))]);
           const { scene } = await new Promise((ok, fail) => new THREE.GLTFLoader().parse(decoded, '', ok, fail));
           const world = createAscentMeshWorld(THREE, scene, { map, offset: map==='lotus'?[-60,0,0]:map==='pearl'?PEARL_MODEL_OFFSET:map==='haven'?HAVEN_MODEL_OFFSET:ASCENT_MODEL_OFFSET, radius: .38 });
@@ -1961,6 +1961,8 @@
       }
       const MAP_LIMIT = gameGround.limit;
       const EYE_HEIGHT = 1.65;
+      const STANDING_COLLISION_HEIGHT = 1.72;
+      const CROUCH_DROP = .45;
       const STEP_HEIGHT = 0.58;
 
       const walkableSurfaces = [];
@@ -2651,12 +2653,22 @@ window.setModeMaps=function(mode,select,wanted){
         return { y: bestY, callout: bestCallout };
       }
 
-      function resolveCollisions3D(pos, footY, radius, isBuyPhase, side) {
+      function hasStandingBoxClearance(pos, footY, radius) {
+        for (const b of wallBoxes3D) {
+          if (b.minY >= footY + 1.62 || b.maxY <= footY + 1.62 - CROUCH_DROP) continue;
+          if (b.maxY <= footY + STEP_HEIGHT) continue;
+          const dx=pos.x-Math.max(b.minX,Math.min(pos.x,b.maxX));
+          const dz=pos.z-Math.max(b.minZ,Math.min(pos.z,b.maxZ));
+          if(dx*dx+dz*dz < radius*radius) return false;
+        }
+        return true;
+      }
+      function resolveCollisions3D(pos, footY, radius, isBuyPhase, side, crouched = false) {
         pos.x = Math.max(-MAP_LIMIT + 1.6, Math.min(MAP_LIMIT - 1.6, pos.x));
         pos.z = Math.max(-MAP_LIMIT + 1.6, Math.min(MAP_LIMIT - 1.6, pos.z));
         if (!(activeMap === meshMap && testMeshWorld)) gameGround.resolve(activeMap,pos,footY,radius);
         const pMinY = footY + 0.15;
-        const pMaxY = footY + 1.62;
+        const pMaxY = footY + 1.62 - (crouched ? CROUCH_DROP : 0);
         for (let i = 0; i < wallBoxes3D.length; i++) {
           const b = wallBoxes3D[i];
           if (pMaxY <= b.minY || pMinY >= b.maxY) continue;
@@ -2721,6 +2733,7 @@ window.setModeMaps=function(mode,select,wanted){
         onGround: true,
         isScoped: false,
         crouchToggle: false,
+        collisionCrouched: false,
         walkToggle: false,
         activeSlot: 'secondary',
         primary: null,
@@ -7953,7 +7966,14 @@ window.setModeMaps=function(mode,select,wanted){
             player.audioRunning=false;player.audioAirTime=0;player.audioJumped=false;player.audioPeak=player.footY;stepDistance=0;
           } else {
             const locked=!!planting()||defusing();
-            const isCrouching = locked || keys.KeyQ || player.crouchToggle;
+            const meshCollision = activeMap === meshMap && testMeshWorld;
+            const wantsCrouch = locked || keys.KeyQ || player.crouchToggle;
+            const blockedStanding = !wantsCrouch && player.collisionCrouched && (
+              (meshCollision && !testMeshWorld.canStand(new THREE.Vector3(player.pos.x,player.footY,player.pos.z))) ||
+              !hasStandingBoxClearance(player.pos,player.footY,meshCollision ? .38 : .62));
+            const isCrouching = !!(wantsCrouch || blockedStanding);
+            player.collisionCrouched = isCrouching;
+            const capsuleHeight = STANDING_COLLISION_HEIGHT - (isCrouching ? CROUCH_DROP : 0);
             const isWalkingSlow = keys['ShiftLeft'] || player.walkToggle || (joyState.active && joyState.distRatio < 0.52);
             const walkSpeed = ShootingSpread.movementSpeed(getActiveWeapon().id,isCrouching,isWalkingSlow)
               * ShootingSpread.tagMultiplier(player,performance.now());
@@ -7973,11 +7993,11 @@ window.setModeMaps=function(mode,select,wanted){
             if (activeMap === meshMap && testMeshWorld) {
               const y=player.footY;
               const { position }=testMeshWorld.resolveMovement(new THREE.Vector3(oldX,y,oldZ),
-                new THREE.Vector3(player.pos.x,y,player.pos.z), groundContact && player.vel.y <= 0 ? ascentStepHeight : 0);
+                new THREE.Vector3(player.pos.x,y,player.pos.z), groundContact && player.vel.y <= 0 ? ascentStepHeight : 0, capsuleHeight);
               player.pos.x=position.x;player.pos.z=position.z;
               player.footY=position.y;
-              resolveCollisions3D(player.pos, player.footY, .38, false, roomState.playerSide);
-            } else resolveCollisions3D(player.pos, player.footY, 0.62, matchState.phase === 'buy', roomState.playerSide);
+              resolveCollisions3D(player.pos, player.footY, .38, false, roomState.playerSide, isCrouching);
+            } else resolveCollisions3D(player.pos, player.footY, 0.62, matchState.phase === 'buy', roomState.playerSide, isCrouching);
             if(isBuy)gameGround.stopAtGate(activeMap,roomState.playerSide,oldX,oldZ,player.pos,.62);
             GameMovement.collision(player.vel,dx,dz,player.pos.x-oldX,player.pos.z-oldZ);
 
@@ -7992,7 +8012,7 @@ window.setModeMaps=function(mode,select,wanted){
             if (activeMap === meshMap && testMeshWorld && player.vel.y > 0) {
               const { ceiling, position } = testMeshWorld.resolveMovement(
                 new THREE.Vector3(player.pos.x,oldFootY,player.pos.z),
-                new THREE.Vector3(player.pos.x,player.footY,player.pos.z));
+                new THREE.Vector3(player.pos.x,player.footY,player.pos.z), 0, capsuleHeight);
               if (ceiling) { player.footY=position.y;player.vel.y=0; }
             }
             // Preserve Ascent contact while walking down shallow steps.
@@ -8016,7 +8036,7 @@ window.setModeMaps=function(mode,select,wanted){
               Math.hypot(player.pos.x-oldX,player.pos.z-oldZ));
             // Emit the landing audio before launching the queued hop, without a ground-friction frame.
             if(bufferedLandingHop)GameMovement.consumeJump(player,moveNow,!locked);
-            const crouchOffset = isCrouching ? -0.45 : 0;
+            const crouchOffset = isCrouching ? -CROUCH_DROP : 0;
             player.pos.y = player.footY + EYE_HEIGHT + crouchOffset;
           }
 
