@@ -61,7 +61,13 @@ function isFloorDecoration(mesh,bounds) {
     if(node.userData?.lotusMovement==='passThrough')return true;
     if(map==='lotus' && /^Ascender_0_CableA(?:[._]|$)/i.test(node.name))return true;
     const name=node.name.replace(/_\d+_/g,'_');
-    if(map==='ascent' && /^(?:Rubble_ConcreteDebris|AScaffold_WoodPanelBNoCollision)/i.test(name))return true;
+    if(map==='ascent') {
+      if(/^(?:Rubble_ConcreteDebris|AScaffold_WoodPanelBNoCollision)/i.test(name))return true;
+      // Low, loose ground details must not become invisible movement bumps.
+      const low=bounds.max.y-bounds.min.y<=.22;
+      const loose=/(?:debris|rubble|pebble|gravel|cable|wiring|groundleaves|groundscatter|brokenbrick|brokentile|floortrim|floorseam|grounddecal)/i.test(name);
+      if(low && loose && !/wall|stair|step|door|gate|column|pillar|foundation|platform|crate|box/i.test(name))return true;
+    }
     if(decorativeSurface.test(name)||wiringMesh.test(node.name))return true;
     if(map==='pearl' && /^Shell_AtkGroundAWaterLillie/i.test(name))return true;
     // Loose pavers around the three plants in the attacker spawn mosaic.
@@ -105,14 +111,19 @@ function capsuleContact(tri,entry) {
   if (!normal.lengthSq()) return;
   // On the walking surface, resolve shallow plank seams upward. Keep the
   // ordinary side and underside contacts when approaching from below.
-  const onDeck=entry.deck && start.y-radius>=entry.bounds.max.y-.14;
+  const foot=start.y-radius;
+  const onDeck=entry.deck && foot>=entry.bounds.max.y-.14;
+  // Low edges of genuine floor panels behave like a smooth walking surface.
+  // Never apply this to walls, crates, stairs or taller ledges.
+  const onFloorSeam=map==='ascent' && entry.floorPanel &&
+    Math.max(tri.a.y,tri.b.y,tri.c.y)<=foot+.10;
   // Closest pair for a vertical segment and triangle: face crossing, endpoint,
   // or triangle edge. Testing both sides also covers thin, reversed faces.
   function candidate(onAxis, onTriangle) {
     delta.subVectors(onAxis, onTriangle);
     const distance = delta.length();
     if (radius - distance <= sampledDepth) return;
-    if(onDeck && delta.y>0){
+    if((onDeck || onFloorSeam) && delta.y>0){
       const lift=onTriangle.y+Math.sqrt(Math.max(0,radius*radius-delta.x*delta.x-delta.z*delta.z))-onAxis.y;
       if(lift>sampledDepth){sampledDepth=lift;hitNormal.copy(vertical);}
       return;
@@ -458,7 +469,11 @@ model.traverseVisible(mesh => {
   }
   const stairs=stairCollision(mesh);
   if(stairs)bounds.union(box().copy(stairs.boundingBox).applyMatrix4(matrixWorld));
-  entries.push({ mesh, bounds, stairs, deck, solidContainer:solid, floorDecoration:!solid&&isFloorDecoration(mesh,bounds), center: bounds.getCenter(v()), inverse: matrixWorld.clone().invert() });
+  const floorName=mesh.name+' '+(mesh.parent?.name??'');
+  const floorPanel=map==='ascent' && !solid && !stairs &&
+    /floor|ground|pavement|walkway|planks|floorrectangle/i.test(floorName) &&
+    !/wall|stair|steps|door|gate|pillar|column|ledge|crate|box/i.test(floorName);
+  entries.push({ mesh, bounds, stairs, deck, floorPanel, solidContainer:solid, floorDecoration:!solid&&isFloorDecoration(mesh,bounds), center: bounds.getCenter(v()), inverse: matrixWorld.clone().invert() });
 });
 if (!entries.length) throw new Error('Ascent has no collision meshes');
 staircaseSurfaces(entries);
@@ -516,6 +531,19 @@ function supportBelow(x, z, top, bottom) {
     const angle = i * Math.PI / 4;
     support = Math.max(support, surfaceBelow(x + Math.cos(angle)*reach,
       z + Math.sin(angle)*reach, top, bottom));
+  }
+  if(map==='ascent' && !Number.isFinite(support) && globalThis.playableMaps.inside(map,x,z)){
+    // Bridge only narrow internal seams with matching floor on opposite
+    // sides; do not invent support over open drops or outside the map.
+    const seamReach=radius+.12;
+    for(let i=0;i<4;i++){
+      const angle=i*Math.PI/4,dx=Math.cos(angle)*seamReach,dz=Math.sin(angle)*seamReach;
+      const a=surfaceBelow(x+dx,z+dz,top,bottom);
+      const b=surfaceBelow(x-dx,z-dz,top,bottom);
+      if(Number.isFinite(a)&&Number.isFinite(b)&&Math.abs(a-b)<=.10){
+        support=Math.max(support,(a+b)*.5);
+      }
+    }
   }
   return support;
 }
