@@ -4080,7 +4080,9 @@ window.setModeMaps=function(mode,select,wanted){
         "ares":{"weapon":[0.116,0.058,0.117,6,-19,7,1.46],"handR":[-0.085,0.107,0.197,50,-21,172,0.73],"handL":[-0.252,-0.011,0.291,0,0,-74,1.21],"forearmR":[-0.114,-0.175,-0.092,39,-20,14,1,"bottom"],"forearmL":[0,0,0,0,0,0,1,"bottom"]},
         "odin":{"weapon":[-0.096,-0.035,-0.022,6,-18,8,1.5],"handR":[-0.094,0.07,0.114,53,-17,180,0.73],"handL":[-0.252,0.002,0.291,0,0,-74,1.21],"forearmR":[-0.088,0.3,0.004,39,-20,14,1,"bottom"],"Thumb1R":[0,0,0,0,28,20,1],"Index1R":[0,0,0,-3,-16,-16,1],"forearmL":[0,0,0,0,0,0,1,"bottom"]}
       };
-      const firstPersonAppearanceId=id=>id;
+      // Gameplay temporarily shares Jett's hand model; the editor previews each
+      // selected character's own hand/forearm mesh with the shared Jett poses.
+      const firstPersonAppearanceId=id=>Object.hasOwn(playableCharacterNames,id)?'jett':id;
       const editorAppearanceId=id=>id;
       function characterCosmeticDefaults(id,parts){
         if(!Object.hasOwn(playableCharacterNames,id))return structuredClone(parts||{});
