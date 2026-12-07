@@ -57,6 +57,7 @@ const decorativeSurface=/^(?:Wires?_|Grass_(?:Small|Chunk|Clump|Cracks|Bundle)|A
 const solidContainer=/crate|(?:^|_|[a-z])Box|container|sandbag/i;
  const smoothFloorMap=map==='ascent'||map==='haven'||map==='pearl'||map==='lotus';
  const compactMovementTree=map==='haven'||map==='pearl'||map==='lotus';
+ const optimizedStaticMap=map==='haven'||map==='lotus';
 function isFloorDecoration(mesh,bounds) {
   // GLTFLoader puts multi-material primitives below the named prop node.
   for(let node=mesh;node && node!==model;node=node.parent){
@@ -193,7 +194,17 @@ function resolve(position, capsuleHeight = height) {
   }
   return { floor, wall, ceiling, overlap };
 }
-function surfaceBelow(x, z, top, bottom) {
+const surfaceCache=new Map();
+function surfaceBelow(x,z,top,bottom){
+  if(!optimizedStaticMap)return computeSurfaceBelow(x,z,top,bottom);
+  const key=x+':'+z+':'+top+':'+bottom;
+  if(surfaceCache.has(key))return surfaceCache.get(key);
+  const result=computeSurfaceBelow(x,z,top,bottom);
+  if(surfaceCache.size>=1024)surfaceCache.delete(surfaceCache.keys().next().value);
+  surfaceCache.set(key,result);
+  return result;
+}
+function computeSurfaceBelow(x, z, top, bottom) {
   const ray = new T.Ray(v(x, top, z), v(0, -1, 0));
   const bounds = box().set(v(x-.001, bottom, z-.001), v(x+.001, top, z+.001));
   let result = -Infinity;
@@ -305,7 +316,9 @@ function renderBatches(entries) {
     geometry.setAttribute('color', new T.BufferAttribute(colors, 3, true));
     geometry.setIndex(new T.BufferAttribute(indices, 1));
     geometry.computeBoundingSphere();
-    group.add(new T.Mesh(geometry, material));
+    const batch=new T.Mesh(geometry,material);
+    if(optimizedStaticMap)batch.matrixAutoUpdate=false;
+    group.add(batch);
   }
   return group;
 }
@@ -586,20 +599,20 @@ function lotusFootprintSupport(x,z,top,bottom){
 }
 const lotusSupportCache=new Map();
 function supportBelow(x,z,top,bottom){
-  if(map!=='lotus')return computeSupportBelow(x,z,top,bottom);
+  if(!optimizedStaticMap)return computeSupportBelow(x,z,top,bottom);
   // The map collision geometry is static. Cache only exact queries, so
   // stationary players reuse results without quantizing collision positions.
   const key=x+':'+z+':'+top+':'+bottom;
   if(lotusSupportCache.has(key))return lotusSupportCache.get(key);
   const result=computeSupportBelow(x,z,top,bottom);
-  if(lotusSupportCache.size>=512)lotusSupportCache.clear();
+  if(lotusSupportCache.size>=512)lotusSupportCache.delete(lotusSupportCache.keys().next().value);
   lotusSupportCache.set(key,result);
   return result;
 }
 function computeSupportBelow(x, z, top, bottom) {
-  let support=map==='lotus'?lotusFootprintSupport(x,z,top,bottom):surfaceBelow(x,z,top,bottom);
+  let support=optimizedStaticMap?lotusFootprintSupport(x,z,top,bottom):surfaceBelow(x,z,top,bottom);
   const reach=radius*.95;
-  if(map!=='lotus')for(let i=0;i<8;i++){
+  if(!optimizedStaticMap)for(let i=0;i<8;i++){
     const angle=i*Math.PI/4;
     const sx=compactMovementTree?supportOffsets[i][0]:Math.cos(angle)*reach;
     const sz=compactMovementTree?supportOffsets[i][1]:Math.sin(angle)*reach;
@@ -932,6 +945,40 @@ if(render && map==='lotus'){
   model.traverse(node=>{node.matrixAutoUpdate=false;});
   visuals=lotusVisualBatches();
 }else if(render)visuals=renderBatches(entries);
+// Group static visuals into conservative spatial bounds. Three still performs
+// its ordinary per-mesh frustum test within visible groups. This avoids
+// visiting distant/off-screen render objects without changing camera.far.
+const visualClusters=[];
+const visualFrustum=new T.Frustum(),visualViewProjection=new T.Matrix4();
+if(visuals&&optimizedStaticMap){
+  visuals.updateMatrixWorld(true);
+  const buckets=new Map(),bounds=box(),center=v();
+  for(const mesh of [...visuals.children]){
+    if(!mesh.isMesh||!mesh.geometry?.attributes.position)continue;
+    if(!mesh.geometry.boundingBox)mesh.geometry.computeBoundingBox();
+    bounds.copy(mesh.geometry.boundingBox).applyMatrix4(mesh.matrixWorld);
+    if(bounds.isEmpty())continue;
+    bounds.getCenter(center);
+    const key=[center.x,center.y,center.z].map(n=>Math.floor(n/32)).join(',');
+    let cluster=buckets.get(key);
+    if(!cluster){
+      const node=new T.Group();node.matrixAutoUpdate=false;
+      cluster={node,bounds:box()};buckets.set(key,cluster);
+      visuals.add(node);
+    }
+    cluster.bounds.union(bounds);
+    cluster.node.add(mesh);
+  }
+  visualClusters.push(...buckets.values());
+  visuals.updateMatrixWorld(true);
+}
+function updateVisibility(camera){
+  if(!visualClusters.length||shadowsActive)return;
+  camera.updateMatrixWorld(true);
+  visualViewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+  visualFrustum.setFromProjectionMatrix(visualViewProjection);
+  for(const cluster of visualClusters)cluster.node.visible=visualFrustum.intersectsBox(cluster.bounds);
+}
 // Keep the default unlit, inexpensive map path. Only construct normals and
 // shadow-aware materials if the player explicitly turns shadows on.
 const shadowMaterials=new Map(), visualMaterials=new WeakMap();
@@ -952,6 +999,7 @@ function shadowMaterial(mat){
 function setShadows(enabled){
   enabled=!!enabled;if(!visuals||enabled===shadowsActive)return;
   shadowsActive=enabled;
+  if(enabled)for(const cluster of visualClusters)cluster.node.visible=true;
   visuals.traverse(mesh=>{
     if(!mesh.isMesh||!mesh.geometry?.attributes.position)return;
     if(!visualMaterials.has(mesh))visualMaterials.set(mesh,mesh.material);
@@ -965,5 +1013,5 @@ function setShadows(enabled){
     mesh.receiveShadow=enabled;
   });
 }
-return { hitDistance, resolveMovement, collisionMeshCount: entries.length, resolve, canStand, surfaceBelow, supportBelow, lotusModelPlant, setShadows, visuals };
+return { hitDistance, resolveMovement, collisionMeshCount: entries.length, resolve, canStand, surfaceBelow, supportBelow, lotusModelPlant, setShadows, updateVisibility, visuals };
 }
