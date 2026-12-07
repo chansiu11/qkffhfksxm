@@ -527,19 +527,23 @@ function canStand(position) {
 function clipMovementBoundary(before, candidate, capsuleHeight) {
   if(map!=='pearl')return globalThis.playableMaps.clip(map,before,candidate);
   const perimeterHit=clipPearlExit(before,candidate);
-  // A top-down mask cannot represent a low passage beneath another surface.
-  // Only allow its local mismatch inside the Pearl perimeter, on supported
-  // geometry with a clear crouching capsule and an actual overhead obstruction.
-  if(capsuleHeight<height && !perimeterHit && insidePearl(before.x,before.z) && insidePearl(candidate.x,candidate.z) &&
+  // Keep the outer perimeter authoritative. The 2D walkability mask cannot
+  // describe low passages, including seams and their uncovered entrances/exits.
+  if(perimeterHit)return true;
+  if(capsuleHeight<height && insidePearl(before.x,before.z) && insidePearl(candidate.x,candidate.z) &&
      !globalThis.playableMaps.inside(map,candidate.x,candidate.z)) {
-    const floorY=surfaceBelow(candidate.x,candidate.z,candidate.y+.08,candidate.y-.22);
+    // Use the same footprint support as movement, not a single center ray.
+    const floorY=supportBelow(candidate.x,candidate.z,candidate.y+.08,candidate.y-.30);
     if(Number.isFinite(floorY)) {
-      const crouchProbe=candidate.clone(), standProbe=candidate.clone();
-      const crouchHit=resolve(crouchProbe,capsuleHeight), standHit=resolve(standProbe,height);
-      if(!crouchHit.wall && !crouchHit.ceiling && crouchProbe.distanceTo(candidate)<.025 && standHit.ceiling)return false;
+      const crouchProbe=candidate.clone();
+      resolve(crouchProbe,capsuleHeight);
+      // Movement has already resolved the 3D capsule. Ignore the mask only
+      // when the remaining penetration is negligible, even at roof seams
+      // where a standing capsule may not report a ceiling contact.
+      if(crouchProbe.distanceTo(candidate)<.025)return false;
     }
   }
-  return globalThis.playableMaps.clip(map,before,candidate)||perimeterHit;
+  return globalThis.playableMaps.clip(map,before,candidate);
 }
 function resolveMovement(from, to, stepHeight = 0, capsuleHeight = height) {
   const position = from.clone();
