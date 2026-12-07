@@ -4129,6 +4129,7 @@ window.setModeMaps=function(mode,select,wanted){
           const forearm=new THREE.Group();
           const baseJoint=name=>posed.getObjectByName(name+side).getWorldPosition(new THREE.Vector3());
           const across=baseJoint('Index1').sub(baseJoint('Pinky1'));
+          const palmAnchor=wrist.clone().lerp(baseJoint('Middle1').add(baseJoint('Ring1')).multiplyScalar(.5),.5).sub(center);
           const openNormal=palmDirection.clone().cross(across).normalize();
           const v=new THREE.Vector3();
           const parts=[];
@@ -4290,6 +4291,9 @@ window.setModeMaps=function(mode,select,wanted){
           result.userData.palmNormal=openNormal;
           result.userData.palmDirection=palmDirection;
           result.userData.wrist=seam.clone().sub(center);
+          // Anatomical palm landmark in the baked hand's local coordinates.
+          // Use the rest wrist and knuckle roots, not the adjustable finger tips.
+          result.userData.palmAnchor=palmAnchor;
           forearm.userData.normal=openNormal.clone();
           result.forearm=forearm;
           const u=hinge.clone().sub(middle), v2=tip.clone().sub(middle);
@@ -4367,6 +4371,86 @@ window.setModeMaps=function(mode,select,wanted){
           });
         });
       }
+      // Translation-only calibration for the eight unfinished cosmetic hand meshes.
+      // Jett is the common pose reference; the already authored Sage pose is untouched.
+      const needsHandAlignment=id=>Object.hasOwn(playableCharacterNames,id)&&id!=='jett'&&id!=='sage';
+      let jettHandAlignmentTask;
+      const handAlignmentData=hand=>Object.fromEntries(['wrist','palmAnchor','palmNormal','palmDirection','gripCenter','gripFrame'].map(key=>[key,hand.userData[key].clone()]));
+      function jettHandAlignmentReference(){
+        if(!jettHandAlignmentTask)jettHandAlignmentTask=(async()=>{
+          const source=await loadCharacterVisual('jett');
+          if(source?.id!=='jett')throw Error('Jett alignment reference unavailable');
+          const reference=buildFirstPersonHands(source);
+          try{
+            if(!validFirstPersonHands(reference))throw Error('Invalid Jett alignment reference');
+            return reference.map(handAlignmentData);
+          }finally{
+            for(const hand of reference)for(const root of [hand,hand.forearm])root?.traverse(obj=>{
+              obj.geometry?.dispose();
+              for(const material of [].concat(obj.material||[]))material.dispose();
+            });
+          }
+        })().catch(error=>{jettHandAlignmentTask=undefined;console.warn('Cosmetic hand reference:',error);return null;});
+        return jettHandAlignmentTask;
+      }
+      // Reproduce the neutral cosmetic hand frame to measure the palm location.
+      // The calculation never writes a rotation or a scale to the actual model.
+      function neutralPalmPosition(data,id,side,values,heldAsset){
+        const T=THREE,knife=id==='knife',pistol=WEAPON_CATALOG[id]?.slot==='secondary'&&id!=='shorty';
+        const vec=(x,y,z)=>new T.Vector3(x,y,z);
+        const frame=(x,y,z)=>new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(x,y,z));
+        const baseSize=(heldAsset.userData.handAnchors?.gripSize??.74)*(heldAsset.scale.x/(heldAsset.userData.viewScale||heldAsset.scale.x))*(pistol?1.09:1);
+        let size=side===0?baseSize:baseSize*.97;
+        let offset=vec(0,0,0),q;
+        if(knife&&side===1){
+          size=.59;
+          const normal=data.palmNormal,fingers=data.palmDirection;
+          const localSide=fingers.clone().cross(normal).normalize();
+          const target=vec(.47,-.76,-.44).normalize();
+          const direction=vec(.56,.71,-.44);
+          direction.addScaledVector(target,-direction.dot(target)).normalize();
+          q=frame(direction,target,direction.clone().cross(target)).multiply(frame(fingers,normal,localSide).invert());
+        }else{
+          const axis=knife?vec(0,0,-1):side===0?vec(0,1,pistol?-.25:-.12):vec(0,0,-1);
+          axis.normalize();
+          const radial=knife?vec(.85,-.52,0):side===0?vec(.39,-.42,.84):vec(-.63,-.77,0);
+          radial.addScaledVector(axis,-radial.dot(axis)).normalize();
+          q=frame(radial,axis.clone().cross(radial).normalize(),axis).multiply(data.gripFrame.clone().invert());
+          if(knife){
+            const facing=data.palmNormal.clone().applyQuaternion(q);
+            facing.addScaledVector(axis,-facing.dot(axis)).normalize();
+            const target=vec(.62,-.78,0).normalize();
+            const angle=Math.atan2(facing.clone().cross(target).dot(axis),facing.dot(target));
+            q.premultiply(new T.Quaternion().setFromAxisAngle(axis,angle));
+          }
+          if(pistol&&side===1){
+            // The idle secondary hand has already moved to its independent cosmetic rest.
+            q.setFromEuler(new T.Euler(.81,Math.PI-.56,.70));
+          }else offset.sub(data.gripCenter.clone().multiplyScalar(size).applyQuaternion(q));
+        }
+        const edited=q.clone().multiply(new T.Quaternion().setFromEuler(new T.Euler(...values.slice(3,6).map(T.MathUtils.degToRad))));
+        // The existing editor rotates/scales around the wrist rather than the origin.
+        return offset.add(data.wrist.clone().multiplyScalar(size).applyQuaternion(q))
+          .add(data.palmAnchor.clone().sub(data.wrist).multiplyScalar(size*(values[6]??1)).applyQuaternion(edited))
+          .add(vec(...values.slice(0,3)));
+      }
+      function alignCosmeticHandPositions(id,heldId,parts,hands,heldAsset,reference){
+        if(!needsHandAlignment(id)||!reference||!heldAsset||!hands?.length)return false;
+        const updates=[];
+        for(const [side,key] of ['handL','handR'].entries()){
+          const values=parts[key]||[0,0,0,0,0,0,1];
+          const target=handAlignmentData(hands[side]);
+          const correction=neutralPalmPosition(reference[side],heldId,side,values,heldAsset)
+            .sub(neutralPalmPosition(target,heldId,side,values,heldAsset));
+          if(!correction.toArray().every(Number.isFinite))return false;
+          const next=values.slice();
+          for(let i=0;i<3;i++)next[i]=Math.round((values[i]+correction.getComponent(i))*1000)/1000;
+          updates.push([key,next]);
+        }
+        // Exactly two hand position arrays change; all other entries remain as authored.
+        for(const [key,values] of updates)parts[key]=values;
+        return true;
+      }
       function setFirstPersonCharacter(id) {
         const choice=Object.hasOwn(playableCharacterNames,id)?id:null;
         player.character=choice;
@@ -4388,16 +4472,26 @@ window.setModeMaps=function(mode,select,wanted){
             if(generation!==firstPersonGeneration||!asset)return false;
             hands=buildFirstPersonHands(asset);
           }
+          const alignmentReference=needsHandAlignment(asset.id)?await jettHandAlignmentReference():null;
           if(generation!==firstPersonGeneration)return false;
+          const alignmentJobs=alignmentReference?new Map(viewmodel.preloadJobs().map(job=>[job.id,job.load])):null;
           viewmodel.setCharacterHands(hands[0],hands[1],(heldId)=>{
             const parts=characterCosmeticDefaults(asset.id,weaponPartDefaults[heldId]);
             if(!parts)return null;
+            // Reuse the already requested cosmetic model; apply the numeric XYZ
+            // correction to the cached pose once, without rebuilding finger meshes.
+            const align=posedHands=>{
+              if(alignmentReference&&alignmentJobs.has(heldId))alignmentJobs.get(heldId)().then(heldAsset=>{
+                if(generation===firstPersonGeneration)alignCosmeticHandPositions(asset.id,heldId,parts,posedHands,heldAsset,alignmentReference);
+              }).catch(error=>console.warn('Cosmetic XYZ alignment:',heldId,error));
+              return {edits:parts,hands:posedHands};
+            };
             try{
               const posedHands=heldId==='knife'&&!Object.hasOwn(playableCharacterNames,asset.id)?[buildFirstPersonHands(asset,knifeGripDefaults,['L'],parts)[0],hands[1]]:
                 buildFirstPersonHands(asset,knifeGripDefaults,['L','R'],parts);
               if(!validFirstPersonHands(posedHands))throw Error('Invalid appearance geometry');
-              return {edits:parts,hands:posedHands};
-            }catch(error){console.warn('First-person appearance pose fallback:',choice,heldId,error);return {edits:parts,hands};}
+              return align(posedHands);
+            }catch(error){console.warn('First-person appearance pose fallback:',choice,heldId,error);return align(hands);}
           });
           if(appearance&&asset.id!==appearance){firstPersonCharacterId=undefined;return false;}
           return true;
@@ -8498,7 +8592,13 @@ window.setModeMaps=function(mode,select,wanted){
         }
         let drafts=draftsFor('legacy');
         let weapon='knife', {index:settings,parts:edits}=drafts.get(weapon);
-        const defaultParts=()=>characterCosmeticDefaults(editorAppearanceId(editorCharacter),weaponPartDefaults[weapon]);
+        const defaultParts=()=>structuredClone(drafts.get(weapon).alignedDefaults||characterCosmeticDefaults(editorAppearanceId(editorCharacter),weaponPartDefaults[weapon]));
+        let editorAlignmentReference=null;
+        function alignEditorDraft(character,id,draft,handModels,heldAsset,reference){
+          if(draft.alignedDefaults||!needsHandAlignment(character))return;
+          if(alignCosmeticHandPositions(character,id,draft.parts,handModels,heldAsset,reference))
+            draft.alignedDefaults=structuredClone(draft.parts);
+        }
         const adsValues=()=>drafts.get(weapon).adsPosition;
         const adsAngles=()=>drafts.get(weapon).adsRotation;
         function syncPoseMode(){
@@ -8593,10 +8693,18 @@ window.setModeMaps=function(mode,select,wanted){
             const loaded=await (appearance==='legacy'?loadCharacterAsset():loadCharacterVisual(appearance));
             if(serial!==editorCharacterSerial)return false;
             if(!loaded||(appearance!=='legacy'&&loaded.id!==appearance))throw Error('Character appearance unavailable');
+            const reference=needsHandAlignment(appearance)?await jettHandAlignmentReference():null;
+            if(serial!==editorCharacterSerial)return false;
+            const requestedWeapon=weapon;
+            const heldAsset=reference?await jobs.get(requestedWeapon)():null;
+            if(serial!==editorCharacterSerial)return false;
+            if(weapon!==requestedWeapon)return loadEditorCharacter(requested);
             const nextDrafts=draftsFor(requested),draft=nextDrafts.get(weapon);
             const next=buildFirstPersonHands(loaded,draft.index,['L','R'],draft.parts);
             if(!validFirstPersonHands(next)){next.forEach(releaseEditorHand);throw Error('Invalid hand appearance');}
+            alignEditorDraft(appearance,weapon,draft,next,heldAsset,reference);
             replaceEditorHands(next);
+            editorAlignmentReference=reference;
             drafts=nextDrafts;settings=draft.index;edits=draft.parts;
             pending.clear();
             asset=loaded;editorCharacter=requested;characterSelect.value=requested;
@@ -8673,6 +8781,10 @@ window.setModeMaps=function(mode,select,wanted){
             input.setAttribute('aria-label',name);
             const sync=()=>{
               const current=key==='zoom'?zoom:quick?settings[key]:(edits[selected]??neutral)[key];
+              if(/^hand[LR]$/.test(selected)&&typeof key==='number'&&key<3){
+                input.min=Math.min(min,Math.floor(current*1000)/1000);
+                input.max=Math.max(max,Math.ceil(current*1000)/1000);
+              }
               input.value=current;
               value.textContent=key==='zoom'?current.toFixed(1)+'×':step===1?current+'°':current.toFixed(step===.01?2:3);
             };
@@ -8816,7 +8928,9 @@ window.setModeMaps=function(mode,select,wanted){
               if(!loaded?.userData.inspectCorners?.length)throw new Error('Missing weapon model');
               if(weaponSelect.value!==requested)return;
               weapon=requested;
-              ({index:settings,parts:edits}=drafts.get(weapon));
+              const draft=drafts.get(weapon);
+              alignEditorDraft(editorCharacter,weapon,draft,[hands.L,hands.R],loaded,editorAlignmentReference);
+              ({index:settings,parts:edits}=draft);
               pending.add('L');pending.add('R');
               rebuildHands();
               rebuildParts();
