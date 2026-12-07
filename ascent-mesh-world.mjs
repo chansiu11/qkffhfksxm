@@ -55,7 +55,7 @@ const isLeafMaterial = name => leafMaterial.test((name ?? "").replace(/_\d+_/g,"
 const leafMaterial = /^(?:Pot_M_PlantAlpha_|Grass_M_Cards|Grass_Clump_M_|Foliage_M_|Plant_M_(?:BeachCabbage|DeadFlowers)|Flowers_M_)/i;
 const decorativeSurface=/^(?:Wires?_|Grass_(?:Small|Chunk|Clump|Cracks|Bundle)|AGRound_Grass|Gravel_Pebbles|Prop_(?:TileBroken|TileRubble|VinesTechCables|AtkPathARubble)|Shell_(?:AtlasCable|DefPathSewerGrass)|(?:Prop_|Decal_|GroundDetail_)?(?:SandPatch|SandScatter|SandDecal|LooseSand|SandPile)|Tech_RebelExposedCable)/i;
 const solidContainer=/crate|(?:^|_|[a-z])Box|container|sandbag/i;
- const smoothFloorMap=map==='ascent'||map==='haven';
+ const smoothFloorMap=map==='ascent'||map==='haven'||map==='pearl';
 function isFloorDecoration(mesh,bounds) {
   // GLTFLoader puts multi-material primitives below the named prop node.
   for(let node=mesh;node && node!==model;node=node.parent){
@@ -533,7 +533,7 @@ function supportBelow(x, z, top, bottom) {
     support = Math.max(support, surfaceBelow(x + Math.cos(angle)*reach,
       z + Math.sin(angle)*reach, top, bottom));
   }
-  if(smoothFloorMap && !Number.isFinite(support) && globalThis.playableMaps.inside(map,x,z)){
+  if(smoothFloorMap && !Number.isFinite(support) && globalThis.playableMaps.inside(map,x,z) && (map!=='pearl'||insidePearl(x,z))){
     // Bridge only narrow internal seams with matching floor on opposite
     // sides; do not invent support over open drops or outside the map.
     const seamReach=radius+.12;
