@@ -61,3 +61,7 @@ Stage 8 adds a shared state normalizer for the independent eight-turn synthetic 
 ## Ambient mannequin lifecycle (stage 9)
 
 A finite-state lifecycle now tracks waiting, walking, resting, blocked, yielding and no-route states in the existing isolated mannequin preview. It records simulation-clock state durations and bounded transition history, and exposes summary information to the diagnostics panel. The legacy walk/rest mode is retained for existing consumers; path choice, speeds, collision rules and game logic are unchanged. The unit test file was added; full execution and browser verification are deferred.
+
+## Stage 10: abstract policy comparison
+
+The standalone points experiment compares the saved learned policy with two fixed reference policies using exact finite-horizon probability calculations under the existing synthetic rules. The UI reports conditional win/tie/loss probabilities and expected final point difference. This is not actual match prediction; the training format, Firebase paths and live game behavior remain unchanged. Evaluation tests were added; full execution and browser verification remain deferred.

@@ -1,3 +1,4 @@
+import {pointsSuccessProbability} from './ai-points-rules.mjs';
 import {normalizePointsState,POINTS_ROUNDS,POINTS_CAPACITY} from './ai-points-state.mjs';
 // Educational reinforcement learning in a fictional abstract points contest.
 // No game objects, combat actions, player data, movement or match APIs.
@@ -14,7 +15,7 @@ function greedy(q,left,diff,points){
 // The rules are intentionally synthetic: spending earns a probabilistic point,
 // unused points carry forward and one point is restored after each turn.
 function transition(left,diff,points,a,random){
- const won=random()<(.25+.22*a);
+ const won=random()<pointsSuccessProbability(a);
  return {left:left-1,diff:diff+(won?1:-1),points:Math.min(MAX_POINTS,points-a+1),reward:left===1?(diff+(won?1:-1)>0?1:diff+(won?1:-1)<0?-1:.15):0};
 }
 function evaluate(q,seed=991,episodes=1000){
@@ -45,6 +46,10 @@ export function trainPointsStrategy({episodes=6000,seed=17,previous=null,onCheck
   if(n%100===0||n===episodes){const after=evaluate(q);if(n%interval===0||n===episodes){history.push({episode:offset+n,...after});if(history.length>201)history.shift();}const checkpoint={version:1,kind:'abstract-points-strategy',episodes:offset+n,q:Array.from(q),before,after,history:[...history.filter(h=>h.episode<offset+n),{episode:offset+n,...after}].slice(-201)};if(!best||after.wins+.5*after.ties>best.after.wins+.5*best.after.ties)best=checkpoint;onCheckpoint({latest:checkpoint,best});}
  }
  return {version:1,kind:'abstract-points-strategy',episodes:offset+episodes,q:Array.from(q),before,after:evaluate(q),history};
+}
+export function createPointsPolicy(model){
+ const m=validatePointsModel(model);
+ return input=>{const {remaining,scoreDifference,points}=normalizePointsState(input);return greedy(m.q,remaining,scoreDifference,points);};
 }
 export function choosePointsStrategy(model,input){
  if(!model||model.kind!=='abstract-points-strategy'||model.version!==1||!Array.isArray(model.q)||model.q.length!==tableSize||!model.q.every(Number.isFinite))throw Error('올바른 전략 모델이 아닙니다.');
