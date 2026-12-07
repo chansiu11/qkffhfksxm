@@ -10,7 +10,7 @@ Status: experimental standalone ambient garden and educational walking-curve dem
 - Serve the repository using `python -m http.server 8080` on a trusted local network (or bind to 127.0.0.1).
 - Open `http://127.0.0.1:8080/ai/preview.html` for the mannequin garden.
 - Open `http://127.0.0.1:8080/ai/animation-study.html` for the 2D curve comparison.
-- Optional: with Playwright and Chromium installed, run `python tests/ai-browser-smoke.py`.
+- Optional: with Playwright and Chromium installed, run `python tests/ai-browser-smoke.py` (2D) and `python tests/ai-garden-browser-smoke.py` (synthetic 3D garden, requires WebGL).
 
 ## Verification checklist (not yet passed in a real browser)
 

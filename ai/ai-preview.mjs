@@ -67,7 +67,9 @@ async function actual(){
  }catch(e){garden();status.textContent='어센트 테스트 실패 · '+e.message;}finally{busy=false;load.disabled=reset.disabled=toggle.disabled=false;count.disabled=mode==='ascent';}
 }
 function resize(){const view=document.querySelector('#view');renderer.setSize(Math.max(1,view.clientWidth),Math.max(1,view.clientHeight));camera.aspect=Math.max(1,view.clientWidth)/Math.max(1,view.clientHeight);camera.updateProjectionMatrix();}
-window.addEventListener('resize',resize);resize();garden();
+window.addEventListener('resize',resize);
+if(typeof ResizeObserver==='function'){const observer=new ResizeObserver(resize);observer.observe(document.querySelector('#view'));}
+resize();garden();
 quality.onchange=()=>{renderer.setPixelRatio(previewPixelRatio(quality.value,window.devicePixelRatio));resize();meter.clear();clock.reset();};
 document.addEventListener('visibilitychange',()=>{clock.reset();meter.clear();});
 renderer.domElement.addEventListener('webglcontextlost',event=>{event.preventDefault();contextLost=true;status.textContent='WebGL 연결 끊김 · 복구 대기';clock.reset();meter.clear();});
