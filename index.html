@@ -749,6 +749,12 @@
         <output id="look-value" for="look-sensitivity">1.00×</output>
         <input id="look-sensitivity" class="block w-full" type="range" min="0.25" max="3" step="0.01" value="1">
         <p class="mt-2 text-sm text-slate-300">키보드 앉기 <kbd>Q</kbd> (누르고 있는 동안)</p>
+        <div class="mt-4 border-t border-white/20 pt-3">
+          <label for="graphics-shadows" class="flex items-center justify-between gap-3 cursor-pointer">
+            <span>그림자 효과</span><input id="graphics-shadows" type="checkbox" class="w-5 h-5 accent-[#38e2c7]">
+          </label>
+          <small class="block mt-1 text-slate-300">끄면 FPS 향상에 도움이 됩니다. 변경 즉시 적용됩니다.</small>
+        </div>
       </div>
       <div class="bg-[#202c3a] border border-white/20 min-h-[160px] grid place-items-center mb-4" aria-label="조준점 미리보기">
         <div id="crosshair-preview" class="relative" aria-hidden="true"></div>
@@ -1751,7 +1757,9 @@
       renderer.setPixelRatio(renderQuality.dpr);
       renderer.setSize(gameViewport.width,gameViewport.height,false);
       // High resolution cascaded shadows cost more than the whole map on low-power phones.
-      renderer.shadowMap.enabled = false;
+      let shadowsEnabled=false;
+      try { shadowsEnabled=localStorage.getItem('graphics-shadows-v1')==='1'; } catch {}
+      renderer.shadowMap.enabled = shadowsEnabled;
       renderer.shadowMap.type = THREE.PCFShadowMap;
 
       const scene = new THREE.Scene();
@@ -1759,7 +1767,7 @@
       scene.background = new THREE.Color(0x88b9e8);
       scene.fog = new THREE.FogExp2(0x88b9e8, 0.0038);
 
-      const camera = new THREE.PerspectiveCamera(75, gameViewport.width/gameViewport.height, 0.1, 230);
+      const camera = new THREE.PerspectiveCamera(75, gameViewport.width/gameViewport.height, 0.1, 250);
       camera.rotation.order = 'YXZ';
       scene.add(camera);
 
@@ -1768,17 +1776,31 @@
 
       const sunLight = new THREE.DirectionalLight(0xfffbeb, 1.10);
       sunLight.position.set(45, 82, 35);
-      sunLight.castShadow = true;
+      sunLight.castShadow = shadowsEnabled;
       sunLight.shadow.mapSize.width = coarseDevice ? 512 : 1024;
       sunLight.shadow.mapSize.height = coarseDevice ? 512 : 1024;
       sunLight.shadow.camera.near = 10;
       sunLight.shadow.camera.far = 190;
-      const d = 64;
+      const d = 100;
       sunLight.shadow.camera.left = -d;
       sunLight.shadow.camera.right = d;
       sunLight.shadow.camera.top = d;
       sunLight.shadow.camera.bottom = -d;
       scene.add(sunLight);
+      const graphicsShadows=document.getElementById('graphics-shadows');
+      graphicsShadows.checked=shadowsEnabled;
+      graphicsShadows.addEventListener('change',()=>{
+        shadowsEnabled=graphicsShadows.checked;
+        try { localStorage.setItem('graphics-shadows-v1',shadowsEnabled?'1':'0'); } catch {}
+        renderer.shadowMap.enabled=shadowsEnabled;
+        sunLight.castShadow=shadowsEnabled;
+        testMeshWorld?.setShadows?.(shadowsEnabled);
+        scene.traverse(obj=>{
+          if(!obj.isMesh)return;
+          for(const mat of Array.isArray(obj.material)?obj.material:[obj.material])if(mat)mat.needsUpdate=true;
+        });
+        renderer.shadowMap.needsUpdate=true;
+      });
 
       function makeCobbleTexture(bgHex, lineHex) {
         const c = document.createElement('canvas');
@@ -1936,7 +1958,7 @@
       async function prepareOnlineAscentMesh(map='ascent',layout=null) {
         if (!meshRequests.has(map)) meshRequests.set(map,(async () => {
           const [{ createAscentMeshWorld }, { withAscentGeometry, withLotusGeometry, withPearlGeometry, PEARL_MODEL_OFFSET, withHavenGeometry, HAVEN_MODEL_OFFSET, ASCENT_MODEL_OFFSET, ASCENT_STEP_HEIGHT }, { ascentGeometryQueries }, decoded] =
-            await Promise.all([import('./ascent-mesh-world.mjs?v=lotus-bc-align7'), import('./ascent-room-ground.mjs?v=lotus-bc-align7'),
+            await Promise.all([import('./ascent-mesh-world.mjs?v=graphics-shadows-lotus8'), import('./ascent-room-ground.mjs?v=lotus-bc-align7'),
               import('./ascent-geometry-queries.mjs?v=lotus-model-outline6'), import('./map-model-loader.mjs?v=lotus-texture1').then(loader=>loader.loadMapBuffer(map,true))]);
           const { scene } = await new Promise((ok, fail) => new THREE.GLTFLoader().parse(decoded, '', ok, fail));
           const world = createAscentMeshWorld(THREE, scene, { map, offset: map==='lotus'?[-60,0,0]:map==='pearl'?PEARL_MODEL_OFFSET:map==='haven'?HAVEN_MODEL_OFFSET:ASCENT_MODEL_OFFSET, radius: .38 });
@@ -2375,6 +2397,7 @@ function buildDoor(index,x,y,z,angle){
 
       function buildMatchMap(id) {
         if (id === meshMap && testMeshWorld) {
+          testMeshWorld.setShadows?.(shadowsEnabled);
           ascentGroup.add(testMeshWorld.visuals);
           mapTargetMeshes.push(testMeshWorld.visuals);
           if(id==='lotus')LotusDoors.specs.forEach((d,i)=>buildDoor(i,d.x,d.y,d.z,d.angle));
@@ -2691,7 +2714,7 @@ window.setModeMaps=function(mode,select,wanted){
         if (activeMap === next && !force) return;
         activeMap = next;
         lotusRopeAttached=false;
-        camera.far = next === 'lotus' ? 115 : next === 'pearl' ? 550 : 230;
+        camera.far = 250;
         // All maps share the same resolution limits.
         const nextDpr=renderQuality.max;
         if(nextDpr!==renderQuality.dpr){
