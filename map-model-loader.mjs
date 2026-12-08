@@ -1,6 +1,14 @@
+// One versioned model per map for browser rendering and host geometry.
 // Pages and intermediary caches can deliver either gzip bytes or a decoded GLB.
+const MAP_FILES=Object.freeze({
+  ascent:'ascent-optimized-v2.glbz',
+  haven:'haven-optimized-v3-lossless.glbz',
+  pearl:'pearl-optimized-v2.glbz',
+  lotus:'lotus-textured-lossless-v5.glbz'
+});
 export async function loadMapBuffer(map, textured=false) {
-  const url = new URL('./assets/maps/'+map+(map==='lotus' && textured ? '-textured-v1.glbz' : '-optimized-v1.glbz')+(map==='haven'?'?v=haven-compact1':'?v=map-load2'),import.meta.url);
+  if(!Object.prototype.hasOwnProperty.call(MAP_FILES,map))throw Error('지원하지 않는 맵: '+map);
+  const url=new URL('./assets/maps/'+MAP_FILES[map]+'?v=optimized-maps-dec8',import.meta.url);
   for (let attempt=0;attempt<2;attempt++) {
     if (attempt) url.searchParams.set('retry',String(Date.now()));
     try {
