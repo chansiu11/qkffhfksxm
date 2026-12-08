@@ -3,28 +3,49 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <title>VALORANT : ASCENT — TACTICAL FPS</title>
   <script>
     const assetCacheReady = (() => {
       if (!window.isSecureContext || !('serviceWorker' in navigator)) return Promise.resolve();
-      const workers = navigator.serviceWorker;
-      const registration = workers.register('./asset-cache-worker.js', {updateViaCache:'none'});
-      if (workers.controller) {
-        registration.catch(() => {});
-        return Promise.resolve();
-      }
-      // Give the first worker a moment to claim the page before downloading media.
-      return new Promise(resolve => {
-        const timer = setTimeout(finish, 1000);
-        function finish() {
-          clearTimeout(timer);
-          workers.removeEventListener('controllerchange', finish);
-          resolve();
-        }
-        workers.addEventListener('controllerchange', finish);
-        if (workers.controller) finish();
-        registration.catch(finish);
+      const workers=navigator.serviceWorker;
+      // Clear only this game's old media caches; player settings remain untouched.
+      const prefix='fps-media:'+new URL('./',location.href).pathname+':';
+      const cleanup=window.caches?caches.keys().then(names=>Promise.all(
+        names.filter(name=>name.startsWith(prefix)).map(name=>caches.delete(name))
+      )).catch(()=>{}):Promise.resolve();
+      const policy=controller=>new Promise(resolve=>{
+        if(!controller)return resolve(false);
+        const channel=new MessageChannel();
+        const timer=setTimeout(()=>{channel.port1.close();resolve(false);},350);
+        channel.port1.onmessage=event=>{
+          clearTimeout(timer);channel.port1.close();
+          resolve(event.data?.policy==='network-only-v2');
+        };
+        try{controller.postMessage({type:'game-cache-policy'},[channel.port2]);}
+        catch{clearTimeout(timer);channel.port1.close();resolve(false);}
       });
+      const update=async()=>{
+        try{
+          const registration=await workers.register('./asset-cache-worker.js',{updateViaCache:'none'});
+          if(await policy(workers.controller))return;
+          await registration.update().catch(()=>{});
+          if(await policy(workers.controller))return;
+          await new Promise(resolve=>{
+            const timer=setTimeout(finish,2500);
+            function finish(){clearTimeout(timer);workers.removeEventListener('controllerchange',finish);resolve();}
+            workers.addEventListener('controllerchange',finish);
+            policy(workers.controller).then(ok=>{if(ok)finish();});
+          });
+          // If a legacy worker is still active, unregister rather than use stale media.
+          if(workers.controller&&!(await policy(workers.controller))){
+            await registration.unregister();
+            const key='fps-cache-migration-v2';
+            if(!sessionStorage.getItem(key)){sessionStorage.setItem(key,'1');location.reload();}
+          }
+        }catch{}
+      };
+      return Promise.all([cleanup,update()]);
     })();
   </script>
   <!-- Tailwind CSS -->
@@ -33,31 +54,31 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&family=Rajdhani:wght@600;700&family=Teko:wght@600;700&display=swap" rel="stylesheet">
-  <script src="match-plans.js?v=map-barrier-layout5"></script>
-  <script src="lotus-doors.js?v=rotation-audio3"></script>
-  <script src="config.js?v=lotus-map2"></script>
-  <script src="firebase-peer.js?v=optimized-maps-dec8"></script>
-  <script src="game-social.js?v=inline-consent5" defer></script>
-  <script src="bug-reports.js?v=admin-diagnostics4" defer></script>
-  <script type="module" src="./ai/ai-visual-pace.mjs?v=1"></script>
-  <script src="online-presence.js?v=admin-login3" defer></script>
-  <script src="host-transport.js?v=optimized-maps-dec8"></script>
-  <script src="movement-physics.js?v=move25"></script>
-  <script src="multiplayer-client.js?v=direct-invite1"></script>
-  <link rel="stylesheet" href="menu.css" />
+  <script src="match-plans.js?v=map-barrier-layout5&release=network-only-dec8"></script>
+  <script src="lotus-doors.js?v=rotation-audio3&release=network-only-dec8"></script>
+  <script src="config.js?v=lotus-map2&release=network-only-dec8"></script>
+  <script src="firebase-peer.js?v=optimized-maps-dec8&release=network-only-dec8"></script>
+  <script src="game-social.js?v=inline-consent5&release=network-only-dec8" defer></script>
+  <script src="bug-reports.js?v=admin-diagnostics4&release=network-only-dec8" defer></script>
+  <script type="module" src="./ai/ai-visual-pace.mjs?v=1&release=network-only-dec8"></script>
+  <script src="online-presence.js?v=admin-login3&release=network-only-dec8" defer></script>
+  <script src="host-transport.js?v=optimized-maps-dec8&release=network-only-dec8"></script>
+  <script src="movement-physics.js?v=move25&release=network-only-dec8"></script>
+  <script src="multiplayer-client.js?v=direct-invite1&release=network-only-dec8"></script>
+  <link rel="stylesheet" href="menu.css?release=network-only-dec8" />
   <!-- Three.js r128 -->
-  <script src="./vendor/ascent-gltf-r128.js"></script>
+  <script src="./vendor/ascent-gltf-r128.js?release=network-only-dec8"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/utils/SkeletonUtils.js"></script>
-  <script src="server/hit-registry.js?v=remote-pose-sync"></script>
-  <script src="match-samples.js?v=equip-recording3"></script>
-  <script src="match-announcer.js?v=round-result-3"></script>
-  <script src="melee-rules.js?v=equipment2"></script>
-  <script src="shotgun-pellets.js"></script>
-  <script src="shooting-spread.js?v=weapon-leg-values2"></script>
-  <script src="crosshair-profile.js?v=visibility3"></script>
-  <script src="crosshair-ui.js?v=bug-report2" defer></script>
-  <script src="ads-system.js?v=armory20"></script>
-  <script src="weapon-viewmodels.js?v=brightness1"></script>
+  <script src="server/hit-registry.js?v=remote-pose-sync&release=network-only-dec8"></script>
+  <script src="match-samples.js?v=equip-recording3&release=network-only-dec8"></script>
+  <script src="match-announcer.js?v=round-result-3&release=network-only-dec8"></script>
+  <script src="melee-rules.js?v=equipment2&release=network-only-dec8"></script>
+  <script src="shotgun-pellets.js?release=network-only-dec8"></script>
+  <script src="shooting-spread.js?v=weapon-leg-values2&release=network-only-dec8"></script>
+  <script src="crosshair-profile.js?v=visibility3&release=network-only-dec8"></script>
+  <script src="crosshair-ui.js?v=bug-report2&release=network-only-dec8" defer></script>
+  <script src="ads-system.js?v=armory20&release=network-only-dec8"></script>
+  <script src="weapon-viewmodels.js?v=brightness1&release=network-only-dec8"></script>
 
   <style>
     #hud-spike-timer { color: #d50028; width: 28px; height: 28px; margin: 2px 0; animation: spike-timer-pulse 1s ease-in-out infinite; }
@@ -1970,7 +1991,7 @@
         if (!meshRequests.has(map)) meshRequests.set(map,(async () => {
           const [{ createAscentMeshWorld }, { withAscentGeometry, withLotusGeometry, withPearlGeometry, PEARL_MODEL_OFFSET, withHavenGeometry, HAVEN_MODEL_OFFSET, ASCENT_MODEL_OFFSET, ASCENT_STEP_HEIGHT }, { ascentGeometryQueries }, decoded] =
             await Promise.all([import('./ascent-mesh-world.mjs?v=optimized-maps-dec8'), import('./ascent-room-ground.mjs?v=optimized-maps-dec8'),
-              import('./ascent-geometry-queries.mjs?v=lotus-model-outline6'), import('./map-model-loader.mjs?v=optimized-maps-dec8').then(loader=>loader.loadMapBuffer(map,true))]);
+              import('./ascent-geometry-queries.mjs?v=lotus-model-outline6'), import('./map-model-loader.mjs?v=network-only-dec8').then(loader=>loader.loadMapBuffer(map,true))]);
           const { scene } = await new Promise((ok, fail) => new THREE.GLTFLoader().parse(decoded, '', ok, fail));
           const world = createAscentMeshWorld(THREE, scene, { map, offset: map==='lotus'?[-60,0,0]:map==='pearl'?PEARL_MODEL_OFFSET:map==='haven'?HAVEN_MODEL_OFFSET:ASCENT_MODEL_OFFSET, radius: .38 });
           return { world, stepHeight: ASCENT_STEP_HEIGHT, makeGround: layout=>(map==='lotus'?withLotusGeometry:map==='pearl'?withPearlGeometry:map==='haven'?withHavenGeometry:withAscentGeometry)(window.AscentGround, ascentGeometryQueries(THREE, world),layout||undefined) };
