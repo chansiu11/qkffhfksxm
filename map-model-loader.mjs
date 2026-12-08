@@ -12,7 +12,7 @@ export async function loadMapBuffer(map, textured=false) {
   for (let attempt=0;attempt<2;attempt++) {
     if (attempt) url.searchParams.set('retry',String(Date.now()));
     try {
-      const response=await fetch(url);
+      const response=await fetch(url,{cache:'no-store'});
       if(!response.ok) throw Error('HTTP '+response.status);
       const blob=await response.blob();
       const prefix=new Uint8Array(await blob.slice(0,2).arrayBuffer());
