@@ -464,7 +464,7 @@
           break;
         case 'round_end':
           a.spikeRoundResult(data.reason,data.blast);
-          a.announceRoundResult(data.team,data.reason,data.blastVictims);
+          a.announceRoundResult(data.team,data.reason,data.blastVictims,data.matchWinner);
           a.showRoundBanner(data.reason, data.team === a.roomState.playerSide ? '라운드 WON' : '라운드 LOST');
           break;
         case 'match_end':
