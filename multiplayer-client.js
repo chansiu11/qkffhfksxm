@@ -465,9 +465,15 @@
         case 'round_end':
           a.spikeRoundResult(data.reason,data.blast);
           a.announceRoundResult(data.team,data.reason,data.blastVictims,data.matchWinner);
-          a.showRoundBanner(data.reason, data.team === a.roomState.playerSide ? '라운드 WON' : '라운드 LOST');
+          if(data.matchWinner&&data.scores){
+            // Display the authoritative final score in the same event as the music.
+            this.receive({type:'match_end',team:data.matchWinner,scores:data.scores});
+          }else{
+            a.showRoundBanner(data.reason, data.team === a.roomState.playerSide ? '라운드 WON' : '라운드 LOST');
+          }
           break;
         case 'match_end':
+          if(a.matchState.phase==='post_match'||(!this.started&&!a.matchState.inMatch))break;
           const scores=data.scores||this.state?.scores;
           const mode=this.state?.mode||this.room?.mode;
           const target=this.state?.winRounds||this.room?.winRounds||Infinity;
@@ -643,6 +649,8 @@
       });
     },
     applyState(state) {
+      // Ignore delayed final snapshots rather than reopening the loading screen.
+      if(this.api.matchState.phase==='post_match'||(!this.started&&state.phase==='round_end'&&Math.max(state.scores?.attack??0,state.scores?.defense??0)>=(state.winRounds||this.room?.winRounds||Infinity)))return;
       if (state.mapGeometry && !this.meshGeometryReady) {
         this.stageGeometryState(state);
         return;
