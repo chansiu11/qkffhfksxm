@@ -36,12 +36,12 @@
   <script src="match-plans.js?v=map-barrier-layout5"></script>
   <script src="lotus-doors.js?v=rotation-audio3"></script>
   <script src="config.js?v=lotus-map2"></script>
-  <script src="firebase-peer.js?v=inline-consent5"></script>
+  <script src="firebase-peer.js?v=optimized-maps-dec8"></script>
   <script src="game-social.js?v=inline-consent5" defer></script>
   <script src="bug-reports.js?v=admin-diagnostics4" defer></script>
   <script type="module" src="./ai/ai-visual-pace.mjs?v=1"></script>
   <script src="online-presence.js?v=admin-login3" defer></script>
-  <script src="host-transport.js?v=match-final-audio2"></script>
+  <script src="host-transport.js?v=optimized-maps-dec8"></script>
   <script src="movement-physics.js?v=move25"></script>
   <script src="multiplayer-client.js?v=direct-invite1"></script>
   <link rel="stylesheet" href="menu.css" />
@@ -1969,8 +1969,8 @@
       async function prepareOnlineAscentMesh(map='ascent',layout=null) {
         if (!meshRequests.has(map)) meshRequests.set(map,(async () => {
           const [{ createAscentMeshWorld }, { withAscentGeometry, withLotusGeometry, withPearlGeometry, PEARL_MODEL_OFFSET, withHavenGeometry, HAVEN_MODEL_OFFSET, ASCENT_MODEL_OFFSET, ASCENT_STEP_HEIGHT }, { ascentGeometryQueries }, decoded] =
-            await Promise.all([import('./ascent-mesh-world.mjs?v=haven-light-effects10'), import('./ascent-room-ground.mjs?v=lotus-bc-align7'),
-              import('./ascent-geometry-queries.mjs?v=lotus-model-outline6'), import('./map-model-loader.mjs?v=lotus-texture1').then(loader=>loader.loadMapBuffer(map,true))]);
+            await Promise.all([import('./ascent-mesh-world.mjs?v=optimized-maps-dec8'), import('./ascent-room-ground.mjs?v=optimized-maps-dec8'),
+              import('./ascent-geometry-queries.mjs?v=lotus-model-outline6'), import('./map-model-loader.mjs?v=optimized-maps-dec8').then(loader=>loader.loadMapBuffer(map,true))]);
           const { scene } = await new Promise((ok, fail) => new THREE.GLTFLoader().parse(decoded, '', ok, fail));
           const world = createAscentMeshWorld(THREE, scene, { map, offset: map==='lotus'?[-60,0,0]:map==='pearl'?PEARL_MODEL_OFFSET:map==='haven'?HAVEN_MODEL_OFFSET:ASCENT_MODEL_OFFSET, radius: .38 });
           return { world, stepHeight: ASCENT_STEP_HEIGHT, makeGround: layout=>(map==='lotus'?withLotusGeometry:map==='pearl'?withPearlGeometry:map==='haven'?withHavenGeometry:withAscentGeometry)(window.AscentGround, ascentGeometryQueries(THREE, world),layout||undefined) };
