@@ -43,7 +43,7 @@ window.MatchAnnouncer = (() => {
     return awards;
   }
 
-  const priorities={matchWin:4,matchLoss:4,matchEnd:4,thirty:3,ten:3,roundWin:3,roundLoss:3,attackWin:3,defenseWin:3,defused:3,planted:3,planterDown:3,carrierDown:3,combat:2,lastAlly:2,lastEnemy:2};
+  const priorities={matchWin:4,matchLoss:4,matchEnd:4,thirty:3,ten:3,roundWin:3.5,roundLoss:3.5,attackWin:3,defenseWin:3,defused:3,planted:3,planterDown:3,carrierDown:3,combat:2,lastAlly:2,lastEnemy:2};
   function create({load,start}, clips=recordings) {
     const files=clips.filter(({path})=>/\.mp3$/i.test(path));
     const buffers=new Map();
