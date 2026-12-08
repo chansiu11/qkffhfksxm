@@ -62,16 +62,16 @@
   <script src="bug-reports.js?v=admin-diagnostics4&release=network-only-dec8" defer></script>
   <script type="module" src="./ai/ai-visual-pace.mjs?v=1&release=network-only-dec8"></script>
   <script src="online-presence.js?v=admin-login3&release=network-only-dec8" defer></script>
-  <script src="host-transport.js?v=ascent-grass-floor-dec8&release=network-only-dec8"></script>
+  <script src="host-transport.js?v=immediate-result-audio1&release=network-only-dec8"></script>
   <script src="movement-physics.js?v=move25&release=network-only-dec8"></script>
-  <script src="multiplayer-client.js?v=direct-invite1&release=network-only-dec8"></script>
+  <script src="multiplayer-client.js?v=immediate-result-audio1&release=network-only-dec8"></script>
   <link rel="stylesheet" href="menu.css?release=network-only-dec8" />
   <!-- Three.js r128 -->
   <script src="./vendor/ascent-gltf-r128.js?release=network-only-dec8"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/utils/SkeletonUtils.js"></script>
   <script src="server/hit-registry.js?v=remote-pose-sync&release=network-only-dec8"></script>
   <script src="match-samples.js?v=equip-recording3&release=network-only-dec8"></script>
-  <script src="match-announcer.js?v=round-result-3&release=network-only-dec8"></script>
+  <script src="match-announcer.js?v=immediate-result-audio1&release=network-only-dec8"></script>
   <script src="melee-rules.js?v=equipment2&release=network-only-dec8"></script>
   <script src="shotgun-pellets.js?release=network-only-dec8"></script>
   <script src="shooting-spread.js?v=weapon-leg-values2&release=network-only-dec8"></script>
@@ -5733,8 +5733,21 @@ window.setModeMaps=function(mode,select,wanted){
         }
       }
       let matchResultActive=false,matchResultTimer=0,matchResultStarted=0,matchResultZoom=1;
+      let finalResultAudio=null;
+      function startFinalResultAudio(outcome,voices=[]){
+        if(finalResultAudio?.outcome===outcome)return finalResultAudio;
+        const result={outcome,startedAt:performance.now(),duration:matchAnnouncer.duration(outcome),playing:false,done:false};
+        finalResultAudio=result;
+        result.playing=matchAnnouncer.play([outcome,...voices],()=>{
+          if(finalResultAudio!==result)return;
+          result.done=true;
+          if(matchResultActive)window.openWaitingLobby();
+        });
+        return result;
+      }
       function cancelMatchResultPresentation(){
         clearTimeout(matchResultTimer);matchResultTimer=0;
+        if(finalResultAudio){finalResultAudio=null;matchAnnouncer.reset();}
         if(!matchResultActive)return;
         matchResultActive=false;
         const overlay=document.getElementById("match-result-overlay");
@@ -5771,9 +5784,10 @@ window.setModeMaps=function(mode,select,wanted){
         document.getElementById('match-result-score').textContent=matchState.allyScore+' : '+matchState.enemyScore;
         overlay.hidden=false;overlay.style.display='grid';
         const finish=()=>{if(matchResultActive)window.openWaitingLobby();};
-        const duration=matchAnnouncer.duration(outcome);
-        const playing=matchAnnouncer.play([outcome],finish);
-        if(matchResultActive)matchResultTimer=setTimeout(finish,playing?Math.max(3000,(duration+1.5)*1000):3000);
+        // Reuse the result audio already started by the final round event.
+        const result=startFinalResultAudio(outcome);
+        const remaining=result.duration*1000-(performance.now()-result.startedAt);
+        if(matchResultActive)matchResultTimer=setTimeout(finish,result.playing&&!result.done?Math.max(3000,remaining+1500):3000);
       }
       function addKillFeed(killer, victim, weaponName, isHead, ids) {
         recordScoreboard(killer,victim,ids);
@@ -6777,7 +6791,9 @@ window.setModeMaps=function(mode,select,wanted){
         if (window.MP.active) return;
         if (matchState.phase === 'round_end') return;
         try{spikeRoundResult(reasonText);}catch(error){console.warn('Optional result audio:',error);}
-        announceRoundResult(winnerTeam==='ally'?roomState.playerSide:(roomState.playerSide==='attack'?'defense':'attack'),reasonText);
+        const winnerSide=winnerTeam==='ally'?roomState.playerSide:(roomState.playerSide==='attack'?'defense':'attack');
+        const finalRound=(winnerTeam==='ally'?matchState.allyScore:matchState.enemyScore)+1>=roomState.winRounds;
+        announceRoundResult(winnerSide,reasonText,[],finalRound?winnerSide:null);
         matchState.phase = 'round_end';
         roundTransitionDeadline=performance.now()+6000;
         matchState.timer = 6;
@@ -8796,7 +8812,7 @@ window.setModeMaps=function(mode,select,wanted){
         previewSource=source;
         source.start();
       });
-      function announceRoundResult(side,reason,blastVictims=[]){
+      function announceRoundResult(side,reason,blastVictims=[],finalWinner=null){
         const events=[];
         if(/defused|해체/i.test(reason||''))events.push('defused');
         const mp=window.MP;
@@ -8808,7 +8824,11 @@ window.setModeMaps=function(mode,select,wanted){
           ];
           events.push(...window.MatchAnnouncer.roundAwards(roster.filter(Boolean).map(p=>blastVictims.includes(p.id)?{...p,alive:false}:p),side,announcerCasualties));
         }
-        // Round result audio is relative to the local team, not the winning side name.
+        // Final music replaces ordinary round music, but awards still play.
+        if(finalWinner==='attack'||finalWinner==='defense'){
+          startFinalResultAudio(finalWinner===roomState.playerSide?'matchWin':'matchLoss',events);
+          return;
+        }
         if(side==='attack'||side==='defense')events.unshift(side===roomState.playerSide?'roundWin':'roundLoss');
         matchAnnouncer.play(events);
       }
