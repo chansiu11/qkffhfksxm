@@ -109,7 +109,7 @@ function eachTriangle(worldBounds, accept, ignoreWiring = false) {
       // Restore only near-horizontal faces of the selected ground mesh.
       if(ignoreWiring && entry.ascentGrassGround){
         triangle.getNormal(groundFaceNormal);
-        if(Math.abs(groundFaceNormal.y)<.85 || triangle.getArea()<.015)return;
+        if(Math.abs(groundFaceNormal.y)<=.55 || triangle.getArea()<=1e-8)return;
       }
       accept(triangle,entry);
     });
@@ -501,14 +501,18 @@ model.traverseVisible(mesh => {
   const ancestry=[];
   for(let node=mesh;node&&node!==model;node=node.parent)ancestry.push(node.name);
   const groundName=ancestry.join(' ');
-  const ascentGrassGround=map==='ascent' && !solid &&
+  // A-site grass banks are authored walkable terrain, not decorative grass cards.
+   // The AGRound_3_Grass mesh exceeds the old flatness threshold.
+   const ascentSiteGrass=map==='ascent' && !solid &&
+     ancestry.some(name=>/^AGRound_(?:\d+_)?Grass(?:[._-]\d+)?$/i.test(name));
+   const ascentGrassGround=ascentSiteGrass || (map==='ascent' && !solid &&
     bounds.min.x<68 && bounds.max.x>30 && bounds.min.z<10 && bounds.max.z>-27 &&
     Math.min(bounds.max.x-bounds.min.x,bounds.max.z-bounds.min.z)>.65 &&
     bounds.max.y-bounds.min.y<.65 &&
     /(?:grass|turf|lawn|soil|groundleaves)/i.test(groundName+' '+(mesh.material?.name??'')) &&
-    !/bush|shrub|tree|flower|grass.*(?:cards|clump)|wall|stair|crate|box/i.test(groundName);
+    !/bush|shrub|tree|flower|grass.*(?:cards|clump)|wall|stair|crate|box/i.test(groundName));
   const stairEntry=map==='ascent' && !solid && /stair|steps|stp_/i.test(groundName);
-  entries.push({ mesh, bounds, stairs, deck, floorPanel, ascentGrassGround, stairEntry, solidContainer:solid, floorDecoration:!solid&&isFloorDecoration(mesh,bounds), center: bounds.getCenter(v()), inverse: matrixWorld.clone().invert() });
+  entries.push({ mesh, bounds, stairs, deck, floorPanel:floorPanel||ascentGrassGround, ascentGrassGround, stairEntry, solidContainer:solid, floorDecoration:!solid&&!ascentGrassGround&&isFloorDecoration(mesh,bounds), center: bounds.getCenter(v()), inverse: matrixWorld.clone().invert() });
 });
 if (!entries.length) throw new Error('Ascent has no collision meshes');
 staircaseSurfaces(entries);
