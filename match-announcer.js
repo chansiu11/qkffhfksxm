@@ -67,7 +67,7 @@ window.MatchAnnouncer = (() => {
       current=null;
       queue?.stop?.();
     }
-    function play(events,onComplete) {
+    function play(events,onComplete,onMusicEnd) {
       const keys=events.filter(key=>buffers.has(key));
       if(!keys.length)return false;
       const priority=Math.max(...keys.map(key=>priorities[key]||1));
@@ -92,6 +92,10 @@ window.MatchAnnouncer = (() => {
             const ended=()=>{if(cancel)stoppers.delete(cancel);advance();};
             cancel=start(buffers.get(track[index++]),ended);
             if(cancel){startedAny=true;stoppers.add(cancel);return;}
+          }
+          if(track[0]===music&&track.length===1&&startedAny){
+            onMusicEnd?.();
+            if(current!==queue)return;
           }
           if(--remaining===0){current=null;if(startedAny)onComplete?.();}
         };
