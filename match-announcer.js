@@ -73,16 +73,30 @@ window.MatchAnnouncer = (() => {
       const priority=Math.max(...keys.map(key=>priorities[key]||1));
       if(current&&priority<current.priority)return false;
       stop();
-      const queue={priority,stop:null};
+      // Start the result music and the first award voice together, not after
+      // the entire music clip. Additional voice announcements stay sequential.
+      const music=keys.find(key=>['roundWin','roundLoss','matchWin','matchLoss'].includes(key));
+      const voices=music?keys.filter(key=>key!==music):keys;
+      if(voices.includes('ace')){voices.splice(voices.indexOf('ace'),1);voices.unshift('ace');}
+      const tracks=music?[[music],voices].filter(track=>track.length):[keys];
+      const stoppers=new Set();
+      const queue={priority,stop:()=>{for(const cancel of stoppers){try{cancel();}catch{}}stoppers.clear();}};
       current=queue;
-      let index=0;
-      const advance=()=>{
-        if(current!==queue)return;
-        if(index>=keys.length){current=null;onComplete?.();return;}
-        queue.stop=start(buffers.get(keys[index++]),advance);
-        if(!queue.stop&&current===queue)current=null;
-      };
-      advance();
+      let remaining=tracks.length,startedAny=false;
+      for(const track of tracks){
+        let index=0;
+        const advance=()=>{
+          if(current!==queue)return;
+          while(index<track.length){
+            let cancel;
+            const ended=()=>{if(cancel)stoppers.delete(cancel);advance();};
+            cancel=start(buffers.get(track[index++]),ended);
+            if(cancel){startedAny=true;stoppers.add(cancel);return;}
+          }
+          if(--remaining===0){current=null;if(startedAny)onComplete?.();}
+        };
+        advance();
+      }
       return !!current;
     }
     function watch(next) {
