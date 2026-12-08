@@ -206,7 +206,10 @@ function endRound(r, team, reason, blast=null, blastVictims=[]) {
   r.phase = 'round_end';
   r.until = Date.now() + 6000;
   for (const p of r.players.values()) p.credits = clamp(p.credits + (team === p.team ? 3000 : 1900), 0, 9000);
-  emitRoom(r, { type: 'round_end', team, reason, ...(blast&&{blast,blastVictims}) });
+  // The result is already authoritative here; clients can start final music
+  // without waiting for the normal six-second round transition.
+  const matchWinner=r.scores[team]>=r.winRounds?team:null;
+  emitRoom(r, { type: 'round_end', team, reason, matchWinner, ...(blast&&{blast,blastVictims}) });
 }
 function start(r) {
   if(duel(r)&&roomUsers(r).length>4)return notify(r.players.get(r.host).client,'난투는 4명 이하만 가능합니다.');
