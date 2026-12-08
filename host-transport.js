@@ -140,7 +140,7 @@ function make(mp){
   }
   function getWorker(){
     if(worker)return;
-    const runtime = new URL('host-runtime.js?v=match-final-audio2', document.baseURI);
+    const runtime = new URL('host-runtime.js?v=optimized-maps-dec8', document.baseURI);
     if (room?.mapGeometry === 'ascent-model-v1') runtime.searchParams.set('ascent-mesh-test','1');
     try{worker=new Worker(runtime);}catch(_){return;}
     const activeWorker=worker;
