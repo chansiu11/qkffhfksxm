@@ -140,7 +140,7 @@ function make(mp){
   }
   function getWorker(){
     if(worker)return;
-    const runtime = new URL('host-runtime.js?v=immediate-result-audio1', document.baseURI);
+    const runtime = new URL('host-runtime.js?v=instant-match-result2', document.baseURI);
     if (room?.mapGeometry === 'ascent-model-v1') runtime.searchParams.set('ascent-mesh-test','1');
     try{worker=new Worker(runtime);}catch(_){return;}
     const activeWorker=worker;
