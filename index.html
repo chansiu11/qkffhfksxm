@@ -58,8 +58,8 @@
   <script src="lotus-doors.js?v=rotation-audio3&release=network-only-dec8"></script>
   <script src="config.js?v=gate-audio-move&release=network-only-dec8"></script>
   <script src="firebase-peer.js?v=gate-audio-move&release=network-only-dec8"></script>
-  <script src="game-social.js?v=room-status1&release=network-only-dec8" defer></script>
-  <script src="bug-reports.js?v=reports-only&release=network-only-dec8" defer></script>
+  <script src="game-social.js?v=settings-roster1&release=network-only-dec8" defer></script>
+  <script src="bug-reports.js?v=settings-roster1&release=network-only-dec8" defer></script>
   <script src="online-presence.js?v=room-status1&release=network-only-dec8" defer></script>
   <script src="host-transport.js?v=instant-match-result2&release=network-only-dec8"></script>
   <script src="movement-physics.js?v=gate-audio-move&release=network-only-dec8"></script>
@@ -464,6 +464,14 @@
   .presence-dot.presence-playing{background:#54a9ff}
   .presence-dot.presence-offline{background:#778692}
   #social-title{display:inline-flex;align-items:center;gap:8px}
+  #crosshair-settings:not(.hidden){display:grid;grid-template-columns:clamp(125px,25vw,244px) minmax(0,1fr);gap:clamp(6px,2vw,24px);align-items:start}
+  #crosshair-settings .settings-main{width:100%;min-width:0}
+  #crosshair-settings .settings-presence{width:100%;min-width:0;margin-top:1.5rem;position:sticky;top:0;max-height:calc(100dvh - 3rem);overflow-y:auto}
+  @media(max-width:600px){
+    #crosshair-settings .settings-main{padding:10px;overflow-wrap:anywhere}
+    #crosshair-settings .settings-main .grid-cols-2{grid-template-columns:minmax(0,1fr)}
+    #crosshair-settings .settings-presence{padding:7px}
+  }
   .presence-detail{margin:2px 0 8px;color:#adc8dc;font-size:12px}
   .online-players li.presence-group{display:block;margin:5px 0;padding:5px 7px;border:1px solid #31506a;border-radius:5px}
   .presence-group>strong{display:block;font-size:11px;color:#a9cde5}
@@ -754,7 +762,8 @@
   <!-- Import any standard VALORANT share-code without altering projectile direction. -->
   <div id="crosshair-settings" role="dialog" aria-modal="true" aria-labelledby="crosshair-dialog-title"
        class="hidden fixed inset-0 z-[70] overflow-y-auto bg-[#070d14]/95 backdrop-blur-md p-3 sm:p-6">
-    <div class="mx-auto my-6 max-w-lg bg-[#0f1923] border border-[#38e2c7]/50 p-5 sm:p-7 shadow-2xl">
+    <aside class="online-players settings-presence" data-online-players aria-label="현재 접속 중인 플레이어"><header><strong>온라인 플레이어</strong><b data-online-count>—</b></header><p data-online-state role="status">Firebase 연결 대기 중…</p><button type="button" data-social-inbox disabled>메시지 / 초대</button><ul data-online-list><li>연결 후 표시됩니다.</li></ul></aside>
+    <div class="settings-main mx-auto my-6 max-w-lg bg-[#0f1923] border border-[#38e2c7]/50 p-5 sm:p-7 shadow-2xl">
       <div class="flex items-start justify-between gap-3 mb-4">
         <div><h2 id="crosshair-dialog-title" class="text-xl sm:text-2xl font-black text-white">닉네임 · 감도 · 조준점 설정</h2></div>
         <button type="button" id="crosshair-close" class="px-3 py-2 border border-white/30 text-white cursor-pointer">닫기 ×</button>
