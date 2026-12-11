@@ -6836,20 +6836,36 @@ window.setModeMaps=function(mode,select,wanted){
       const flashNode=document.getElementById('muzzle-light');
       const shellStep=new THREE.Vector3();
       let heat=0,hotWeapon='',flashAge=1;
-      function recordWeaponEffects(weapon){
+      // Cosmetic width and length multipliers for the shared casing mesh.
+      const casingScales={
+        classic:[.72,.53],shorty:[1.27,.91],frenzy:[.68,.49],ghost:[.74,.62],
+        sheriff:[.87,.73],bandit:[.82,.66],stinger:[.70,.55],spectre:[.76,.61],
+        bucky:[1.32,1.01],judge:[1.30,.96],bulldog:[.88,.87],guardian:[.97,1.05],
+        phantom:[.91,.83],vandal:[.95,.95],marshal:[1.03,1.12],outlaw:[1.15,1.29],
+        operator:[1.32,1.47],warden:[1.08,1.17],ares:[.96,.99],odin:[1.13,1.18]
+      };
+      function recordWeaponEffects(weapon,alt=false,ammo=1){
         if(!weapon||weapon.slot==='knife')return;
         if(hotWeapon!==weapon.id){hotWeapon=weapon.id;heat=0;}
         heat=Math.min(1,heat+(weapon.auto?(weapon.id==='odin'?.14:.09):.024));
         flashAge=0;
-        if(shells.length>=12){const old=shells.shift();scene.remove(old.mesh);shellPool.push(old);}
-        const shell=shellPool.pop()||{mesh:new THREE.Mesh(casingGeometry,casingMaterial),vel:new THREE.Vector3()};
+        const count=alt&&weapon.id==='classic'?Math.min(3,ammo):1;
+        const [width,length]=casingScales[weapon.id]||[1,1];
         const right=new THREE.Vector3(Math.cos(player.yaw),0,-Math.sin(player.yaw));
         const forward=getAimDirection(player.yaw,0);
-        shell.mesh.position.copy(player.pos).addScaledVector(right,.22).addScaledVector(forward,.36).y-=.17;
-        shell.mesh.rotation.set(0,0,1);
-        shell.vel.copy(right).multiplyScalar(2).addScaledVector(forward,-.6);
-        shell.vel.y=1.8;shell.age=0;shell.resting=false;
-        scene.add(shell.mesh);shells.push(shell);
+        for(let i=0;i<count;i++){
+          if(shells.length>=12){const old=shells.shift();scene.remove(old.mesh);shellPool.push(old);}
+          const shell=shellPool.pop()||{mesh:new THREE.Mesh(casingGeometry,casingMaterial),vel:new THREE.Vector3()};
+          const spread=i-(count-1)/2;
+          shell.mesh.scale.set(width,length,width);
+          shell.mesh.position.copy(player.pos).addScaledVector(right,.22).addScaledVector(forward,.36+spread*.03).y-=.17;
+          shell.mesh.rotation.set(0,spread*.3,1);
+          shell.vel.copy(right).multiplyScalar(2+spread*.22).addScaledVector(forward,-.6+spread*.36);
+          shell.vel.y=1.8+spread*.15;
+          shell.age=0;
+          shell.resting=false;
+          scene.add(shell.mesh);shells.push(shell);
+        }
       }
       function markSurface(hit){
         if(!hit?.face?.normal||hit.object.userData.bot)return;
@@ -7064,7 +7080,7 @@ window.setModeMaps=function(mode,select,wanted){
           (player.isScoped && w.id==='bulldog' ? (((player.bulldogCount||0)%3===2)?.325:.075) : ShootingSpread.fireInterval(w,player.isScoped,w._spreadState,now*1000));
         player.bulldogCount=player.isScoped&&w.id==='bulldog'?((player.bulldogCount||0)+1)%3:0;
         viewmodel.fire(knifeMode, 1000 * player.lastInterval);
-        recordWeaponEffects(w);
+        recordWeaponEffects(w,alt,ammo);
         if (w.slot === 'knife') {
           sfx.playKnifeSlash(knifeMode);
           scene.updateMatrixWorld(true);
@@ -8808,6 +8824,7 @@ window.setModeMaps=function(mode,select,wanted){
       let visualShot = null, visualWeapon = null, viewPitch = 0, viewYaw = 0;
       const presentation={yaw:0,pitch:0,dip:0,swayX:0,swayY:0};
       const cameraSprings=Array.from({length:5},()=>({value:0,velocity:0}));
+      const armLandingSpring={value:0,velocity:0};
       let previousLookYaw,previousLookPitch;
       // Closed-form critically damped spring. Stable across frame rates.
       function spring(axis,target,frequency,dt){
@@ -8819,7 +8836,9 @@ window.setModeMaps=function(mode,select,wanted){
         return axis.value;
       }
       function recordLandingVisual(speed){
-        if(speed>0)cameraSprings[2].velocity=-Math.min(2.1,speed*.28);
+        if(speed<=0)return;
+        cameraSprings[2].velocity=-Math.min(2.1,speed*.28);
+        armLandingSpring.velocity=-Math.min(.92,speed*.13);
       }
       function updateWeaponPresentation(dt,recoil){
         const ads=Math.max(0,Math.min(1,player.adsProgress||0));
@@ -8834,8 +8853,9 @@ window.setModeMaps=function(mode,select,wanted){
         presentation.dip=spring(cameraSprings[2],0,21,dt);
         presentation.pitch=spring(cameraSprings[1],recoil.pitch,30,dt)+presentation.dip*.12;
 
-        presentation.swayX=spring(cameraSprings[3],cap(-Math.sin(yawDelta)/rate*.002+side*.0015,.018)*motion,16,dt);
-        presentation.swayY=spring(cameraSprings[4],cap(-pitchDelta/rate*.0018,.014)*motion,16,dt);
+        presentation.swayX=spring(cameraSprings[3],cap(-Math.sin(yawDelta)/rate*.0021+side*.0015,.015)*motion,19,dt);
+        presentation.swayY=spring(cameraSprings[4],cap(-pitchDelta/rate*.0016,.011)*motion,19,dt);
+        presentation.armDip=spring(armLandingSpring,0,19,dt)*motion;
         player.presentationMotion=presentation;
         return presentation;
       }
@@ -8844,6 +8864,7 @@ window.setModeMaps=function(mode,select,wanted){
         viewPitch = viewYaw = 0;
         previousLookYaw=previousLookPitch=undefined;
         for(const axis of cameraSprings)axis.value=axis.velocity=0;
+        armLandingSpring.value=armLandingSpring.velocity=0;
         camera.rotation.z=0;
         player.presentationMotion=null;
       }
