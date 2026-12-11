@@ -15,6 +15,7 @@
   };
   const flag = (v, def) => v == null ? def : !(v === '0' || v === 'false');
   function readSections(code) {
+    if(typeof code==='string'&&code.trim()==='0')return Object.fromEntries(['root','P','A','S'].map(key=>[key,Object.create(null)]));
     if (typeof code !== 'string' || code.length > 4096 || !/^\s*0\s*;/.test(code))
       throw new Error('발로란트 조준점 코드(0;P;...)를 입력하세요.');
     const parts = code.trim().split(';');
@@ -30,7 +31,7 @@
       if (i+1 < parts.length && parts[i+1] !== 'P' && parts[i+1] !== 'A' && parts[i+1] !== 'S')
         sections[section][key] = parts[++i].trim();
     }
-    if (!Object.keys(sections.P).length) throw new Error('코드에 기본 조준점(P) 설정이 없습니다.');
+    if(!parts.some(part=>['P','A','S'].includes(part.trim())))throw new Error('유효한 조준점 코드가 아닙니다.');
     return sections;
   }
   function updateCode(code, section, changes) {
@@ -43,32 +44,37 @@
   }
   function parse(code) {
     const sections=readSections(code);
-    const make = (v, inherit) => {
-      const cfg = Object.assign({}, inherit || {}, v);
+    const colorFor=(cfg,key='u')=>{
       const paletteNumber = Math.round(num(cfg.c, 0, 0, 8));
       let color = PALETTE[paletteNumber] || '#ffffff';
-      if (paletteNumber === 8 && /^[a-f0-9]{6}([a-f0-9]{2})?$/i.test((cfg.u || '').replace(/^#/,'')))
-        color = '#' + cfg.u.replace(/^#/,'').slice(0,6);
+      if (paletteNumber === 8 && /^[a-f0-9]{6}([a-f0-9]{2})?$/i.test((cfg[key] || '').replace(/^#/,'')))
+        color = '#' + cfg[key].replace(/^#/,'').slice(0,6);
+      return color;
+    };
+    const make=v=>{
+      const cfg=v;
       function lines(prefix) {
         const g = prefix;
         return {
-          shown: flag(cfg[g+'b'], prefix === '0' || ['1t','1l','1o','1a'].some(k => k in cfg)),
-          length: num(cfg[g+'l'], prefix === '0' ? 4 : 2, 0, 30),
-          thickness: num(cfg[g+'t'], 1, 0, 12),
-          offset: num(cfg[g+'o'], prefix === '0' ? 2 : 7, 0, 40),
-          alpha: num(cfg[g+'a'], 1, 0, 1),
-          moveError: flag(cfg[g+'m'], false),
-          fireError: flag(cfg[g+'f'], false),
+          shown: flag(cfg[g+'b'], true),
+          length: num(cfg[g+'l'], prefix === '0' ? 6 : 2, 0, 30),
+          thickness: num(cfg[g+'t'], 2, 0, 12),
+          offset: num(cfg[g+'o'], prefix === '0' ? 3 : 10, 0, 40),
+          alpha: num(cfg[g+'a'], prefix==='0'?.8:.35, 0, 1),
+          moveError: flag(cfg[g+'m'], prefix==='1'),
+          fireError: flag(cfg[g+'f'], true),
           moveMultiplier: num(cfg[g+'s'], 1, 0, 5),
           fireMultiplier: num(cfg[g+'e'], 1, 0, 5),
           independentAxis: flag(cfg[g+'g'], false),
-          verticalLength: num(cfg[g+'v'], num(cfg[g+'l'], prefix === '0' ? 4 : 2, 0, 30), 0, 30)
+          verticalLength: num(cfg[g+'v'], num(cfg[g+'l'], prefix === '0' ? 6 : 2, 0, 30), 0, 30)
         };
       }
       return {
-        color,
-        outline: flag(cfg.h, true) ? num(cfg.o, 0, 0, 1) : 0,
-        outlineThickness: num(cfg.t, 1, 0, 5),
+        color:colorFor(cfg),
+        fadeTop:flag(cfg.f,false),
+        overrideFiringOffset:flag(cfg.m,false),
+        outline: flag(cfg.h, true) ? num(cfg.o, .5, 0, 1) : 0,
+        outlineThickness: num(cfg.t, 1, 0, 6),
         dot: flag(cfg.d, false),
         dotSize: num(cfg.z, 2, 1, 16),
         dotAlpha: num(cfg.a, 1, 0, 1),
@@ -78,7 +84,8 @@
     return {
       code: code.trim(),
       primary: make(sections.P),
-      ads: Object.keys(sections.A).length ? make(sections.A, sections.P) : null,
+      ads: Object.keys(sections.A).length ? make(sections.A) : null,
+      sniper:{color:colorFor(sections.S,'t'),shown:flag(sections.S.d,true),size:num(sections.S.s,1,0,4),alpha:num(sections.S.o,.75,0,1)},
       usePrimaryForAds: flag(sections.root.p, true)
     };
   }
@@ -91,7 +98,7 @@
     container.style.position = 'relative';
     container.style.flexShrink = '0';
     container.style.overflow = 'visible';
-    const outline = Math.min(3, settings.outlineThickness);
+    const outline=settings.outlineThickness;
     function paint(el, alpha) {
       el.style.backgroundColor = settings.color;
       el.style.opacity = String(alpha);
@@ -116,7 +123,9 @@
         const part = paint(container.ownerDocument.createElement('span'),l.alpha);
         part.dataset.group=prefix;part.dataset.direction=direction;
         part.dataset.baseOffset=String(l.offset);part.dataset.moveErr=String(l.moveError);
-        part.dataset.fireErr=String(l.fireError);
+        part.dataset.fireErr=String(l.fireError&&!settings.overrideFiringOffset);
+        part.dataset.fadeTop=String(settings.fadeTop&&direction==='top');
+        part.dataset.alpha=String(l.alpha);
         part.dataset.moveMult=String(l.moveMultiplier);part.dataset.fireMult=String(l.fireMultiplier);
         part.style.width = (isHorizontal ? length : l.thickness) + 'px';
         part.style.height = (isHorizontal ? l.thickness : length) + 'px';
@@ -127,28 +136,16 @@
         container.appendChild(part);
       }
     }
-    // A profile can disable every visible component (including zero-opacity
-    // dots and zero-length lines). Keep the visual UI from becoming blank
-    // while retaining the user's actual stored settings for further editing.
-    if (!container.childElementCount) {
-      const fallback = paint(container.ownerDocument.createElement('span'), 1);
-      fallback.style.left = '-1px';
-      fallback.style.top = '-1px';
-      fallback.style.width = '2px';
-      fallback.style.height = '2px';
-      fallback.style.boxShadow = '0 0 0 1px rgba(0,0,0,0.8)';
-      fallback.dataset.visibilityFallback = 'true';
-      container.appendChild(fallback);
-    }
   }
-  function errorOffset(container, movement = 0, firing = 0) {
+  function errorOffset(container, movement = 0, firing = 0, fade = 0) {
     if (!container) return;
     for (const line of container.querySelectorAll('[data-direction]')) {
       const extra = (line.dataset.moveErr==='true' ? movement * Number(line.dataset.moveMult) : 0)
         + (line.dataset.fireErr==='true' ? firing * Number(line.dataset.fireMult) : 0);
-      const offset = Math.max(0, Number(line.dataset.baseOffset) + Math.min(18, extra));
+      const offset = Math.max(0, Number(line.dataset.baseOffset) + Math.min(60, extra));
       const side = {left:'right',right:'left',top:'bottom',bottom:'top'}[line.dataset.direction];
       line.style[side]=offset+'px';
+      if(line.dataset.fadeTop==='true')line.style.opacity=String(Number(line.dataset.alpha)*(1-fade));
     }
   }
   return {parse, updateCode, render, errorOffset, DEFAULT};
