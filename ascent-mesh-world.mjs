@@ -663,6 +663,13 @@ function insideAscentBridgeRails(x,z){
   }
   return true;
 }
+// The 3D Haven model has two low outer rail runs whose barrier line
+// lies inside the minimap footprint. Keep the strip beyond each closed.
+function insideHavenOuterRails(x,z){
+  if(z>=10.876&&z<=21.975&&x>=-52&&x<-48.086)return false;
+  if(x>=27.011&&x<=35.121&&z>11.096&&z<=13.8)return false;
+  return true;
+}
 function boundaryCoverage(x,z){
   const mask=globalThis.playableMaps;
   if(!mask?.maps[map])return boundarySamples.length;
@@ -671,7 +678,8 @@ function boundaryCoverage(x,z){
     const px=x+dx,pz=z+dz;
     const inside=map==='pearl'
       ? insidePearl(px,pz)&&(mask.inside(map,px,pz)||insidePearlWalkway(px,pz))
-      : mask.inside(map,px,pz)&&(map!=='ascent'||insideAscentBridgeRails(px,pz));
+      : mask.inside(map,px,pz)&&(map!=='ascent'||insideAscentBridgeRails(px,pz))&&
+        (map!=='haven'||insideHavenOuterRails(px,pz));
     if(inside)coverage++;
   }
   return coverage;
