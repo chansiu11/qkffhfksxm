@@ -111,6 +111,54 @@
           "updated": {
             ".validate": "newData.val() === now"
           },
+          "status": {
+            ".validate": "newData.hasChildren(['away']) && (!newData.child('group').exists() || newData.hasChildren(['host','slots','playing','map','phase','round','wins','attack','defense','deathmatch','minutes','kills']))",
+            "away": {
+              ".validate": "newData.isBoolean()"
+            },
+            "host": {
+              ".validate": "newData.isBoolean()"
+            },
+            "playing": {
+              ".validate": "newData.isBoolean()"
+            },
+            "deathmatch": {
+              ".validate": "newData.isBoolean()"
+            },
+            "group": {
+              ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{1,128}$/)"
+            },
+            "slots": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 10"
+            },
+            "round": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99"
+            },
+            "wins": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99"
+            },
+            "attack": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99"
+            },
+            "defense": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99"
+            },
+            "minutes": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 30"
+            },
+            "kills": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 40"
+            },
+            "map": {
+              ".validate": "newData.isString() && newData.val().matches(/^(ascent|haven|pearl|lotus|range)?$/)"
+            },
+            "phase": {
+              ".validate": "newData.isString() && newData.val().matches(/^(buy|combat|planted|round_end|blast|post_match)?$/)"
+            },
+            "$other": {
+              ".validate": false
+            }
+          },
           "$other": {
             ".validate": false
           }
