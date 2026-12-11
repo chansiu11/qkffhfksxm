@@ -1,7 +1,7 @@
 /* Dedicated browser worker: uses the same room engine as Render. */
 'use strict';
 self.window=self;
-importScripts('lotus-doors.js?v=rotation-audio3','match-plans.js?v=audio22','config.js?v=gate-audio-move','shotgun-pellets.js','shooting-spread.js?v=gate-audio-move','melee-rules.js','server/room-core.js?v=gate-audio-move');
+importScripts('lotus-doors.js?v=rotation-audio3','match-plans.js?v=audio22','config.js?v=gate-audio-move','shotgun-pellets.js','shooting-spread.js?v=gate-audio-move','melee-rules.js','server/room-core.js?v=buy-practice-leave');
 self.module={exports:{}};
 importScripts('server/hit-registry.js?v=remote-pose-sync');
 const registry=self.module.exports;
@@ -159,6 +159,11 @@ function detach(c,immediate){
   const expire=()=>{
     if(p.client||r.players.get(c.id)!==p)return;
     r.players.delete(c.id);
+    if(r.host===c.id){
+      const successor=[...r.players.values()].find(player=>player.client&&!player.client.closed);
+      if(successor)r.host=successor.id;
+    }
+    if(!r.players.size){rooms.delete(r.code);postMessage({type:'room_empty'});return;}
     core.broadcastLobby(r);
   };
   if(immediate)expire();
