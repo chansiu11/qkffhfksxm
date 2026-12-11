@@ -291,10 +291,9 @@
         args.equipPose.roll+=.61*lift-.52*turn+(fireMode==='heavy'?.13:direction*.68)*cut-direction*.18*wind;
       }
       const motion=player.presentationMotion;
-      if(motion&&shown!=='knife'){
+      if(motion){
         args.motionX+=motion.swayX*h*.62;
         args.motionY+=(-motion.swayY-motion.dip*.25)*h*.62;
-        args.equipPose.roll+=motion.roll*1.4;
       }
       const p=paperProjection(shown,w,h,args);
       if(p.matrix!==lastTransform){photo.style.transform=p.matrix;lastTransform=p.matrix;}
@@ -1357,10 +1356,9 @@
         pivot.rotation.z+=previewAdsRotation[2]*weight;
       }
       const motion=player.presentationMotion;
-      if(!knife&&motion){
+      if(motion){
         pivot.position.x+=motion.swayX;
         pivot.position.y+=motion.swayY+motion.dip*.26;
-        pivot.rotation.z+=motion.roll*1.4;
       }
       syncHands({reloadT,draw,aim,age,shot,stride});
       if(!knife){
