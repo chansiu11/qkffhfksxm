@@ -58,7 +58,7 @@
   <script src="online-presence.js?v=room-status1&release=network-only-dec8" defer></script>
   <script src="host-transport.js?v=instant-match-result2&release=network-only-dec8"></script>
   <script src="movement-physics.js?v=gate-audio-move&release=network-only-dec8"></script>
-  <script src="multiplayer-client.js?v=buy-practice-leave&release=network-only-dec8"></script>
+  <script src="multiplayer-client.js?v=match-model-loading&release=network-only-dec8"></script>
   <link rel="stylesheet" href="menu.css?release=network-only-dec8" />
   <!-- Three.js r128 -->
   <script src="./vendor/ascent-gltf-r128.js?release=network-only-dec8"></script>
@@ -702,21 +702,21 @@
       }
       function hidePendingRequest() {if(waitingForResponse)hide();}
       function show(map, pendingRequest=false) {
-        if (!Object.hasOwn(maps,map)) return;
+        const label=maps[map]||(map==='range'?'훈련장':String(map||'경기').toUpperCase());
         clearTimeout(startTimeout);
         waitingForResponse=pendingRequest;
         setDetail(pendingRequest?'방장의 시작 요청을 확인하는 중…':'맵과 캐릭터 모델을 준비하고 있습니다…');
         preload(map);
         const el=document.getElementById('match-map-loading');
-        document.getElementById('match-map-loading-name').textContent=maps[map]+' / '+map.toUpperCase();
-        el.style.backgroundImage='url("./assets/loading/'+map+'.webp")';
+        document.getElementById('match-map-loading-name').textContent=label;
+        el.style.backgroundImage=Object.hasOwn(maps,map)?'url("./assets/loading/'+map+'.webp")':'';
         el.hidden=false;el.style.display='flex';
         // Only a start request that never receives a response is allowed to time out.
         // Actual map preparation remains visible until its completion or failure.
         if(pendingRequest) startTimeout=setTimeout(()=>{hide();window.MP?.status?.('시작 요청 응답이 없습니다. 연결을 확인하고 다시 시도해 주세요.',true);},20000);
       }
       window.MatchMapLoading={show,hide,preload,setDetail,hidePendingRequest};
-      assetCacheReady.then(()=>Object.keys(maps).forEach(preload));
+
     })();
   </script>
 
@@ -6244,8 +6244,21 @@ window.setModeMaps=function(mode,select,wanted){
           hold.add(model);
         }).catch(error=>console.warn('Practice bot appearance unavailable:',error));
       }
-      function launchAscentMatchImmediate() {
+      async function prepareMatchModels(character,otherCharacters=[],range=false){
+        await assetCacheReady;
+        const weaponIds=new Set(range?['knife','vandal']:['knife','classic']);
+        const weaponJobs=viewmodel.preloadJobs().filter(job=>weaponIds.has(job.id));
+        await Promise.all([
+          setFirstPersonCharacter(character),
+          preloadCharacterVisuals(otherCharacters),
+          ...weaponJobs.map(job=>job.load()),
+          ...(range?[loadCharacterVisual('training_bot')]:[])
+        ]);
+      }
+
+      function launchAscentMatchImmediate(rangeCharacter) {
         try {
+          viewmodel.enableModelLoading();
           cancelMatchResultPresentation();
           clearGroundDisplays();
           sfx.init();
@@ -6273,7 +6286,7 @@ window.setModeMaps=function(mode,select,wanted){
           refreshInputUI();
           syncCheatPermissionUI();
           if(activeMap==='range'){
-            setRangeCharacter('random',false);
+            setRangeCharacter(rangeCharacter||'random',false);
             matchState.phase='practice'; player.alive=true;player.hp=100;player.reloading=false;player.reloadId=(player.reloadId||0)+1;
             resetADS();barrierGroup.visible=false;spikeMesh.visible=false;
             player.primary=cloneWeaponInstance('vandal');player.activeSlot='primary';player.credits=9000;
@@ -6537,10 +6550,33 @@ window.setModeMaps=function(mode,select,wanted){
         else if(e.code==='F3'){e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)rangeSettings();}
         else if(rangeOptions.open||rangeCharacterDialog.open)e.stopImmediatePropagation();
       },true);
+      let localMatchPreparing=false;
+      async function prepareLocalMatch(map){
+        if(localMatchPreparing)return;
+        localMatchPreparing=true;
+        const range=map==='range';
+        const alternatives=Object.keys(playableCharacterNames).filter(id=>id!==player.character);
+        const character=range?alternatives[Math.floor(Math.random()*alternatives.length)]:player.character;
+        window.MatchMapLoading.show(map);
+        try{
+          const [applyMap]=await Promise.all([
+            ['ascent','haven','pearl','lotus'].includes(map)?prepareOnlineAscentMesh(map):null,
+            prepareMatchModels(character,[],range)
+          ]);
+          applyMap?.();
+          if(range){selectMap(map);enterPracticeInput();}
+          launchAscentMatchImmediate(character);
+        }catch(error){
+          console.warn('Match model preparation:',error);
+          window.MatchMapLoading.hide();
+        }finally{
+          localMatchPreparing=false;
+        }
+      }
       window.quickStartMatch = function(e) {
         e?.stopPropagation();
         if(window.MP.active)window.MP.disconnect();
-        selectMap('range');enterPracticeInput();launchAscentMatchImmediate();
+        void prepareLocalMatch('range');
       };
 
       window.startMatchFromLobby = function (e) {
@@ -6549,7 +6585,7 @@ window.setModeMaps=function(mode,select,wanted){
           if(window.MP.send({type:'start'})) window.MatchMapLoading?.show(window.MP.room?.map || activeMap,true);
           return;
         }
-        launchAscentMatchImmediate();
+        void prepareLocalMatch(activeMap);
       };
 
       window.skipBuyPhase = function (e) {
@@ -9053,7 +9089,7 @@ window.setModeMaps=function(mode,select,wanted){
         previousRenderWasMatch=matchState.inMatch;
       }
 
-      window.MP.install({prepareOnlineAscentMesh,disableAscentMesh:disableLocalAscentMesh,syncLoot,syncBlastVisual,spikeRoundResult,stopSpikeClip,gameSound,afterScopedShot,syncMapObjects,syncLotusDoors,selectMap,resetChat,appendChat,roomState,matchState,player,bots,scene,spikeMesh,barrierGroup,gunGroup,muzzleFlashMesh,viewmodel,gameSpikeSiteAt,sfx,
+      window.MP.install({prepareOnlineAscentMesh,prepareMatchModels,disableAscentMesh:disableLocalAscentMesh,syncLoot,syncBlastVisual,spikeRoundResult,stopSpikeClip,gameSound,afterScopedShot,syncMapObjects,syncLotusDoors,selectMap,resetChat,appendChat,roomState,matchState,player,bots,scene,spikeMesh,barrierGroup,gunGroup,muzzleFlashMesh,viewmodel,gameSpikeSiteAt,sfx,
         createTacticalBotMesh,preloadCharacterVisuals,setFirstPersonCharacter,setEnemyOutline,spawnBulletTracer,spawnHitBurst,drawLocalShot,currentMuzzlePosition,recordCameraVisual,recordWeaponEffects,
         cloneWeaponInstance,WEAPON_CATALOG,getActiveWeapon,startNewRound,
         updateHUD,flashDamage,showHitmarker,showRoundBanner,announceRoundResult,announceMatchResult,announceSpikeElimination,addKillFeed,syncCheatPermissionUI,
@@ -9537,7 +9573,7 @@ window.setModeMaps=function(mode,select,wanted){
           console.warn('Knife grip preview unavailable',error);
         }
       }
-      async function preloadLobbyMedia(){
+      async function preloadLobbyMedia(status){
         await assetCacheReady;
         sfx.init();
         if(!sfx.ctx)return;
@@ -9547,11 +9583,23 @@ window.setModeMaps=function(mode,select,wanted){
           ...MatchSamples.preloadJobs(sfx.ctx),
           ...killTiers.map(tier=>()=>preloadKillIcon(tier))
         ];
-        // Keep optional decoding from competing with a newly requested map.
-        for(const job of jobs){
-          if(matchState.inMatch||window.MP.preparedMapStart)break;
-          try{await job();}catch(error){console.warn('Optional lobby media:',error);}
+        let next=0,finished=0;
+        status.textContent='효과음 · 나레이션 로딩 중 · 0/'+jobs.length;
+        async function audioWorker(){
+          while(next<jobs.length){
+            const job=jobs[next++];
+            let timeout;
+            try{
+              await Promise.race([
+                Promise.resolve().then(job),
+                new Promise((_,reject)=>{timeout=setTimeout(()=>reject(new Error('Audio load timed out')),15000);})
+              ]);
+            }catch(error){console.warn('Lobby audio:',error);}
+            finally{clearTimeout(timeout);}
+            status.textContent='효과음 · 나레이션 로딩 중 · '+(++finished)+'/'+jobs.length;
+          }
         }
+        await Promise.all(Array.from({length:Math.min(4,jobs.length)},audioWorker));
       }
       async function prepareAssets(){
         const overlay=document.getElementById('asset-loading');
@@ -9559,7 +9607,9 @@ window.setModeMaps=function(mode,select,wanted){
         const nameForm=document.getElementById('startup-name-form');
         nameForm.addEventListener('keydown',e=>e.stopPropagation());
         nameForm.addEventListener('keyup',e=>e.stopPropagation());
-        await window.prepareGamePresence();
+        const audioReady=preloadLobbyMedia(document.getElementById('asset-status'))
+          .catch(error=>console.warn('Lobby audio:',error));
+        await Promise.all([window.prepareGamePresence(),audioReady]);
         for(const element of document.body.children)if(element!==overlay&&element.tagName!=='SCRIPT')element.inert=false;
         overlay.remove();
         window.removeEventListener('keydown',blockLoadingKeys,true);
@@ -9567,11 +9617,6 @@ window.setModeMaps=function(mode,select,wanted){
         refreshInputUI();
         syncCheatPermissionUI();
         requestAnimationFrame(animate);
-        void assetCacheReady.then(()=>{
-          viewmodel.enableModelLoading();
-          return setFirstPersonCharacter(player.character);
-        }).catch(error=>console.warn('Initial first-person model:',error));
-        void preloadLobbyMedia().catch(error=>console.warn('Optional lobby media:',error));
       }
       const start=knifeEditorMode?openKnifeGripEditor:prepareAssets;
       if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});
