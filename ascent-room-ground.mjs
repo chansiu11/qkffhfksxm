@@ -106,8 +106,8 @@ export function withAscentGeometry(legacy, mesh) {
       position.x = hit.position.x;
       position.z = hit.position.z;
     },
-    moveBetween(id,from,to) {
-      return id === 'ascent' ? mesh.move(from,to,ASCENT_STEP_HEIGHT).position : null;
+    moveBetween(id,from,to,capsuleHeight) {
+      return id === 'ascent' ? mesh.move(from,to,ASCENT_STEP_HEIGHT,capsuleHeight).position : null;
     },
     hitDistance(id,x,y,z,dx,dy,dz,range) {
       if (id !== 'ascent') return legacy.hitDistance(id,x,y,z,dx,dy,dz,range);
@@ -248,7 +248,7 @@ function withSiteGeometry(legacy,mesh,id,sites,plant,spawns,gates) {
       const p={x:pos.x,y,z:pos.z},hit=mesh.move(p,p);
       pos.x=hit.position.x;pos.z=hit.position.z;
     },
-    moveBetween(map,from,to){return matches(map)?mesh.move(from,to,ASCENT_STEP_HEIGHT).position:legacy.moveBetween?.(map,from,to);},
+    moveBetween(map,from,to,capsuleHeight){return matches(map)?mesh.move(from,to,ASCENT_STEP_HEIGHT,capsuleHeight).position:legacy.moveBetween?.(map,from,to,capsuleHeight);},
     hitDistance(map,x,y,z,dx,dy,dz,range){return matches(map)?mesh.hitDistance({x,y,z},{x:dx,y:dy,z:dz},range):legacy.hitDistance(map,x,y,z,dx,dy,dz,range);},
     plantFloorAt(map,name,x,z){
       return matches(map)?plantFloorAt(name,x,z):legacy.plantFloorAt?.(map,name,x,z);
