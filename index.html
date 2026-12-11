@@ -72,7 +72,7 @@
   <script src="crosshair-profile.js?v=visibility3&release=network-only-dec8"></script>
   <script src="crosshair-ui.js?v=cosmetic-ballistics1&release=network-only-dec8" defer></script>
   <script src="ads-system.js?v=armory20&release=network-only-dec8"></script>
-  <script src="weapon-viewmodels.js?v=knife-sway2&release=network-only-dec8"></script>
+  <script src="weapon-viewmodels.js?v=weapon-recoil-profiles&release=network-only-dec8"></script>
 
   <style>
     #hud-spike-timer { color: #d50028; width: 28px; height: 28px; margin: 2px 0; animation: spike-timer-pulse 1s ease-in-out infinite; }
@@ -8833,7 +8833,7 @@ window.setModeMaps=function(mode,select,wanted){
       function recordLandingVisual(speed){
         if(speed<=0)return;
         cameraSprings[2].velocity=-Math.min(2.1,speed*.28);
-        armLandingSpring.velocity=-Math.min(.92,speed*.13);
+        armLandingSpring.velocity=-Math.min(1.48,speed*.21);
       }
       function updateWeaponPresentation(dt,recoil){
         const ads=Math.max(0,Math.min(1,player.adsProgress||0));
@@ -8848,9 +8848,9 @@ window.setModeMaps=function(mode,select,wanted){
         presentation.dip=spring(cameraSprings[2],0,21,dt);
         presentation.pitch=spring(cameraSprings[1],recoil.pitch,30,dt)+presentation.dip*.12;
 
-        presentation.swayX=spring(cameraSprings[3],cap(-Math.sin(yawDelta)/rate*.0021+side*.0015,.015)*motion,19,dt);
-        presentation.swayY=spring(cameraSprings[4],cap(-pitchDelta/rate*.0016,.011)*motion,19,dt);
-        presentation.armDip=spring(armLandingSpring,0,19,dt)*motion;
+        presentation.swayX=spring(cameraSprings[3],cap(-Math.sin(yawDelta)/rate*.0034+side*.0015,.025)*motion,19,dt);
+        presentation.swayY=spring(cameraSprings[4],cap(-pitchDelta/rate*.0027,.019)*motion,19,dt);
+        presentation.armDip=spring(armLandingSpring,0,17,dt)*motion;
         player.presentationMotion=presentation;
         return presentation;
       }
