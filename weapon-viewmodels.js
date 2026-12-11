@@ -293,7 +293,7 @@
       const motion=player.presentationMotion;
       if(motion){
         args.motionX+=motion.swayX*h*.62;
-        args.motionY+=(-motion.swayY-motion.dip*.25)*h*.62;
+        args.motionY+=(-motion.swayY-motion.armDip)*h*.62;
       }
       const p=paperProjection(shown,w,h,args);
       if(p.matrix!==lastTransform){photo.style.transform=p.matrix;lastTransform=p.matrix;}
@@ -981,7 +981,7 @@
       const t=T.MathUtils.clamp(value,0,1);
       return t*t*(3-2*t);
     };
-    function syncHands({reloadT,draw,aim,age,shot,stride}){
+    function syncHands({reloadT,draw,aim,age,shot,stride,viewMotion}){
       if(!rightHand||!leftHand||!model?.userData.inspectGrip)return;
       if(rightHand.parent!==pivot)pivot.add(rightHand);
       const {inspectGrip,muzzle,handAnchors}=model.userData;
@@ -1005,6 +1005,10 @@
         bladePosition.set(-.208*Math.min(camera.aspect,2.1)/1.78+.032*slash+.016*inspect,
           -.145-.19*draw-.052*slash+.004*stride-.069*inspect,-.49+.024*inspect-.038*slash);
         leftHand.position.copy(bladePosition);
+        if(viewMotion){
+          leftHand.position.x+=viewMotion.swayX;
+          leftHand.position.y+=viewMotion.swayY+viewMotion.armDip;
+        }
         faceFreeKnifeHand(leftHand,slash,inspect);
         leftHand.scale.setScalar(.59);
         relaxHand(leftHand,.97-.33*slash);
@@ -1358,9 +1362,9 @@
       const motion=player.presentationMotion;
       if(motion){
         pivot.position.x+=motion.swayX;
-        pivot.position.y+=motion.swayY+motion.dip*.26;
+        pivot.position.y+=motion.swayY+motion.armDip;
       }
-      syncHands({reloadT,draw,aim,age,shot,stride});
+      syncHands({reloadT,draw,aim,age,shot,stride,viewMotion:motion});
       if(!knife){
         rotateHeldPoseFromShoulder(aimedKick(api.getVisualKick(now),aim));
         // Forearms live in the overlay scene. Fit their cuffs to the recoiled wrists.
