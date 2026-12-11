@@ -50,6 +50,10 @@ async function main(){
   await page.goto('http://127.0.0.1:'+server.address().port+'/');
   await page.addScriptTag({path:path.join(root,'node_modules/three/examples/js/utils/SkeletonUtils.js')});
   await page.addScriptTag({content:'const renderer=new THREE.WebGLRenderer({preserveDrawingBuffer:true,antialias:false});\n'+baseSource+'\n'+fingerSource+'\n'+retarget+'\n'+handsSource+'\n'+poseSource+'\nwindow.loadCharacterAsset=loadCharacterAsset;window.applyFingerRestCorrections=applyFingerRestCorrections;window.retargetVisualClips=retargetVisualClips;window.buildFirstPersonHands=buildFirstPersonHands;window.applyCharacterCarryPreview=applyCharacterCarryPreview;'});
+  const shaderErrors=[];
+  page.on('console',message=>{
+   if(message.type()==='error'&&message.text().includes('Shader Error'))shaderErrors.push(message.text());
+  });
   const result=await page.evaluate(async ({ids,modelFiles})=>{
    const THREE=window.THREE;
    const loader=new THREE.GLTFLoader();
@@ -513,8 +517,18 @@ async function main(){
        const textured=meshes.some(o=>o.material.map?.image&&o.geometry.attributes.uv?.count===o.geometry.attributes.position.count);
        const finite=meshes.every(o=>Array.from(o.geometry.attributes.position.array).every(Number.isFinite));
        const metadata=[hand.userData.wrist,hand.userData.palmDirection,hand.userData.palmNormal,hand.userData.gripCenter,hand.userData.gripFrame].every(v=>v?.toArray().every(Number.isFinite));
-       for(const root of [hand,hand.forearm])root?.traverse(o=>{o.geometry?.dispose();o.material?.dispose();});
-       return {vertices,textured,finite,metadata};
+       const arm=hand.forearm;
+       const armMeshes=arm?.children||[];
+       const wristBlend=armMeshes.length>0&&armMeshes.every(mesh=>{
+        const weights=mesh.geometry.getAttribute('wristWeight');
+        return weights?.count===mesh.geometry.getAttribute('position').count&&
+         Array.from(weights.array).every(weight=>Number.isFinite(weight)&&weight>=0&&weight<=1);
+       })&&armMeshes.some(mesh=>mesh.geometry.getAttribute('wristWeight').array.includes(1));
+       const seamScene=new THREE.Scene();
+       seamScene.add(hand,arm,new THREE.HemisphereLight(0xffffff,0x555555,1));
+       renderer.compile(seamScene,camera);
+       for(const root of [hand,arm])root?.traverse(o=>{o.geometry?.dispose();o.material?.dispose();});
+       return {vertices,textured,finite,metadata,wristBlend};
       });
      }
      const clip=clips.get('Idle');
@@ -570,6 +584,7 @@ async function main(){
    }
    return {rows,maps,visualSheets:visualSheets.map(canvas=>canvas.toDataURL('image/jpeg',.72).split(',')[1])};
   },{ids,modelFiles});
+  assert.deepEqual(shaderErrors,[],'First-person wrist shader compilation');
   const sheets=result.visualSheets;delete result.visualSheets;
   for(const [index,sheet] of sheets.entries()){
    for(let offset=0;offset<sheet.length;offset+=5000)console.log('JOINT_SHEET '+index+' '+offset+' '+sheet.slice(offset,offset+5000));
@@ -578,7 +593,7 @@ async function main(){
   for(const row of result.rows){
    assert.ok(!row.error,row.id+': '+row.error);
    assert.ok(row.bones>=51&&row.meshes>0&&row.textured>0&&row.idleTracks>0&&row.drawn>100,row.id+': '+JSON.stringify(row));
-   if(row.id!=='training_bot')assert.ok(row.hands?.length===2&&row.hands.every(h=>h.vertices>0&&h.textured&&h.finite&&h.metadata),row.id+' first-person hands: '+JSON.stringify(row.hands));
+   if(row.id!=='training_bot')assert.ok(row.hands?.length===2&&row.hands.every(h=>h.vertices>0&&h.textured&&h.finite&&h.metadata&&h.wristBlend),row.id+' first-person hands: '+JSON.stringify(row.hands));
   }
   assert.equal(result.rows.length,11);
   for(const map of result.maps)assert.ok(map.width>0&&map.height>0,map.id);
