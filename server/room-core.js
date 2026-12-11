@@ -580,11 +580,12 @@ function receive(c,m) {
         gateCorrected ||= Math.hypot(next.x-beforeX,next.z-beforeZ)>.001;
       };
       const positionChanged=Math.abs(next.x-p.x)+Math.abs(next.z-p.z)+Math.abs(footY-p.footY)>.0001;
+      let meshPosition;
       if(positionChanged){
         if(r.phase==='buy')applyGate();
         // The client sends a 1.20 m eye offset while crouched and 1.65 m standing.
         const capsuleHeight=Math.abs(eyeOffset-1.20)<.01?1.27:1.72;
-        const meshPosition=ground.moveBetween?.(r.map,{x:p.x,y:p.footY,z:p.z},{x:next.x,y:footY,z:next.z},capsuleHeight);
+        meshPosition=ground.moveBetween?.(r.map,{x:p.x,y:p.footY,z:p.z},{x:next.x,y:footY,z:next.z},capsuleHeight);
         if(meshPosition){
           next.x=meshPosition.x;next.z=meshPosition.z;footY=meshPosition.y;
         }else ground.resolve(r.map,next,footY,r.phase==='buy'?.62:.38);
@@ -601,6 +602,10 @@ function receive(c,m) {
         }
       }
       if(r.map==='lotus')LotusDoors.collide(next,footY,r.lotusDoors,now);
+      if(meshPosition&&(meshPosition.x!==next.x||meshPosition.z!==next.z)){
+        const bounded=ground.constrainBoundary?.(r.map,meshPosition,{x:next.x,y:footY,z:next.z});
+        if(bounded){next.x=bounded.x;next.z=bounded.z;}
+      }
       const distance=Math.hypot(next.x-p.x,next.z-p.z),dy=footY-p.footY;
       p.x=next.x;p.z=next.z;p.y=footY+eyeOffset;p.footY=footY;
       if(typeof m.audioRunning==='boolean'){
