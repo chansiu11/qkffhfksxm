@@ -116,8 +116,8 @@
       catch(error){if(notice)notice.textContent=loginError(error);}
       finally{input.disabled=false;input.value=window.getGameNickname?.()||'';}
     },true);
-    const observer=new MutationObserver(()=>{if(dialog.open&&['entry-screen','waiting-lobby','asset-loading'].every(id=>{const n=document.getElementById(id);return !n||n.hidden||n.classList.contains('hidden')||getComputedStyle(n).display==='none';}))close();});
-    for(const id of ['entry-screen','waiting-lobby','asset-loading']){const n=document.getElementById(id);if(n)observer.observe(n,{attributes:true,attributeFilter:['class','hidden','style']});}
+    const observer=new MutationObserver(()=>{if(dialog.open&&['entry-screen','waiting-lobby','asset-loading','crosshair-settings'].every(id=>{const n=document.getElementById(id);return !n||n.hidden||n.classList.contains('hidden')||getComputedStyle(n).display==='none';}))close();});
+    for(const id of ['entry-screen','waiting-lobby','asset-loading','crosshair-settings']){const n=document.getElementById(id);if(n)observer.observe(n,{attributes:true,attributeFilter:['class','hidden','style']});}
     updateButtons();
   }
   function open(mode){
