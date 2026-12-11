@@ -57,7 +57,7 @@
   <script src="match-plans.js?v=map-barrier-layout5&release=network-only-dec8"></script>
   <script src="lotus-doors.js?v=rotation-audio3&release=network-only-dec8"></script>
   <script src="config.js?v=lotus-map2&release=network-only-dec8"></script>
-  <script src="firebase-peer.js?v=ascent-grass-floor-dec8&release=network-only-dec8"></script>
+  <script src="firebase-peer.js?v=shared-snapshot-diff&release=network-only-dec8"></script>
   <script src="game-social.js?v=inline-consent5&release=network-only-dec8" defer></script>
   <script src="bug-reports.js?v=admin-diagnostics4&release=network-only-dec8" defer></script>
   <script type="module" src="./ai/ai-visual-pace.mjs?v=1&release=network-only-dec8"></script>
@@ -1990,7 +1990,7 @@
       async function prepareOnlineAscentMesh(map='ascent',layout=null) {
         if (!meshRequests.has(map)) meshRequests.set(map,(async () => {
           const [{ createAscentMeshWorld }, { withAscentGeometry, withLotusGeometry, withPearlGeometry, PEARL_MODEL_OFFSET, withHavenGeometry, HAVEN_MODEL_OFFSET, ASCENT_MODEL_OFFSET, ASCENT_STEP_HEIGHT }, { ascentGeometryQueries }, decoded] =
-            await Promise.all([import('./ascent-mesh-world.mjs?v=ascent-grass-floor-dec8'), import('./ascent-room-ground.mjs?v=optimized-maps-dec8'),
+            await Promise.all([import('./ascent-mesh-world.mjs?v=static-matrix-cache'), import('./ascent-room-ground.mjs?v=optimized-maps-dec8'),
               import('./ascent-geometry-queries.mjs?v=lotus-model-outline6'), import('./map-model-loader.mjs?v=network-only-dec8').then(loader=>loader.loadMapBuffer(map,true))]);
           const { scene } = await new Promise((ok, fail) => new THREE.GLTFLoader().parse(decoded, '', ok, fail));
           const world = createAscentMeshWorld(THREE, scene, { map, offset: map==='lotus'?[-60,0,0]:map==='pearl'?PEARL_MODEL_OFFSET:map==='haven'?HAVEN_MODEL_OFFSET:ASCENT_MODEL_OFFSET, radius: .38 });
@@ -7807,11 +7807,21 @@ window.setModeMaps=function(mode,select,wanted){
       }
       function orientAudio(){
         const listener=sfx.ctx?.listener;if(!listener)return;
-        const forward=camera.getWorldDirection(audioForward);
-        const up=audioUp.set(0,1,0).applyQuaternion(camera.quaternion);
-        listener.setPosition(camera.position.x,camera.position.y,camera.position.z);
-        listener.setOrientation(forward.x,forward.y,forward.z,up.x,up.y,up.z);
+        // The camera is a direct child of the untransformed scene.
+        if(listener!==lastAudioListener||!audioPosition.equals(camera.position)){
+          audioPosition.copy(camera.position);
+          listener.setPosition(audioPosition.x,audioPosition.y,audioPosition.z);
+        }
+        if(listener!==lastAudioListener||!audioRotation.equals(camera.quaternion)){
+          audioRotation.copy(camera.quaternion);
+          const forward=audioForward.set(0,0,-1).applyQuaternion(audioRotation);
+          const up=audioUp.set(0,1,0).applyQuaternion(audioRotation);
+          listener.setOrientation(forward.x,forward.y,forward.z,up.x,up.y,up.z);
+        }
+        lastAudioListener=listener;
       }
+      let lastAudioListener=null;
+      const audioPosition=new THREE.Vector3(),audioRotation=new THREE.Quaternion();
       const audioForward=new THREE.Vector3(),audioUp=new THREE.Vector3();
       const spikeBuffers = new Map();
       const spikeVoices = new Map();
@@ -9074,7 +9084,7 @@ window.setModeMaps=function(mode,select,wanted){
           }
           defuseRing.visible=matchState.phase==='planted';
           for(const {item,group,start} of loot.values()){
-            const t=Math.min(1,(performance.now()-start)/360),back=(1-t)*1.3;
+            const t=Math.min(1,Math.max(0,now-start)/360),back=(1-t)*1.3;
             group.position.set(item.x+Math.sin(item.yaw||0)*back,item.y+.04+(1-t)*.8+Math.sin(t*Math.PI)*.4,item.z+Math.cos(item.yaw||0)*back);
           }
           updateSpikeBadge();
