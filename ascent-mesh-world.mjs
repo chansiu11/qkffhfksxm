@@ -1,5 +1,5 @@
 import './playable-maps.js';
-import {clipPearlExit,insidePearl} from './pearl-editor-floor.mjs';
+import {insidePearl} from './pearl-editor-floor.mjs';
 // Runtime for the optimized Ascent glTF geometry.
 export function createAscentMeshWorld(T, model, { radius = .32, height = 1.72, offset = [0, 0, 0], render = true, map } = {}) {
 const v = (x, y, z) => new T.Vector3(x, y, z);
@@ -642,26 +642,42 @@ function canStand(position) {
   const hit = resolve(probe, height);
   return !hit.ceiling && !hit.wall && probe.distanceTo(position) < .025;
 }
+// One mask pixel spans roughly half a world metre. Where the image edge
+// disagrees with the mesh, let actual ground and the capsule settle the seam.
+const boundarySamples=[[.76,0],[-.76,0],[0,.76],[0,-.76],
+  [.54,.54],[.54,-.54],[-.54,.54],[-.54,-.54]];
 function clipMovementBoundary(before, candidate, capsuleHeight) {
-  if(map!=='pearl')return globalThis.playableMaps.clip(map,before,candidate);
-  const perimeterHit=clipPearlExit(before,candidate);
-  // Keep the outer perimeter authoritative. The 2D walkability mask cannot
-  // describe low passages, including seams and their uncovered entrances/exits.
-  if(perimeterHit)return true;
-  if(capsuleHeight<height && insidePearl(before.x,before.z) && insidePearl(candidate.x,candidate.z) &&
-     !globalThis.playableMaps.inside(map,candidate.x,candidate.z)) {
-    // Use the same footprint support as movement, not a single center ray.
-    const floorY=supportBelow(candidate.x,candidate.z,candidate.y+.08,candidate.y-.30);
-    if(Number.isFinite(floorY)) {
-      const crouchProbe=candidate.clone();
-      resolve(crouchProbe,capsuleHeight);
-      // Movement has already resolved the 3D capsule. Ignore the mask only
-      // when the remaining penetration is negligible, even at roof seams
-      // where a standing capsule may not report a ceiling contact.
-      if(crouchProbe.distanceTo(candidate)<.025)return false;
-    }
+  const dx=candidate.x-before.x,dz=candidate.z-before.z;
+  if(Math.abs(dx)+Math.abs(dz)<.000001)return false;
+  const mask=globalThis.playableMaps;
+  if(!mask?.maps[map])return false;
+
+  function allowed(position) {
+    if(map==='pearl'&&!insidePearl(position.x,position.z))return false;
+    if(mask.inside(map,position.x,position.z))return true;
+    const nearMask=boundarySamples.some(([x,z])=>mask.inside(map,position.x+x,position.z+z));
+    const lowPearlPassage=map==='pearl'&&capsuleHeight<height;
+    if(!nearMask&&!lowPearlPassage)return false;
+    // Require centre support at exterior seams. Pearl's separate outer
+    // perimeter lets low passages keep using footprint support inside it.
+    const floorY=lowPearlPassage
+      ? supportBelow(position.x,position.z,position.y+.08,position.y-.30)
+      : surfaceBelow(position.x,position.z,position.y+.08,position.y-1.55);
+    if(!Number.isFinite(floorY))return false;
+    const probe=position.clone();
+    resolve(probe,capsuleHeight);
+    return probe.distanceTo(position)<.025;
   }
-  return globalThis.playableMaps.clip(map,before,candidate);
+
+  if(allowed(candidate))return false;
+  // Recheck axis slides at the original elevation. A rejected stair step
+  // must not apply its raised floor height to a different X/Z position.
+  const slide=before.clone();
+  if(Math.abs(dz)>.000001){slide.z=candidate.z;if(allowed(slide)){candidate.copy(slide);return true;}}
+  slide.copy(before);
+  if(Math.abs(dx)>.000001){slide.x=candidate.x;if(allowed(slide)){candidate.copy(slide);return true;}}
+  candidate.copy(before);
+  return true;
 }
 function ascentStairLip(position){
   if(map!=='ascent')return false;
@@ -702,9 +718,10 @@ function resolveMovement(from, to, stepHeight = 0, capsuleHeight = height) {
       // Only real stair geometry gets a second chance at a higher landing lip.
       if(!raised && ascentStairLip(before))raised=tryStep(from.y+Math.max(stepHeight,.46));
       if(raised){
-        wall=clipMovementBoundary(before,raised,capsuleHeight)||wall;
+        const clipped=clipMovementBoundary(before,raised,capsuleHeight);
+        wall ||= clipped;
         position.copy(raised);
-        floor=true;
+        floor ||= !clipped;
         continue;
       }
     }
