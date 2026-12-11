@@ -647,6 +647,29 @@ const landingDepth=4.5;
 const edgeReach=radius*.8, edgeDiagonal=edgeReach*Math.SQRT1_2;
 const boundarySamples=[[0,0],[edgeReach,0],[-edgeReach,0],[0,edgeReach],[0,-edgeReach],
   [edgeDiagonal,edgeDiagonal],[edgeDiagonal,-edgeDiagonal],[-edgeDiagonal,edgeDiagonal],[-edgeDiagonal,-edgeDiagonal]];
+// World-space edges traced from AtkBridge_0_RailA001/002 and the
+// eastern run of AtkBridge_0_RailC. The minimap also includes deck
+// geometry beyond the rail, so its mask alone cannot bound this bridge.
+const ascentBridgeEast=[
+  [72.75,-4.70],[75.75,-4.75],[76.75,-4.85],[77.75,-5.15],[78.65,-5.45]
+];
+function insideAscentBridgeRails(x,z){
+  if(z>=72.60&&z<=83.32&&x<-19.30&&x>=-22)return false;
+  for(let i=1;i<ascentBridgeEast.length;i++){
+    const [startZ,startX]=ascentBridgeEast[i-1], [endZ,endX]=ascentBridgeEast[i];
+    if(z<startZ||z>endZ)continue;
+    const edgeX=startX+(endX-startX)*(z-startZ)/(endZ-startZ);
+    return x<=edgeX||x>-2.5;
+  }
+  return true;
+}
+// The 3D Haven model has two low outer rail runs whose barrier line
+// lies inside the minimap footprint. Keep the strip beyond each closed.
+function insideHavenOuterRails(x,z){
+  if(z>=10.876&&z<=21.975&&x>=-52&&x<-48.086)return false;
+  if(x>=27.011&&x<=35.121&&z>11.096&&z<=13.8)return false;
+  return true;
+}
 function boundaryCoverage(x,z){
   const mask=globalThis.playableMaps;
   if(!mask?.maps[map])return boundarySamples.length;
@@ -655,7 +678,8 @@ function boundaryCoverage(x,z){
     const px=x+dx,pz=z+dz;
     const inside=map==='pearl'
       ? insidePearl(px,pz)&&(mask.inside(map,px,pz)||insidePearlWalkway(px,pz))
-      : mask.inside(map,px,pz);
+      : mask.inside(map,px,pz)&&(map!=='ascent'||insideAscentBridgeRails(px,pz))&&
+        (map!=='haven'||insideHavenOuterRails(px,pz));
     if(inside)coverage++;
   }
   return coverage;
