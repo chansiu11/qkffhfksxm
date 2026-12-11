@@ -646,7 +646,9 @@ function canStand(position) {
 // disagrees with the mesh, let actual ground and the capsule settle the seam.
 const boundarySamples=[[.76,0],[-.76,0],[0,.76],[0,-.76],
   [.54,.54],[.54,-.54],[-.54,.54],[-.54,-.54]];
-function clipMovementBoundary(before, candidate, capsuleHeight) {
+// Allow normal ledge drops and jumps, but never treat the void as a floor.
+const landingDepth=4.5;
+function clipMovementBoundary(before, candidate, capsuleHeight, supportedStep=false) {
   const dx=candidate.x-before.x,dz=candidate.z-before.z;
   if(Math.abs(dx)+Math.abs(dz)<.000001)return false;
   const mask=globalThis.playableMaps;
@@ -654,7 +656,10 @@ function clipMovementBoundary(before, candidate, capsuleHeight) {
 
   function allowed(position) {
     if(map==='pearl'&&!insidePearl(position.x,position.z))return false;
-    if(mask.inside(map,position.x,position.z))return true;
+    if(mask.inside(map,position.x,position.z)){
+      if(supportedStep&&position===candidate)return true;
+      return Number.isFinite(supportBelow(position.x,position.z,position.y+.08,position.y-landingDepth));
+    }
     const nearMask=boundarySamples.some(([x,z])=>mask.inside(map,position.x+x,position.z+z));
     const lowPearlPassage=map==='pearl'&&capsuleHeight<height;
     if(!nearMask&&!lowPearlPassage)return false;
@@ -718,7 +723,7 @@ function resolveMovement(from, to, stepHeight = 0, capsuleHeight = height) {
       // Only real stair geometry gets a second chance at a higher landing lip.
       if(!raised && ascentStairLip(before))raised=tryStep(from.y+Math.max(stepHeight,.46));
       if(raised){
-        const clipped=clipMovementBoundary(before,raised,capsuleHeight);
+        const clipped=clipMovementBoundary(before,raised,capsuleHeight,true);
         wall ||= clipped;
         position.copy(raised);
         floor ||= !clipped;
@@ -726,13 +731,22 @@ function resolveMovement(from, to, stepHeight = 0, capsuleHeight = height) {
       }
     }
     position.copy(target);
+    let crossedFloor=false;
+    if(position.y<before.y-.000001){
+      const landing=supportBelow(position.x,position.z,before.y+.025,position.y-.001);
+      if(Number.isFinite(landing)&&landing>=position.y){
+        position.y=landing;
+        crossedFloor=true;
+      }
+    }
     const hit = resolve(position, capsuleHeight);
     if (walking && position.y > before.y+.001) {
       position.copy(before);
       hit.wall = true;
     }
-    wall=clipMovementBoundary(before,position,capsuleHeight)||wall;
-    floor ||= hit.floor;
+    const clipped=clipMovementBoundary(before,position,capsuleHeight,crossedFloor);
+    wall ||= clipped;
+    floor ||= !clipped&&(crossedFloor||hit.floor);
     wall ||= hit.wall;
     ceiling ||= hit.ceiling;
   }
@@ -1055,5 +1069,5 @@ function setShadows(enabled){
     mesh.receiveShadow=enabled;
   });
 }
-return { hitDistance, resolveMovement, collisionMeshCount: entries.length, resolve, canStand, surfaceBelow, supportBelow, lotusModelPlant, setShadows, updateVisibility, visuals };
+return { hitDistance, resolveMovement, collisionMeshCount: entries.length, resolve, canStand, surfaceBelow, supportBelow, landingDepth, lotusModelPlant, setShadows, updateVisibility, visuals };
 }
