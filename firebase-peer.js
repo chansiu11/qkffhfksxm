@@ -59,12 +59,16 @@ window.createFirebasePeer=function(mp){
   const poseSet=new Set(poseKeys);
   function splitState(state){
     const {players,serverAt,timer,...room}=state;
-    const rows=players.map(p=>Object.fromEntries(Object.entries(p).filter(([k,v])=>!poseSet.has(k)&&v!==undefined)));
-    // Store wire values so removed optional fields and nested inventory changes are both detected.
-    const metadata=[room,...rows].map(row=>Object.fromEntries(Object.entries(row)
-      .filter(([,v])=>v!==undefined).map(([k,v])=>[k,JSON.stringify(v)])));
-    return {metadata,poses:players.map(p=>poseKeys.map(k=>p[k])),
-      lifecycle:JSON.stringify([room.code,room.round,room.phase,rows.map(p=>[p.id,p.life,p.alive,p.team])])};
+    // Compare wire values so nested changes and removed fields stay detectable.
+    const metadata=[room,...players].map((row,index)=>{
+      const fields=Object.create(null);
+      for(const [key,value] of Object.entries(row)){
+        if(value!==undefined&&(index===0||!poseSet.has(key)))fields[key]=JSON.stringify(value);
+      }
+      return fields;
+    });
+    return {metadata,poses:players.map(p=>poseKeys.map(k=>p[k])),changesByPrevious:new WeakMap(),
+      lifecycle:JSON.stringify([room.code,room.round,room.phase,players.map(p=>[p.id,p.life,p.alive,p.team])])};
   }
   function sendState(l,state,parts){
     const seq=(l.stateSeq||0)+1;
@@ -75,12 +79,16 @@ window.createFirebasePeer=function(mp){
       }
       return;
     }
-    const changes=[];
-    parts.metadata.forEach((row,i)=>{
-      const old=l.sentState.metadata[i];
-      for(const k of Object.keys(row))if(row[k]!==old[k])changes.push([i,k,row[k]]);
-      for(const k of Object.keys(old))if(!(k in row))changes.push([i,k]);
-    });
+    let changes=parts.changesByPrevious.get(l.sentState);
+    if(!changes){
+      changes=[];
+      parts.metadata.forEach((row,i)=>{
+        const old=l.sentState.metadata[i];
+        for(const k of Object.keys(row))if(row[k]!==old[k])changes.push([i,k,row[k]]);
+        for(const k of Object.keys(old))if(!(k in row))changes.push([i,k]);
+      });
+      parts.changesByPrevious.set(l.sentState,changes);
+    }
     if(changes.length){
       if(!transmit(l,{type:'state_changes',seq,changes}))return;
       l.stateRevision=seq;l.sentState=parts;
