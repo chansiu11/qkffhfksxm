@@ -281,7 +281,8 @@ function planting(r,p){return r.carrier===p.id&&p.heldSpike&&r.phase==='combat'&
 function fire(r, p, msg) {
   if(p.spikeSelected)return;
   const blockers = ground.maps[r.map].blockers;
-  if (r.phase !== 'combat' && r.phase !== 'planted') return;
+  const practice=r.phase==='buy';
+  if (!practice && r.phase !== 'combat' && r.phase !== 'planted') return;
   if (!p.alive || p.reloading || planting(r,p) || defusing(r,p)) return;
   const w = catalog[p.weapon] || catalog.classic;
   const now = Date.now();
@@ -332,6 +333,7 @@ function fire(r, p, msg) {
   const shotAt=finite(useSnapshots?msg.seenFrame:msg.seenAt,now-MAX_REWIND_MS,now,now);
   if (w.id === 'knife') {
     emitRoom(r, {type:'knife_swing', shooter:p.id, mode:meleeMode, x:ox, y:oy, z:oz});
+    if(practice)return;
     const candidates = [...r.players.values()].filter(target => target.alive && target!==p && (r.mode==='deathmatch'||target.team!==p.team))
       .map(target => Object.assign({player: target, alive: true}, samplePosition(target, shotAt, useSnapshots)));
     const meleeHit = MeleeRules.selectTarget({x: ox,y: oy,z: oz}, yaw,pitch,meleeMode,candidates,
@@ -398,7 +400,7 @@ function fire(r, p, msg) {
         best=intersection.distance;hit=target;headshot=intersection.headshot;legshot=intersection.legshot;
       }
     }
-    if (hit) {
+    if (hit&&!practice) {
       impactDistance = best;
       const damage=ShootingSpread.applyGunDamage(hit,w.id,travel+best,headshot?'head':legshot?'leg':'body');
       taggedPlayers.add(hit);
@@ -411,7 +413,7 @@ function fire(r, p, msg) {
           endRound(r, p.team, 'TEAM ELIMINATED');
       }
     }
-    if(!hit && struck)struck.hp=Math.max(0,struck.hp-w.bodyDmg);
+    if(!practice && !hit && struck)struck.hp=Math.max(0,struck.hp-w.bodyDmg);
     ends.push([Math.round((ox + dx * impactDistance) * 100) / 100,
       Math.round((oy + dy * impactDistance) * 100) / 100,
       Math.round((oz + dz * impactDistance) * 100) / 100]);
