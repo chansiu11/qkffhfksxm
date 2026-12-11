@@ -57,7 +57,7 @@
   <script src="match-plans.js?v=map-barrier-layout5&release=network-only-dec8"></script>
   <script src="lotus-doors.js?v=rotation-audio3&release=network-only-dec8"></script>
   <script src="config.js?v=lotus-map2&release=network-only-dec8"></script>
-  <script src="firebase-peer.js?v=mesh-void-guard&release=network-only-dec8"></script>
+  <script src="firebase-peer.js?v=fixed-perimeters&release=network-only-dec8"></script>
   <script src="game-social.js?v=inline-consent5&release=network-only-dec8" defer></script>
   <script src="bug-reports.js?v=admin-diagnostics4&release=network-only-dec8" defer></script>
   <script type="module" src="./ai/ai-visual-pace.mjs?v=1&release=network-only-dec8"></script>
@@ -1990,8 +1990,8 @@
       async function prepareOnlineAscentMesh(map='ascent',layout=null) {
         if (!meshRequests.has(map)) meshRequests.set(map,(async () => {
           const [{ createAscentMeshWorld }, { withAscentGeometry, withLotusGeometry, withPearlGeometry, PEARL_MODEL_OFFSET, withHavenGeometry, HAVEN_MODEL_OFFSET, ASCENT_MODEL_OFFSET, ASCENT_STEP_HEIGHT }, { ascentGeometryQueries }, decoded] =
-            await Promise.all([import('./ascent-mesh-world.mjs?v=mesh-void-guard'), import('./ascent-room-ground.mjs?v=mesh-boundary'),
-              import('./ascent-geometry-queries.mjs?v=mesh-boundary'), import('./map-model-loader.mjs?v=network-only-dec8').then(loader=>loader.loadMapBuffer(map,true))]);
+            await Promise.all([import('./ascent-mesh-world.mjs?v=fixed-perimeters'), import('./ascent-room-ground.mjs?v=fixed-perimeters'),
+              import('./ascent-geometry-queries.mjs?v=fixed-perimeters'), import('./map-model-loader.mjs?v=network-only-dec8').then(loader=>loader.loadMapBuffer(map,true))]);
           const { scene } = await new Promise((ok, fail) => new THREE.GLTFLoader().parse(decoded, '', ok, fail));
           const world = createAscentMeshWorld(THREE, scene, { map, offset: map==='lotus'?[-60,0,0]:map==='pearl'?PEARL_MODEL_OFFSET:map==='haven'?HAVEN_MODEL_OFFSET:ASCENT_MODEL_OFFSET, radius: .38 });
           return { world, stepHeight: ASCENT_STEP_HEIGHT, makeGround: layout=>(map==='lotus'?withLotusGeometry:map==='pearl'?withPearlGeometry:map==='haven'?withHavenGeometry:withAscentGeometry)(window.AscentGround, ascentGeometryQueries(THREE, world),layout||undefined) };
@@ -8292,16 +8292,22 @@ window.setModeMaps=function(mode,select,wanted){
             player.pos.z += dz;
 
             if (isBuy) gameGround.stopAtGate(activeMap,roomState.playerSide,oldX,oldZ,player.pos,.62);
-            if (activeMap === meshMap && testMeshWorld) {
+            let meshPosition;
+            if (meshCollision) {
               const y=player.footY;
               const { position }=testMeshWorld.resolveMovement(new THREE.Vector3(oldX,y,oldZ),
                 new THREE.Vector3(player.pos.x,y,player.pos.z), groundContact && player.vel.y <= 0 ? ascentStepHeight : 0, capsuleHeight);
+              meshPosition=position;
               player.pos.x=position.x;player.pos.z=position.z;
               player.footY=position.y;
               resolveCollisions3D(player.pos, player.footY, .38, false, roomState.playerSide, isCrouching);
             } else resolveCollisions3D(player.pos, player.footY, 0.62, matchState.phase === 'buy', roomState.playerSide, isCrouching);
             if(isBuy)gameGround.stopAtGate(activeMap,roomState.playerSide,oldX,oldZ,player.pos,.62);
             if(activeMap==='lotus')LotusDoors.collide(player.pos,player.footY,lotusTimes,Date.now()+lotusClockOffset);
+            if(meshPosition&&(meshPosition.x!==player.pos.x||meshPosition.z!==player.pos.z)){
+              const bounded=testMeshWorld.constrainBoundary(meshPosition,player.pos);
+              player.pos.x=bounded.x;player.pos.z=bounded.z;
+            }
             let sup = getSurfaceSupport(player.pos.x, player.pos.z, player.footY);
             if(meshCollision&&!sup.hasLandingFloor&&(player.pos.x!==oldX||player.pos.z!==oldZ)){
               // Gates and moving doors can push after the shared mesh sweep.
