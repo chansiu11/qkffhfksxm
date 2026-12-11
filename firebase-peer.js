@@ -23,7 +23,7 @@ function getGameFirebaseSession(){
 window.createFirebasePeer=function(mp){
   const links=new Map(), cleanups=[];
   const directInvitations=new Map();
-  let directAdmissionId=null;
+  let directAdmissionId=null,relayOnly=false;
   let db,api,uid,request,host,invite,worker,closed=false,roomRef,signals,lease,retry,deadline=0,owned=false,disconnectOp,registration=null,admissions,ownAdmission,admissionTimer,admissionId,approved=false;
 
   let diagnostics=null,diagnosticsAt=0,readingDiagnostics=false,connectionEpoch=0;
@@ -324,7 +324,7 @@ window.createFirebasePeer=function(mp){
   }
   function renderRequests(snap){
     const panel=document.getElementById('firebase-admission-panel'),list=document.getElementById('firebase-admission-list');
-    if(!panel||!list||closed||!host)return;
+    if(!panel||!list||closed||!host||relayOnly)return;
     panel.hidden=false;list.replaceChildren();
     snap.forEach(child=>{
       const value=child.val(),r=value?.request;
@@ -438,7 +438,7 @@ window.createFirebasePeer=function(mp){
       await requestAdmission();return;
     }
     signals=api.ref(db,'signals/'+request.code+'/'+invite);
-    const hostRuntime = new URL('host-runtime.js?standalone=1&v=gate-audio-move', document.baseURI);
+    const hostRuntime = new URL('host-runtime.js?standalone=1&v=buy-practice-leave', document.baseURI);
     hostRuntime.searchParams.set('ascent-mesh-test','1');
     worker=new Worker(hostRuntime);
     worker.onerror=()=>status('방장 경기 엔진 실행 실패');
@@ -468,6 +468,7 @@ window.createFirebasePeer=function(mp){
         post(uid,request);
         cleanups.push(api.onChildAdded(signals,s=>answer(s).catch(fail),fail),api.onChildChanged(signals,s=>answer(s).catch(fail),fail),api.onValue(admissions,renderRequests,fail));
       }else if(m.type==='failed')status('방장 경기 데이터 로딩 실패');
+      else if(m.type==='room_empty'){if(relayOnly)close();}
       else if(m.type==='output')output(m.to,m.data);
       else if(m.type==='snapshots'){
         // Send to guests before the host spends time updating its scene and HUD.
@@ -487,19 +488,27 @@ window.createFirebasePeer=function(mp){
             transmit(peer,group.data,encoded);
           }
         }
-        if(localState)mp.receive(localState);
+        if(localState&&!relayOnly)mp.receive(localState);
       }
     };
     for(const event of earlyEvents)worker.onmessage(event);
   }
-  function output(id,data){if(id===uid&&data.type==='status')mp.status(data.message);else if(id===uid)mp.receive(data);else {const l=links.get(id);if(l&&data.type==='state')l.sentState=null;transmit(l,data);}}
-  function close(){
+  function output(id,data){if(id===uid&&relayOnly)return;if(id===uid&&data.type==='status')mp.status(data.message);else if(id===uid)mp.receive(data);else {const l=links.get(id);if(l&&data.type==='state')l.sentState=null;transmit(l,data);}}
+  function close(keepRoomRelay=false){
+    if(keepRoomRelay&&host&&worker&&!closed&&!relayOnly&&mp.room?.players?.some(p=>p.id!==uid&&p.online!==false)){
+      relayOnly=true;
+      const panel=document.getElementById('firebase-admission-panel');
+      if(panel)panel.hidden=true;
+      for(const id of prepared.keys())discardPrepared(id);
+      post(uid,{type:'leave'});
+      return;
+    }
     closed=true;clearTimeout(retry);clearTimeout(admissionTimer);clearInterval(lease);
     const panel=document.getElementById('firebase-admission-panel');if(panel){panel.hidden=true;document.getElementById('firebase-admission-list')?.replaceChildren();}
-    if(!host)transmit(links.get('host'),{type:'leave'});
+    const sentLeave=!host&&transmit(links.get('host'),{type:'leave'});
     for(const id of prepared.keys())discardPrepared(id);
     for(const off of cleanups)off();
-    for(const l of links.values())release(l);
+    for(const l of links.values()){if(sentLeave)setTimeout(()=>release(l),350);else release(l);}
     worker?.terminate();
     if(host&&owned&&!registration)void removeOwnedRoom();
     if(!host&&ownAdmission)void api.remove(ownAdmission).catch(()=>{});
