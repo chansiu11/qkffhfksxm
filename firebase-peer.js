@@ -47,7 +47,8 @@ window.createFirebasePeer=function(mp){
   function transmit(l,data,encoded){
     if(l?.dc?.readyState!=='open')return false;
     // Discard superseded periodic status snapshots under backpressure. Keep reliable control messages unchanged.
-    if(data.type==='state'&&l.dc.bufferedAmount>=STATE_QUEUE_LIMIT)return false;
+    if((data.type==='state'||data.type==='state_base'||data.type==='state_changes')&&
+      l.dc.bufferedAmount>=STATE_QUEUE_LIMIT)return false;
     if(data.type==='move'&&data.periodic&&l.motion?.readyState==='open'){
       if(l.motion.bufferedAmount>2048)return false;
       try{l.motion.send(JSON.stringify(data));return true;}catch{return false;}
@@ -71,6 +72,9 @@ window.createFirebasePeer=function(mp){
       lifecycle:JSON.stringify([room.code,room.round,room.phase,players.map(p=>[p.id,p.life,p.alive,p.team])])};
   }
   function sendState(l,state,parts){
+    // A new snapshot can regenerate a skipped baseline or delta.
+    // Keep the reliable queue available for actions and ping replies.
+    if(l.dc.bufferedAmount>=STATE_QUEUE_LIMIT)return;
     const seq=(l.stateSeq||0)+1;
     l.stateSeq=seq;
     if(!l.sentState||l.sentState.lifecycle!==parts.lifecycle){
