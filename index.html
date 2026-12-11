@@ -9,18 +9,13 @@
     const assetCacheReady = (() => {
       if (!window.isSecureContext || !('serviceWorker' in navigator)) return Promise.resolve();
       const workers=navigator.serviceWorker;
-      // Clear only this game's old media caches; player settings remain untouched.
-      const prefix='fps-media:'+new URL('./',location.href).pathname+':';
-      const cleanup=window.caches?caches.keys().then(names=>Promise.all(
-        names.filter(name=>name.startsWith(prefix)).map(name=>caches.delete(name))
-      )).catch(()=>{}):Promise.resolve();
       const policy=controller=>new Promise(resolve=>{
         if(!controller)return resolve(false);
         const channel=new MessageChannel();
         const timer=setTimeout(()=>{channel.port1.close();resolve(false);},350);
         channel.port1.onmessage=event=>{
           clearTimeout(timer);channel.port1.close();
-          resolve(event.data?.policy==='network-only-v2');
+          resolve(event.data?.policy==='device-media-v1');
         };
         try{controller.postMessage({type:'game-cache-policy'},[channel.port2]);}
         catch{clearTimeout(timer);channel.port1.close();resolve(false);}
@@ -40,12 +35,12 @@
           // If a legacy worker is still active, unregister rather than use stale media.
           if(workers.controller&&!(await policy(workers.controller))){
             await registration.unregister();
-            const key='fps-cache-migration-v2';
+            const key='fps-cache-migration-device-v1';
             if(!sessionStorage.getItem(key)){sessionStorage.setItem(key,'1');location.reload();}
           }
         }catch{}
       };
-      return Promise.all([cleanup,update()]);
+      return update();
     })();
   </script>
   <!-- Tailwind CSS -->
