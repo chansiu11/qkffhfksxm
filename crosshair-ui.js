@@ -23,7 +23,7 @@
     // Publish a committed nickname, not every intermediate keystroke.
     window.setGameNickname(input.value);
   }
-  let profile=null, firingUntil=0, lastErrorFrame=0;
+  let profile=null,lastErrorFrame=0,movementOffset=0;
   let editorSection='P';
   const editorFields=[];
   const controlStyle='bg-[#0b131d] border border-white/25 rounded px-2 py-1';
@@ -33,6 +33,8 @@
     if (!profile) return;
     CrosshairProfiles.render(get('crosshair'),profile,{ads:!!window.ascentScoped});
     CrosshairProfiles.render(get('crosshair-preview'),profile,{ads:editorSection==='A'});
+    const dot=get('scope-crosshair-dot');
+    if(dot){const scope=profile.sniper;dot.style.cssText='display:'+(scope.shown&&scope.size>0?'block':'none')+';background:'+scope.color+';opacity:'+scope.alpha+';width:'+scope.size+'px;height:'+scope.size+'px;border:0';}
   }
   function apply(code, message='조준점 코드 적용 완료 · 설정은 이 브라우저에 저장됩니다.') {
     const next=CrosshairProfiles.parse(code);
@@ -125,11 +127,13 @@
     field(general,'색상','color',p=>p.color,color=>({c:8,u:color.slice(1)}));
     field(general,'윤곽선','checkbox',p=>p.outline>0,value=>value?{h:1,o:1}:{h:0});
     field(general,'윤곽선 불투명도','number',p=>p.outline,value=>({o:value}),[0,1,.01]);
-    field(general,'윤곽선 두께','number',p=>p.outlineThickness,value=>({t:value}),[0,3,1]);
+    field(general,'윤곽선 두께','number',p=>p.outlineThickness,value=>({t:value}),[0,6,1]);
     field(general,'가운데 점','checkbox',p=>p.dot,value=>({d:value}));
     field(general,'점 크기','number',p=>p.dotSize,value=>({z:value}),[1,16,1],p=>p.dot);
     field(general,'점 불투명도','number',p=>p.dotAlpha,value=>({a:value}),[0,1,.01],p=>p.dot);
 
+    field(general,'연사 시 윗선 숨기기','checkbox',p=>p.fadeTop,value=>({f:value}));
+    field(general,'발사 오차 간격 고정','checkbox',p=>p.overrideFiringOffset,value=>({m:value}));
     for(const [prefix,part,title] of [['0','inner','안쪽 선'],['1','outer','바깥쪽 선']]){
       const box=group(title,prefix==='0');
       const line=(label,type,setting,suffix,limits=[],available=()=>true)=>
@@ -160,15 +164,16 @@
     get('crosshair-settings')?.classList.add('hidden');
   };
   window.isCrosshairSettingsOpen=isOpen;
-  window.markCrosshairFiring=function(){firingUntil=performance.now()+180;};
   window.setCrosshairScoped=function(isScoped){
     window.ascentScoped=!!isScoped;
     if(profile) CrosshairProfiles.render(get('crosshair'),profile,{ads:!!window.ascentScoped});
   };
-  window.updateCrosshairErrors=function(movement=0,now=performance.now()){
-    if(now-lastErrorFrame<33 || !profile)return;
+  window.updateCrosshairErrors=function(errors,now=performance.now()){
+    if(now-lastErrorFrame<16||!profile)return;
+    const elapsed=Math.min(100,now-lastErrorFrame);
     lastErrorFrame=now;
-    CrosshairProfiles.errorOffset(get('crosshair'),Math.min(10,Math.max(0,movement)),4*Math.max(0,Math.min(1,(firingUntil-now)/180)));
+    movementOffset+=(errors.movement-movementOffset)*(1-Math.exp(-elapsed/38));
+    CrosshairProfiles.errorOffset(get('crosshair'),movementOffset,errors.firing,errors.fade);
   };
   document.addEventListener('DOMContentLoaded',()=>{
     const nicknameInput=get('player-nickname');
