@@ -550,10 +550,10 @@ function visitRay(node, ray, limit, accept) {
   visitRay(first,ray,limit,accept);
   visitRay(first === a ? b : a,ray,limit,accept);
 }
-function hitDistance(origin, direction, limit) {
+function castSurface(origin, direction, limit, details=false) {
   const ray = new T.Ray(origin, direction);
   const localRay = new T.Ray();
-  let closest = limit;
+  let closest = limit, hit=null;
   visitRay(world,ray,()=>closest,entry=>{
     localRay.copy(ray).applyMatrix4(entry.inverse);
     const localScale = ray.at(1,near).applyMatrix4(entry.inverse).distanceTo(localRay.origin);
@@ -561,7 +561,14 @@ function hitDistance(origin, direction, limit) {
     function test(offset) {
       readTriangle(geometry,offset,triangle);
       if (localRay.intersectTriangle(triangle.a,triangle.b,triangle.c,false,point)) {
-        closest = Math.min(closest,point.distanceTo(localRay.origin)/localScale);
+        const distance=point.distanceTo(localRay.origin)/localScale;
+        if(distance>closest)return;
+        closest=distance;
+        if(details){
+          hit??={face:{normal:v()}};
+          hit.object=entry.mesh;
+          triangle.getNormal(hit.face.normal);
+        }
       }
     }
     const tree = geometryTrees.get(geometry);
@@ -573,8 +580,12 @@ function hitDistance(origin, direction, limit) {
       for (let offset=0;offset+2<count;offset+=3) test(offset);
     }
   });
-  return closest;
+  if(!details)return closest;
+  if(hit){hit.distance=closest;hit.point=ray.at(closest,v());}
+  return hit;
 }
+const hitDistance=(origin,direction,limit)=>castSurface(origin,direction,limit);
+const hitSurface=(origin,direction,limit)=>castSurface(origin,direction,limit,true);
 const supportOffsets=Array.from({length:8},(_,i)=>{
   const angle=i*Math.PI/4,reach=radius*.95;
   return [Math.cos(angle)*reach,Math.sin(angle)*reach];
@@ -1102,5 +1113,5 @@ function setShadows(enabled){
     mesh.receiveShadow=enabled;
   });
 }
-return { hitDistance, resolveMovement, constrainBoundary, collisionMeshCount: entries.length, resolve, canStand, surfaceBelow, supportBelow, landingDepth, lotusModelPlant, setShadows, updateVisibility, visuals };
+return { hitDistance, hitSurface, resolveMovement, constrainBoundary, collisionMeshCount: entries.length, resolve, canStand, surfaceBelow, supportBelow, landingDepth, lotusModelPlant, setShadows, updateVisibility, visuals };
 }
