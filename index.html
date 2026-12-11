@@ -631,8 +631,6 @@
 .ping-kind-2{color:#ffcb5c;clip-path:polygon(34% 0,66% 0,66% 34%,100% 34%,100% 66%,66% 66%,66% 100%,34% 100%,34% 66%,0 66%,0 34%,34% 34%)}
 .ping-kind-3{color:#56e6bf;clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%)}
 #ping-wheel .chosen{background:#16675b;border-color:#56f8d3}
-#ping-world{position:fixed;inset:0;pointer-events:none;z-index:24}
-#ping-world span{position:absolute;translate:-50% -50%;padding:2px 5px;border-radius:4px;background:#10222f;color:white;font-size:12px;white-space:nowrap}
 #match-result-details{max-height:30vh;overflow:auto;margin:10px auto;color:#e9f4f5}
 #match-result-details table{width:100%;border-collapse:collapse;font-size:14px}
 #match-result-details td,#match-result-details th{padding:4px;border-bottom:1px solid #50616a}
@@ -1113,7 +1111,6 @@
       <span aria-label="지원 요청"><i class="ping-icon ping-kind-2"></i></span>
       <span aria-label="신호할게요"><i class="ping-icon ping-kind-3"></i></span>
     </div>
-    <div id="ping-world" aria-hidden="true"></div>
     <div id="match-result-overlay" hidden style="position:fixed;inset:0;z-index:9999;pointer-events:auto;place-items:center;background:linear-gradient(90deg,rgba(9,18,27,.88),rgba(9,18,27,.48),rgba(9,18,27,.88));color:white;text-align:center;">
       <div id="match-result-panel" style="width:min(90vw,760px);padding:clamp(22px,5vw,48px) 16px;border-block:2px solid currentColor;background:rgba(9,18,27,.78);">
         <div style="font-size:13px;font-weight:800;letter-spacing:.45em;">MATCH COMPLETE</div>
@@ -6301,7 +6298,7 @@ window.setModeMaps=function(mode,select,wanted){
 
       window.openEntryScreen = function (e) {
         closeTacticalMap(false);cancelPingGesture();
-        for(const mark of teamPings.splice(0))mark.node?.remove();
+        for(const mark of teamPings.splice(0))if(mark.visual)pingVisuals.remove(mark.visual);
         clearAvatarExits();
         if(rangeCharacterDialog.open)rangeCharacterDialog.close();
         if(rangeOptions.open)rangeOptions.close();
@@ -6341,7 +6338,7 @@ window.setModeMaps=function(mode,select,wanted){
 
       window.openWaitingLobby = function (e) {
         closeTacticalMap(false);cancelPingGesture();
-        for(const mark of teamPings.splice(0))mark.node?.remove();
+        for(const mark of teamPings.splice(0))if(mark.visual)pingVisuals.remove(mark.visual);
         cancelMatchResultPresentation();
         disableLocalAscentMesh();
         resetRoundStartAudio();
@@ -8313,8 +8310,6 @@ window.setModeMaps=function(mode,select,wanted){
       const tacticalMap=document.getElementById('tactical-map');
       const tacticalMapCanvas=document.getElementById('tactical-map-canvas');
       const pingWheel=document.getElementById('ping-wheel');
-      const pingWorld=document.getElementById('ping-world');
-      const pingLabels=['주의 · 적 발견','가는 중','지원 요청','신호할게요'];
       const pingShapes=[
         [[0,-1],[1,1],[-1,1]],
         [[-1,-.34],[0,-.34],[0,-1],[1,0],[0,1],[0,.34],[-1,.34]],
@@ -8323,6 +8318,31 @@ window.setModeMaps=function(mode,select,wanted){
       ];
       const pingColors=['#ff656f','#60adff','#ffcb5c','#56e6bf'];
       let pingGesture=null,lastPingAt=-Infinity;
+      // Render-only sprites share the world's depth buffer and stay outside collision targets.
+      const pingVisuals=new THREE.Group();
+      scene.add(pingVisuals);
+      const pingMaterials=[];
+      function pingSpriteMaterial(kind){
+        if(pingMaterials[kind])return pingMaterials[kind];
+        const canvas=document.createElement('canvas');
+        canvas.width=canvas.height=64;
+        const ctx=canvas.getContext('2d');
+        ctx.beginPath();
+        pingShapes[kind].forEach(([x,y],index)=>{
+          const px=32+x*23,py=32+y*23;
+          if(index===0)ctx.moveTo(px,py);
+          else ctx.lineTo(px,py);
+        });
+        ctx.closePath();
+        ctx.lineJoin='round';ctx.lineWidth=6;ctx.strokeStyle='#101923';ctx.stroke();
+        ctx.fillStyle=pingColors[kind];ctx.fill();
+        const texture=new THREE.CanvasTexture(canvas);
+        const material=new THREE.SpriteMaterial({
+          map:texture,transparent:true,depthTest:true,depthWrite:false,fog:false
+        });
+        pingMaterials[kind]=material;
+        return material;
+      }
       const teamPings=[];
       const receivedPings=new Set();
       function cancelPingGesture(){pingGesture=null;pingWheel.hidden=true;}
@@ -8354,16 +8374,15 @@ window.setModeMaps=function(mode,select,wanted){
         receivedPings.add(text);
         const mark={point:new THREE.Vector3(x,y,z),kind,onlyMap,map:activeMap,worldUntil:performance.now()+5500};
         if(!onlyMap){
-          mark.node=document.createElement('span');
-          const icon=document.createElement('i');
-          icon.className='ping-icon ping-kind-'+kind;
-          mark.node.setAttribute('aria-label',pingLabels[kind]);
-          mark.node.append(icon);
-          mark.node.style.border='1px solid '+pingColors[kind];
-          pingWorld.append(mark.node);
+          const visual=new THREE.Sprite(pingSpriteMaterial(kind));
+          visual.position.copy(mark.point);
+          visual.scale.set(.42,.42,1);
+          visual.raycast=()=>{};
+          pingVisuals.add(visual);
+          mark.visual=visual;
         }
         teamPings.push(mark);
-        if(teamPings.length>18)teamPings.shift().node?.remove();
+        if(teamPings.length>18){const oldest=teamPings.shift();if(oldest.visual)pingVisuals.remove(oldest.visual);}
       }
       function publishPing(point,kind,onlyMap){
         const now=performance.now();
@@ -8398,46 +8417,22 @@ window.setModeMaps=function(mode,select,wanted){
         const cast=new THREE.Raycaster(origin,direction,0,60);
         const objectHit=cast.intersectObjects(mapTargetMeshes,false)[0];
         const hit=staticBulletImpact(origin,direction,objectHit?.distance??60)||objectHit;
-        const point=hit?.point||origin.clone().addScaledVector(direction,20);
+        const point=hit?hit.point.clone().addScaledVector(direction,-.045):origin.clone().addScaledVector(direction,20);
         point.x=THREE.MathUtils.clamp(point.x,-MAP_LIMIT+.01,MAP_LIMIT-.01);
         point.z=THREE.MathUtils.clamp(point.z,-MAP_LIMIT+.01,MAP_LIMIT-.01);
         publishPing(point,kind,false);
       }
-      const pingOcclusionRay=new THREE.Raycaster();
-      const pingCameraPosition=new THREE.Vector3(),pingDirection=new THREE.Vector3(),pingProjected=new THREE.Vector3();
-      function pingIsOccluded(origin,point){
-        pingDirection.subVectors(point,origin);
-        const distance=pingDirection.length();
-        // The hit surface itself is the anchor, so stop just before it.
-        const limit=distance-.035;
-        if(limit<=0)return false;
-        pingDirection.multiplyScalar(1/distance);
-        pingOcclusionRay.set(origin,pingDirection);
-        pingOcclusionRay.far=limit;
-        const hit=pingOcclusionRay.intersectObjects(mapTargetMeshes,false)[0];
-        return !!hit||(meshMap===activeMap&&!!testMeshWorld&&
-          testMeshWorld.hitDistance(origin,pingDirection,limit)<limit);
-      }
-      function renderWorldPings(){
+      function updateWorldPings(){
         const now=performance.now();
-        camera.getWorldPosition(pingCameraPosition);
+        pingVisuals.visible=tacticalMap.hidden&&matchState.inMatch&&!matchResultActive;
         for(let i=teamPings.length-1;i>=0;i--){
           const mark=teamPings[i];
           if(mark.map!==activeMap||!matchState.inMatch||matchResultActive){
-            mark.node?.remove();teamPings.splice(i,1);continue;
-          }
-          if(!mark.node)continue;
-          if(now>=mark.worldUntil){
-            mark.node.remove();mark.node=null;continue;
-          }
-          const p=pingProjected.copy(mark.point);
-          p.y+=.26;
-          p.project(camera);
-          mark.node.hidden=!tacticalMap.hidden||Math.abs(p.x)>1||Math.abs(p.y)>1||
-            p.z<-1||p.z>1||pingIsOccluded(pingCameraPosition,mark.point);
-          if(!mark.node.hidden){
-            mark.node.style.left=((p.x+1)*50)+'%';
-            mark.node.style.top=((1-p.y)*50)+'%';
+            if(mark.visual)pingVisuals.remove(mark.visual);
+            teamPings.splice(i,1);
+          }else if(mark.visual&&now>=mark.worldUntil){
+            pingVisuals.remove(mark.visual);
+            mark.visual=null;
           }
         }
       }
@@ -9396,7 +9391,7 @@ window.setModeMaps=function(mode,select,wanted){
           if (now - lastRadarAt > 75) {
             drawAscentRadar();
             if(!tacticalMap.hidden)drawAscentRadar(tacticalMapCanvas);
-            renderWorldPings();
+            updateWorldPings();
             lastRadarAt = now;
           }
         } else {
