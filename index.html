@@ -625,6 +625,11 @@
 #ping-wheel span:nth-child(2){right:0;top:44%}
 #ping-wheel span:nth-child(3){bottom:0;left:50%;translate:-50%}
 #ping-wheel span:nth-child(4){left:0;top:44%}
+.ping-icon{display:block;width:18px;height:18px;background:currentColor}
+.ping-kind-0{color:#ff656f;clip-path:polygon(50% 0,100% 100%,0 100%)}
+.ping-kind-1{color:#60adff;clip-path:polygon(0 33%,52% 33%,52% 0,100% 50%,52% 100%,52% 67%,0 67%)}
+.ping-kind-2{color:#ffcb5c;clip-path:polygon(34% 0,66% 0,66% 34%,100% 34%,100% 66%,66% 66%,66% 100%,34% 100%,34% 66%,0 66%,0 34%,34% 34%)}
+.ping-kind-3{color:#56e6bf;clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%)}
 #ping-wheel .chosen{background:#16675b;border-color:#56f8d3}
 #ping-world{position:fixed;inset:0;pointer-events:none;z-index:24}
 #ping-world span{position:absolute;translate:-50% -50%;padding:2px 5px;border-radius:4px;background:#10222f;color:white;font-size:12px;white-space:nowrap}
@@ -1102,7 +1107,12 @@
     </div>
 
     <section id="tactical-map" hidden aria-label="전술 지도"><div>전술 지도 · 위치를 누르면 지도에만 핑이 찍힙니다</div><canvas id="tactical-map-canvas" width="640" height="640"></canvas><button id="tactical-map-close" type="button">닫기 (Caps Lock)</button></section>
-    <div id="ping-wheel" hidden aria-hidden="true"><span>주의 · 적 발견</span><span>가는 중</span><span>지원 요청</span><span>신호할게요</span></div>
+    <div id="ping-wheel" hidden aria-hidden="true">
+      <span aria-label="주의 · 적 발견"><i class="ping-icon ping-kind-0"></i></span>
+      <span aria-label="가는 중"><i class="ping-icon ping-kind-1"></i></span>
+      <span aria-label="지원 요청"><i class="ping-icon ping-kind-2"></i></span>
+      <span aria-label="신호할게요"><i class="ping-icon ping-kind-3"></i></span>
+    </div>
     <div id="ping-world" aria-hidden="true"></div>
     <div id="match-result-overlay" hidden style="position:fixed;inset:0;z-index:9999;pointer-events:auto;place-items:center;background:linear-gradient(90deg,rgba(9,18,27,.88),rgba(9,18,27,.48),rgba(9,18,27,.88));color:white;text-align:center;">
       <div id="match-result-panel" style="width:min(90vw,760px);padding:clamp(22px,5vw,48px) 16px;border-block:2px solid currentColor;background:rgba(9,18,27,.78);">
@@ -8305,6 +8315,12 @@ window.setModeMaps=function(mode,select,wanted){
       const pingWheel=document.getElementById('ping-wheel');
       const pingWorld=document.getElementById('ping-world');
       const pingLabels=['주의 · 적 발견','가는 중','지원 요청','신호할게요'];
+      const pingShapes=[
+        [[0,-1],[1,1],[-1,1]],
+        [[-1,-.34],[0,-.34],[0,-1],[1,0],[0,1],[0,.34],[-1,.34]],
+        [[-.32,-1],[.32,-1],[.32,-.32],[1,-.32],[1,.32],[.32,.32],[.32,1],[-.32,1],[-.32,.32],[-1,.32],[-1,-.32],[-.32,-.32]],
+        [[0,-1],[1,0],[0,1],[-1,0]]
+      ];
       const pingColors=['#ff656f','#60adff','#ffcb5c','#56e6bf'];
       let pingGesture=null,lastPingAt=-Infinity;
       const teamPings=[];
@@ -8336,10 +8352,13 @@ window.setModeMaps=function(mode,select,wanted){
           ![x,y,z].every(Number.isFinite)||Math.abs(x)>MAP_LIMIT||Math.abs(z)>MAP_LIMIT||Math.abs(y)>512)return;
         if(receivedPings.size>=96)receivedPings.clear();
         receivedPings.add(text);
-        const mark={point:new THREE.Vector3(x,y,z),kind,onlyMap,map:activeMap,expires:performance.now()+5500};
+        const mark={point:new THREE.Vector3(x,y,z),kind,onlyMap,map:activeMap,expires:onlyMap?Infinity:performance.now()+5500};
         if(!onlyMap){
           mark.node=document.createElement('span');
-          mark.node.textContent='◆ '+pingLabels[kind];
+          const icon=document.createElement('i');
+          icon.className='ping-icon ping-kind-'+kind;
+          mark.node.setAttribute('aria-label',pingLabels[kind]);
+          mark.node.append(icon);
           mark.node.style.border='1px solid '+pingColors[kind];
           pingWorld.append(mark.node);
         }
@@ -8348,8 +8367,8 @@ window.setModeMaps=function(mode,select,wanted){
       }
       function publishPing(point,kind,onlyMap){
         const now=performance.now();
-        if(!pingAllowed()||now-lastPingAt<500)return;
-        lastPingAt=now;
+        if(!pingAllowed()||!onlyMap&&now-lastPingAt<500)return;
+        if(!onlyMap)lastPingAt=now;
         const coords=[point.x,point.y,point.z].map(n=>n.toFixed(2));
         const message='~ping1:'+ [activeMap,kind,Number(onlyMap),...coords,
           Math.random().toString(36).slice(2,11)].join(',');
@@ -8404,9 +8423,13 @@ window.setModeMaps=function(mode,select,wanted){
           if(mark.map!==activeMap||mark.expires<=performance.now())continue;
           const x=toX(mark.point.x),z=toZ(mark.point.z);
           ctx.fillStyle=pingColors[mark.kind];ctx.strokeStyle='#101923';ctx.lineWidth=1.5;
-          ctx.beginPath();ctx.moveTo(x,z-size);ctx.lineTo(x+size,z);
-          ctx.lineTo(x,z+size);ctx.lineTo(x-size,z);ctx.closePath();ctx.fill();ctx.stroke();
-          if(width>200){ctx.font='bold 13px sans-serif';ctx.fillText(pingLabels[mark.kind],Math.min(width-100,x+11),Math.max(16,z-8));}
+          ctx.beginPath();
+          pingShapes[mark.kind].forEach(([dx,dz],index)=>{
+            const px=x+dx*size,pz=z+dz*size;
+            if(index===0)ctx.moveTo(px,pz);
+            else ctx.lineTo(px,pz);
+          });
+          ctx.closePath();ctx.fill();ctx.stroke();
         }
       }
       tacticalMapCanvas.addEventListener('click',event=>{
