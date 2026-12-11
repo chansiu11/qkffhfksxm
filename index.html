@@ -72,7 +72,7 @@
   <script src="crosshair-profile.js?v=visibility3&release=network-only-dec8"></script>
   <script src="crosshair-ui.js?v=cosmetic-ballistics1&release=network-only-dec8" defer></script>
   <script src="ads-system.js?v=armory20&release=network-only-dec8"></script>
-  <script src="weapon-viewmodels.js?v=weapon-recoil-profiles&release=network-only-dec8"></script>
+  <script src="weapon-viewmodels.js?v=continuous-wrists&release=network-only-dec8"></script>
 
   <style>
     #hud-spike-timer { color: #d50028; width: 28px; height: 28px; margin: 2px 0; animation: spike-timer-pulse 1s ease-in-out infinite; }
@@ -4661,6 +4661,10 @@ window.setModeMaps=function(mode,select,wanted){
           const seamDepth=-.035;
           const seam=wrist.clone().addScaledVector(forearm.userData.axis,seamDepth);
           forearm.matrixAutoUpdate=false;
+          const wristTransform={value:new THREE.Matrix4()};
+          const wristNormalTransform={value:new THREE.Matrix3()};
+          forearm.userData.wristTransform=wristTransform;
+          forearm.userData.wristNormalTransform=wristNormalTransform;
           posed.traverse(mesh=>{
             if(!mesh.isSkinnedMesh)return;
             const g=mesh.geometry, {position,skinIndex,skinWeight}=g.attributes;
@@ -4686,7 +4690,7 @@ window.setModeMaps=function(mode,select,wanted){
               else if(length>=-.047&&length<=forearm.userData.length*1.09&&v.lengthSq()-length*length<.115**2)region[j]=2;
             }
             const indices=[];
-            const armPositions=[],armUVs=[];
+            const armPositions=[],armUVs=[],armIndices=[];
             const idx=g.index;
             // Sage has waist cloth/ornaments with stray hand weights. Retain only
             // original connected surfaces primarily assigned to this hand/arm.
@@ -4727,23 +4731,43 @@ window.setModeMaps=function(mode,select,wanted){
               if(!region[a]||!region[b]||!region[c])continue;
               const finger=region[a]===3||region[b]===3||region[c]===3;
               const onForearm=!finger&&(depth[a]+depth[b]+depth[c])/3>=seamDepth;
-              if(onForearm){
-                for(const index of [a,b,c]){
-                  v.fromBufferAttribute(position,index);
-                  mesh.localToWorld(v).sub(seam);
-                  forearm.userData.reach=Math.max(forearm.userData.reach??0,v.dot(forearm.userData.axis));
-                  armPositions.push(v.x,v.y,v.z);
-                  if(uv)armUVs.push(uv.getX(index),uv.getY(index));
-                }
-              }else indices.push(a,b,c);
+              (onForearm?armIndices:indices).push(a,b,c);
             }
-            if(armPositions.length){
+            // Both sides of the cut keep the same vertex positions at the wrist.
+            const handIndices=new Set(indices);
+            const seamVertices=new Set(armIndices.filter(index=>handIndices.has(index)));
+            if(armIndices.length){
+              const wristWeights=[];
+              for(const index of armIndices){
+                v.fromBufferAttribute(position,index);
+                mesh.localToWorld(v).sub(seam);
+                const along=v.dot(forearm.userData.axis);
+                forearm.userData.reach=Math.max(forearm.userData.reach??0,along);
+                const blend=THREE.MathUtils.smoothstep(along,.008,Math.max(.055,forearm.userData.length*.38));
+                wristWeights.push(seamVertices.has(index)?1:1-blend);
+                armPositions.push(v.x,v.y,v.z);
+                if(uv)armUVs.push(uv.getX(index),uv.getY(index));
+              }
               const geometry=new THREE.BufferGeometry();
               geometry.setAttribute('position',new THREE.Float32BufferAttribute(armPositions,3));
+              geometry.setAttribute('wristWeight',new THREE.Float32BufferAttribute(wristWeights,1));
               if(uv)geometry.setAttribute('uv',new THREE.Float32BufferAttribute(armUVs,2));
               geometry.computeVertexNormals();
               const material=mesh.material.clone();material.skinning=false;
-              forearm.add(new THREE.Mesh(geometry,material));
+              material.onBeforeCompile=shader=>{
+                shader.uniforms.wristTransform=wristTransform;
+                shader.uniforms.wristNormalTransform=wristNormalTransform;
+                shader.vertexShader=shader.vertexShader.replace('#include <common>',`#include <common>
+                  attribute float wristWeight;
+                  uniform mat4 wristTransform;
+                  uniform mat3 wristNormalTransform;`).replace('#include <beginnormal_vertex>',`#include <beginnormal_vertex>
+                  objectNormal = mix(objectNormal, wristNormalTransform * objectNormal, wristWeight);`).replace('#include <begin_vertex>',`#include <begin_vertex>
+                  transformed = mix(transformed, (wristTransform * vec4(position, 1.0)).xyz, wristWeight);`);
+              };
+              material.customProgramCacheKey=()=> 'first-person-wrist-blend';
+              const armMesh=new THREE.Mesh(geometry,material);
+              armMesh.frustumCulled=false;
+              forearm.add(armMesh);
             }
             if(!indices.length)return;
             mesh.geometry=g.clone();
@@ -4754,7 +4778,7 @@ window.setModeMaps=function(mode,select,wanted){
               const values=[];
               for(const p of indices){
                 v.fromBufferAttribute(position,p);
-                mesh.boneTransform(p,v);
+                if(!seamVertices.has(p))mesh.boneTransform(p,v);
                 mesh.localToWorld(v).sub(center);
                 values.push(v.x,v.y,v.z);
               }
