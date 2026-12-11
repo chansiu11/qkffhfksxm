@@ -57,7 +57,7 @@
   <script src="match-plans.js?v=map-barrier-layout5&release=network-only-dec8"></script>
   <script src="lotus-doors.js?v=rotation-audio3&release=network-only-dec8"></script>
   <script src="config.js?v=lotus-map2&release=network-only-dec8"></script>
-  <script src="firebase-peer.js?v=shared-snapshot-diff&release=network-only-dec8"></script>
+  <script src="firebase-peer.js?v=state-backpressure&release=network-only-dec8"></script>
   <script src="game-social.js?v=inline-consent5&release=network-only-dec8" defer></script>
   <script src="bug-reports.js?v=admin-diagnostics4&release=network-only-dec8" defer></script>
   <script type="module" src="./ai/ai-visual-pace.mjs?v=1&release=network-only-dec8"></script>
@@ -1990,7 +1990,7 @@
       async function prepareOnlineAscentMesh(map='ascent',layout=null) {
         if (!meshRequests.has(map)) meshRequests.set(map,(async () => {
           const [{ createAscentMeshWorld }, { withAscentGeometry, withLotusGeometry, withPearlGeometry, PEARL_MODEL_OFFSET, withHavenGeometry, HAVEN_MODEL_OFFSET, ASCENT_MODEL_OFFSET, ASCENT_STEP_HEIGHT }, { ascentGeometryQueries }, decoded] =
-            await Promise.all([import('./ascent-mesh-world.mjs?v=static-matrix-cache'), import('./ascent-room-ground.mjs?v=optimized-maps-dec8'),
+            await Promise.all([import('./ascent-mesh-world.mjs?v=vertex-map-tint'), import('./ascent-room-ground.mjs?v=optimized-maps-dec8'),
               import('./ascent-geometry-queries.mjs?v=lotus-model-outline6'), import('./map-model-loader.mjs?v=network-only-dec8').then(loader=>loader.loadMapBuffer(map,true))]);
           const { scene } = await new Promise((ok, fail) => new THREE.GLTFLoader().parse(decoded, '', ok, fail));
           const world = createAscentMeshWorld(THREE, scene, { map, offset: map==='lotus'?[-60,0,0]:map==='pearl'?PEARL_MODEL_OFFSET:map==='haven'?HAVEN_MODEL_OFFSET:ASCENT_MODEL_OFFSET, radius: .38 });
@@ -8052,6 +8052,21 @@ window.setModeMaps=function(mode,select,wanted){
         return ownsSpike()&&matchState.inMatch&&player.alive&&player.onGround&&isSpikeKeyHeld&&matchState.phase==='combat'&&roomState.playerSide==='attack'&&gameSpikeSiteAt(player.pos.x,player.pos.z,player.footY);
       }
       const radarStaticCache=new Map();
+      const radarArtCanvas=document.createElement('canvas');
+      let radarArtKey=null;
+      function drawRadarArt(width,height){
+        const key=activeMap+':'+width+':'+height+':'+MAP_LIMIT;
+        if(radarArtKey!==key){
+          const maps=globalThis.playableMaps;
+          if(!maps?.image(activeMap))return false;
+          radarArtCanvas.width=width;
+          radarArtCanvas.height=height;
+          if(!maps.draw(radarArtCanvas.getContext('2d'),activeMap,MAP_LIMIT))return false;
+          radarArtKey=key;
+        }
+        rCtx.drawImage(radarArtCanvas,0,0);
+        return true;
+      }
       const spikeRay=new THREE.Raycaster(),spikeEye=new THREE.Vector3(),spikeDir=new THREE.Vector3();
       function seesDroppedSpike(pos,yaw,pitch,item){
         spikeDir.set(item.x-pos.x,item.y+.24-pos.y,item.z-pos.z);
@@ -8104,7 +8119,7 @@ window.setModeMaps=function(mode,select,wanted){
         const toRz = (z) => ((z + MAP_LIMIT) / (MAP_LIMIT * 2)) * h;
 
         const plan=gameGround.maps[activeMap];
-        if(!globalThis.playableMaps?.draw(rCtx,activeMap,MAP_LIMIT)){
+        if(!drawRadarArt(w,h)){
         rCtx.fillStyle = '#344452';
         for (const wall of wallBoxes3D) {
           if (wall.minY > 0 || wall.maxY < 1) continue;
