@@ -1224,6 +1224,7 @@
 
           <div class="menu-feature-row"><span>◈ &nbsp; REALTIME 5 VS 5</span><span>◈ &nbsp; CUSTOM ROOMS</span><span>◈ &nbsp; CROSS PLATFORM</span></div>
           <label class="menu-setting">게임 모드 <select id="mode-choice" style="color:white;background:#182530;padding:6px" onchange="const map=document.getElementById('map-choice');setModeMaps(this.value,map,map.value);map.onchange();document.getElementById('normal-win-target').hidden=this.value!=='normal'"><option value="normal">일반전</option><option value="swift">신속플레이</option><option value="deathmatch">데스매치</option><option value="duel">난투</option></select></label><label class="menu-setting">온라인 경기 맵 <select id="map-choice" onchange="document.querySelector('.menu-hero-title em').textContent=this.value.toUpperCase()" style="color:white;background:#182530;padding:6px"><option value="ascent">어센트</option><option value="pearl">펄</option><option value="lotus">로터스</option><option value="haven">헤이븐</option></select></label>
+          <button type="button" class="menu-practice-btn" onclick="window.startBotMatch(event)"><span><b>AI 대전</b><small>어센트 · 1 대 1</small></span></button>
           <button type="button" class="menu-practice-btn" onclick="window.quickStartMatch(event)"><span class="menu-practice-icon">↗</span><span><b>혼자 연습하기</b><small>OFFLINE · 사격 연습장</small></span><span class="menu-practice-arrow">→</span></button>
           <div class="menu-hero-foot"><a href="./ascent-3d-test.html">어센트 3D 테스트</a> · <a href="./ascent-3d-test.html?edit=1">맵 편집기</a><span>ASCENT / HAVEN</span><span>MOVE WITH PURPOSE.</span></div>
         </section>
@@ -5454,6 +5455,69 @@ window.setModeMaps=function(mode,select,wanted){
         if (bot?.group) setCharacterTeam(bot.group, isEnemy);
       }
 
+      let botMatch=false;
+      function updateLocalOpponent(dt){
+        const bot=bots[0];
+        if(!botMatch||!bot?.brain||!bot.alive||!['combat','planted'].includes(matchState.phase))return;
+        const b=bot.brain,pos=bot.group.position;
+        b.elapsed+=dt;
+        if(b.elapsed<.10)return;
+        const step=Math.min(.2,b.elapsed);b.elapsed=0;
+        const eye=pos.clone();eye.y+=1.45;
+        const delta=player.pos.clone().sub(eye),distance=delta.length();
+        delta.normalize();
+        const inView=delta.x*Math.sin(bot.group.rotation.y)+delta.z*Math.cos(bot.group.rotation.y)>-.15;
+        const visible=player.alive&&distance<55&&inView&&
+          (!testMeshWorld.hitSurface(eye,delta,distance))&&clearBotShot(bot,player.pos,0);
+        const now=performance.now();
+        if(visible){
+          if(!b.visible)b.ready=now+350+Math.random()*300;
+          b.goal.copy(player.pos);b.memory=now+2200;
+          if(now>=b.ready){
+            const aim=player.pos.clone();
+            aim.x+=(Math.random()-.5)*(.45+distance*.025);
+            aim.z+=(Math.random()-.5)*(.45+distance*.025);
+            aim.y+=(Math.random()-.5)*.65;
+            const direction=aim.sub(eye).normalize();
+            const ray=new THREE.Ray(eye,direction);
+            const chest=player.pos.clone();chest.y-=.22;
+            const hit=ray.distanceToPoint(chest)<.34&&!testMeshWorld.hitSurface(eye,direction,distance);
+            spawnBulletTracer(eye,ray.at(distance,new THREE.Vector3()));
+            gameSound('shot',pos.x,pos.z,false,eye.y,'classic');
+            if(hit){ShootingSpread.applyGunDamage(player,'classic',distance,'body');flashDamage();if(player.hp<=0)player.alive=false;}
+            b.ready=now+420+Math.random()*300;
+          }
+        }else if(matchState.spikePlanted)b.goal.copy(matchState.spikePos);
+        else if(distance<45&&player.lastShotTime>0&&now-player.lastShotTime*1000<500&&b.heard!==player.lastShotTime){
+          b.heard=player.lastShotTime;b.memory=now+2500;
+          b.goal.set(player.pos.x+(Math.random()-.5)*5,0,player.pos.z+(Math.random()-.5)*5);
+        }
+        else if(now>b.memory){
+          const sites=gameGround.maps.ascent.sites;
+          const site=sites[b.site]||Object.values(sites)[0];
+          b.goal.set(site[0],0,site[1]);
+        }
+        b.visible=visible;
+        let dx=b.goal.x-pos.x,dz=b.goal.z-pos.z;
+        const length=Math.hypot(dx,dz);
+        if(length>.01)bot.group.rotation.y=Math.atan2(dx,dz);
+        if(!visible&&matchState.spikePlanted&&length<1.8&&Math.abs(pos.y-matchState.spikePos.y)<2){
+          b.defuse+=step;
+          if(b.defuse>=7)endRound('enemy','SPIKE DEFUSED');
+          return;
+        }
+        b.defuse=0;
+        if(length<1.2||visible)return;
+        const angle=Math.atan2(dx,dz)+(now<b.detourUntil?b.detour:0);
+        const end=pos.clone();end.x+=Math.sin(angle)*step*3;end.z+=Math.cos(angle)*step*3;
+        const next=testMeshWorld.resolveMovement(pos,end,ascentStepHeight,1.72).position;
+        if(Math.hypot(next.x-pos.x,next.z-pos.z)<step*.6){
+          b.detour=(Math.random()<.5?-1:1)*1.4;b.detourUntil=now+900;
+        }
+        pos.x=next.x;pos.z=next.z;
+        const ground=gameGround.height(activeMap,pos.x,pos.z);
+        pos.y=bot.footY=Number.isFinite(ground)?ground:next.y;
+      }
       function spawnTeamsForRound() {
         clearAvatarExits();
         lotusRopeAttached=false;
@@ -5470,6 +5534,15 @@ window.setModeMaps=function(mode,select,wanted){
         player.yaw=isAtk?0:Math.PI;player.pitch=0;player.taggedAt=undefined;
         player.vel.set(0, 0, 0);
         GameMovement.reset(player);resetMovementAudio(player);
+        if(botMatch&&!window.MP.active&&activeMap==='ascent'){
+          const site=Math.random()<.5?'A':'B';
+          const spawn=gameGround.spawnPoint?.('ascent','defense')||map.labels['Defender Side Spawn'];
+          const model=createTacticalBotMesh(false,false,'sova');
+          const footY=spawn[2]??gameGround.height('ascent',spawn[0],spawn[1]);
+          model.group.position.set(spawn[0],footY,spawn[1]);
+          bots.push({...model,team:'enemy',name:'AI 소바',alive:true,hp:100,armor:0,footY,
+            brain:{site,elapsed:0,visible:false,goal:model.group.position.clone(),memory:0,defuse:0,detourUntil:0}});
+        }
         player.hp = 100;
         player.alive = true;
         resetADS();
@@ -6575,7 +6648,7 @@ window.setModeMaps=function(mode,select,wanted){
         else if(rangeOptions.open||rangeCharacterDialog.open)e.stopImmediatePropagation();
       },true);
       let localMatchPreparing=false;
-      async function prepareLocalMatch(map){
+      async function prepareLocalMatch(map,withBot=false){
         if(localMatchPreparing)return;
         localMatchPreparing=true;
         const range=map==='range';
@@ -6585,9 +6658,11 @@ window.setModeMaps=function(mode,select,wanted){
         try{
           const [applyMap]=await Promise.all([
             ['ascent','haven','pearl','lotus'].includes(map)?prepareOnlineAscentMesh(map):null,
-            prepareMatchModels(character,[],range)
+            prepareMatchModels(character,withBot?['sova']:[],range)
           ]);
           applyMap?.();
+          botMatch=withBot;
+          if(withBot)roomState.playerSide='attack';
           if(range){selectMap(map);enterPracticeInput();}
           launchAscentMatchImmediate(character);
         }catch(error){
@@ -6597,6 +6672,11 @@ window.setModeMaps=function(mode,select,wanted){
           localMatchPreparing=false;
         }
       }
+      window.startBotMatch=function(e){
+        e.stopPropagation();
+        if(window.MP.active)window.MP.disconnect();
+        void prepareLocalMatch('ascent',true);
+      };
       window.quickStartMatch = function(e) {
         e?.stopPropagation();
         if(window.MP.active)window.MP.disconnect();
@@ -8550,6 +8630,7 @@ window.setModeMaps=function(mode,select,wanted){
 
       function updateSpikeAndMatchRules(dt) {
         if (window.MP.active) return;
+        updateLocalOpponent(dt);
         blastDoors.forEach(d => {
           if(d.hp<=0)return;
           const nextY = THREE.MathUtils.lerp(d.collider.minY, d.targetMinY, dt * 6.0);
