@@ -7,7 +7,7 @@
   let lastSend=0,initialized=false;
   const el=id=>document.getElementById(id);
   const visible=id=>{const n=el(id);return n&&!n.classList.contains('hidden');};
-  const menuVisible=()=>visible('entry-screen')||visible('waiting-lobby');
+  const menuVisible=()=>visible('entry-screen')||visible('waiting-lobby')||visible('crosshair-settings');
   const safeName=v=>Array.from(String(v||'').replace(/[^\p{L}\p{N}_ -]/gu,'').trim()).slice(0,16).join('')||'플레이어';
   const name=id=>online.get(id)?.name||threads.get(id)?.name||pending.get(id)?.name||'플레이어';
   function thread(id){if(!threads.has(id))threads.set(id,{name:name(id),items:[]});return threads.get(id);}
