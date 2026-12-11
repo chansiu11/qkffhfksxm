@@ -45,9 +45,9 @@
       }
       return false;
     },
-    disconnect() {
+    disconnect(keepRoomRelay=false) {
       window.MatchMapLoading?.hide();
-      this.firebasePeer?.close();
+      this.firebasePeer?.close(keepRoomRelay);
       this.firebasePeer=null;
       this.hostTransport?.reset();
       this.hostTransport=this.legacyHostTransport||this.hostTransport;
@@ -60,7 +60,7 @@
         const ws = this.socket; this.socket = null;
         ws.onclose = null; try { ws.close(); } catch (_) {}
       }
-      this.active = false; this.started = false; this.myId = null;
+      this.active = false; this.started = false; this.myId = null; this.room=null;
       this.pendingGeometry = null; this.preparedMapStart=null; this.failedGeometryRoom = null; this.meshGeometryReady = false;
       this.state = null; this.lastRound = 0; this.lastLife = null; this.lastSpike = null; this.spikePlanter=null;
       this.lastMoveKey = null;
@@ -861,7 +861,7 @@
     },
     fire(knifeMode = 'light') {
       const a=this.api,p=a.player;
-      if (!this.started || !p.alive || p.reloading || this.state?.phase === 'buy') return;
+      if (!this.started || !p.alive || p.reloading || !['buy','combat','planted'].includes(this.state?.phase??a.matchState.phase)) return;
       const w=a.getActiveWeapon();
       const now=performance.now()/1000;
       if(now-p.lastShotTime>.5)p.bulldogCount=0;
