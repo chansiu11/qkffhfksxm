@@ -169,11 +169,17 @@
     return {shot,vectors};
   }
   function crosshairError(w,player,atMs=0){
-    const state=w?._spreadState;
-    const recent=state&&atMs-state.at<weaponProfile(w).recovery?state.count:0;
+    if(!w||w.slot==='knife')return {movement:0,firing:0,fade:0};
+    const state=w._spreadState,profile=weaponProfile(w);
     const m=motion(player);
-    const moving=clamp(m.speed/7.6,0,1);
-    return clamp((moving*7)+(m.airborne?3:0)+(Math.min(10,recent)*.45),0,10);
+    const speed=clamp((m.speed-.16)/7.45,0,1);
+    const stance=(m.crouched?.85:1)*(m.ads&&w.canScope?.68:1);
+    const movement=(speed*speed*(3-2*speed)*7+(m.airborne?4:0))*profile.move*stance;
+    const age=state?.weapon===w.id?Math.max(0,atMs-state.at):Infinity;
+    const recovery=clamp(1-age/profile.recovery,0,1);
+    const shots=recovery>0?state.count+1:0;
+    const firing=(shots?1.2+Math.min(shots-1,14)*.65:0)*profile.growth*recovery*stance;
+    return {movement,firing,fade:clamp((shots-3)/4,0,1)*recovery};
   }
   const runMultipliers=Object.freeze({
     bandit:.8,warden:.8,ares:.76,odin:.76,knife:1, classic:.85, frenzy:.85, ghost:.85, shorty:.8, sheriff:.8,
