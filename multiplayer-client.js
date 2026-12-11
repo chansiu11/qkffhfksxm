@@ -898,6 +898,7 @@
       }
       if(w.slot!=='knife')w.mag -= alt && w.id === 'classic' ? Math.min(3,w.mag) : 1;
       a.viewmodel.fire(knifeMode, 1000 * p.lastInterval);
+      a.recordWeaponEffects?.(w);
       window.markCrosshairFiring?.();
       if(w.slot==='knife') {
         a.sfx.playKnifeSlash(knifeMode);
