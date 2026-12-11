@@ -615,6 +615,23 @@
   @media(max-width:620px){.social-notice{grid-template-columns:30px minmax(0,1fr) auto;gap:8px;padding:10px}.social-notice-icon{width:30px;height:30px;font-size:18px}.social-notice-copy strong{font-size:16px}.social-notice-copy span{font-size:12px}.social-notice button{padding:8px;font-size:12px}.social-notice button[data-close]{font-size:20px}}
   @media(max-height:430px){#social-notices{bottom:8px}.social-notice{padding:7px 10px}.social-notice-copy strong{font-size:15px}.social-notice-copy span{font-size:11px}}
   </style>
+<style>
+#tactical-map{position:fixed;inset:0;z-index:9000;background:#08131de8;display:grid;place-content:center;gap:8px;color:white;text-align:center}
+#tactical-map[hidden],#ping-wheel[hidden]{display:none}
+#tactical-map canvas{width:min(84vw,76vh,640px);height:min(84vw,76vh,640px);background:#101e29;touch-action:none;cursor:crosshair}
+#ping-wheel{position:fixed;left:50%;top:52%;translate:-50% -50%;z-index:8000;pointer-events:none;width:min(82vw,320px);height:200px}
+#ping-wheel span{position:absolute;padding:6px 9px;background:#10222f;color:white;border:1px solid #698490;border-radius:6px}
+#ping-wheel span:nth-child(1){top:0;left:50%;translate:-50%}
+#ping-wheel span:nth-child(2){right:0;top:44%}
+#ping-wheel span:nth-child(3){bottom:0;left:50%;translate:-50%}
+#ping-wheel span:nth-child(4){left:0;top:44%}
+#ping-wheel .chosen{background:#16675b;border-color:#56f8d3}
+#ping-world{position:fixed;inset:0;pointer-events:none;z-index:24}
+#ping-world span{position:absolute;translate:-50% -50%;padding:2px 5px;border-radius:4px;background:#10222f;color:white;font-size:12px;white-space:nowrap}
+#match-result-details{max-height:30vh;overflow:auto;margin:10px auto;color:#e9f4f5}
+#match-result-details table{width:100%;border-collapse:collapse;font-size:14px}
+#match-result-details td,#match-result-details th{padding:4px;border-bottom:1px solid #50616a}
+</style>
 </head>
 <body>
   <div id="asset-loading" style="position:fixed;inset:0;z-index:2147483647;background:#101921;color:white;display:grid;place-content:center;text-align:center;gap:12px;font:600 18px system-ui">
@@ -832,7 +849,7 @@
   </div>
 
   <!-- ==================== FULL VALORANT MOBILE TOUCH LAYER (ZERO ICONS / NO SKILLS) ==================== -->
-  <div id="mobile-controls" class="hidden fixed inset-0 pointer-events-none z-25">
+  <div id="mobile-controls" class="hidden fixed inset-0 pointer-events-none z-25"><div style="position:absolute;left:12px;top:32%;display:flex;gap:6px;pointer-events:auto;touch-action:none"><button type="button" id="mob-ping-btn" aria-label="팀 핑">핑</button><button type="button" id="mob-map-btn" aria-label="전술 지도">지도</button></div>
     
     <!-- Two independent touch halves: place a floating joystick anywhere on the left. -->
     <div id="touch-move-zone" aria-label="왼쪽 이동 터치 영역"></div>
@@ -1084,12 +1101,15 @@
       </div>
     </div>
 
+    <section id="tactical-map" hidden aria-label="전술 지도"><div>전술 지도 · 위치를 누르면 지도에만 핑이 찍힙니다</div><canvas id="tactical-map-canvas" width="640" height="640"></canvas><button id="tactical-map-close" type="button">닫기 (Caps Lock)</button></section>
+    <div id="ping-wheel" hidden aria-hidden="true"><span>주의 · 적 발견</span><span>가는 중</span><span>지원 요청</span><span>신호할게요</span></div>
+    <div id="ping-world" aria-hidden="true"></div>
     <div id="match-result-overlay" hidden style="position:fixed;inset:0;z-index:9999;pointer-events:auto;place-items:center;background:linear-gradient(90deg,rgba(9,18,27,.88),rgba(9,18,27,.48),rgba(9,18,27,.88));color:white;text-align:center;">
       <div id="match-result-panel" style="width:min(90vw,760px);padding:clamp(22px,5vw,48px) 16px;border-block:2px solid currentColor;background:rgba(9,18,27,.78);">
         <div style="font-size:13px;font-weight:800;letter-spacing:.45em;">MATCH COMPLETE</div>
         <div id="match-result-title" role="status" aria-live="polite" style="font-size:clamp(64px,14vw,160px);font-weight:900;line-height:1.1;letter-spacing:.08em;">승리</div>
         <div id="match-result-score" style="font-size:clamp(20px,5vw,38px);font-weight:800;font-variant-numeric:tabular-nums;"></div>
-        <div style="margin-top:20px;font-size:14px;color:#ece8e1;">음악이 끝나면 대기실로 돌아갑니다</div>
+        <div id="match-result-details"></div><button id="match-result-return" type="button">대기실로 돌아가기</button>
       </div>
     </div>
 
@@ -5721,22 +5741,25 @@ window.setModeMaps=function(mode,select,wanted){
         }
         scoreboardSignature='';
       }
-      function renderScoreboard(now){
-        const board=document.getElementById('match-scoreboard');
-        if(board.hidden)return;
-        if(!matchState.inMatch){setScoreboard(false);return;}
-        if(now-scoreboardLastAt<150)return;
-        scoreboardLastAt=now;
+      function matchScoreRows(){
         const mp=window.MP, online=!!(mp.active&&mp.state?.players&&(mp.started||matchState.phase==='post_match'));
-        const dm=online&&mp.state.mode==='deathmatch';
         let rows;
         if(online){
           rows=mp.state.players.map(p=>({id:p.id,name:p.name,ally:p.team===roomState.playerSide,me:p.id===mp.myId,alive:p.alive,credits:p.credits,loadout:p.inventory?.primary||p.inventory?.secondary||p.weapon,ping:p.id===mp.myId?mp.rtt:null,k:p.kills,d:p.deaths,a:p.assists}));
         }else{
           rows=[{id:'나',name:window.getGameNickname?.()||'나',ally:true,me:true,alive:player.alive,credits:player.credits,loadout:player.primary?.id||player.secondary?.id},...bots.filter(b=>activeMap!=='range').map(b=>({id:b.name,name:b.name,ally:b.team==='ally',alive:b.alive,credits:b.credits,loadout:b.weapon?.id}))];
         }
+        return rows.map(p=>{const stat=scoreboardStat(p.id);return {...p,k:p.k??stat.k,d:p.d??stat.d};});
+      }
+      function renderScoreboard(now){
+        const board=document.getElementById('match-scoreboard');
+        if(board.hidden)return;
+        if(!matchState.inMatch){setScoreboard(false);return;}
+        if(now-scoreboardLastAt<150)return;
+        scoreboardLastAt=now;
+        const dm=window.MP.active&&window.MP.state?.mode==='deathmatch';
         const clean=v=>Number.isFinite(v)?String(Math.round(v)):'—';
-        const data=rows.map(p=>{const stat=scoreboardStat(p.id);return {...p,k:p.k??stat.k,d:p.d??stat.d};});
+        const data=matchScoreRows();
         const signature=JSON.stringify([dm,matchState.allyScore,matchState.enemyScore,matchState.round,data]);
         if(signature===scoreboardSignature)return;
         scoreboardSignature=signature;
@@ -5796,7 +5819,7 @@ window.setModeMaps=function(mode,select,wanted){
           showGroundDisplay(b.id||b.name,b.primary?.id||b.secondary?.id||b.weapon?.id,b.group.position.x,b.footY,b.group.position.z,b.team);
         }
       }
-      let matchResultActive=false,matchResultTimer=0,matchResultStarted=0,matchResultZoom=1;
+      let matchResultActive=false,matchResultStarted=0,matchResultZoom=1;
       let finalResultAudio=null;
       function startFinalResultAudio(outcome,voices=[]){
         if(finalResultAudio?.outcome===outcome)return finalResultAudio;
@@ -5805,13 +5828,12 @@ window.setModeMaps=function(mode,select,wanted){
         const finished=()=>{
           if(finalResultAudio!==result||result.done)return;
           result.done=true;
-          if(matchResultActive)window.openWaitingLobby();
+
         };
         result.playing=matchAnnouncer.play([outcome,...voices],finished,finished);
         return result;
       }
       function cancelMatchResultPresentation(){
-        clearTimeout(matchResultTimer);matchResultTimer=0;
         if(finalResultAudio){finalResultAudio=null;matchAnnouncer.reset();}
         if(!matchResultActive)return;
         matchResultActive=false;
@@ -5848,14 +5870,25 @@ window.setModeMaps=function(mode,select,wanted){
         overlay.style.color=outcome==='matchWin'?'#38e2c7':outcome==='matchLoss'?'#ff6672':'#ece8e1';
         document.getElementById('match-result-score').textContent=matchState.allyScore+' : '+matchState.enemyScore;
         overlay.hidden=false;overlay.style.display='grid';
-        const finish=()=>{if(matchResultActive)window.openWaitingLobby();};
-        // Reuse the result audio already started by the final round event.
-        const result=startFinalResultAudio(outcome);
-        const remaining=result.duration*1000-(performance.now()-result.startedAt);
-        // Audio's ended event is the normal exit; this timer is only a recovery
-        // path for missing audio or a browser that never delivers that event.
-        if(result.done){finish();return;}
-        if(matchResultActive)matchResultTimer=setTimeout(finish,result.playing?Math.max(1000,remaining+1500):3000);
+        closeTacticalMap(false);
+        cancelPingGesture();
+        if(document.pointerLockElement)document.exitPointerLock();
+        const table=document.createElement('table');
+        const body=document.createElement('tbody');
+        function addRow(values,header=false){
+          const row=body.insertRow();
+          for(const value of values){
+            const cell=document.createElement(header?'th':'td');
+            cell.textContent=value;
+            row.append(cell);
+          }
+        }
+        addRow(['플레이어','팀','처치','사망','도움'],true);
+        for(const p of matchScoreRows())addRow([p.name,p.ally?'아군':'상대',p.k,p.d,p.a??'—']);
+        table.append(body);
+        document.getElementById('match-result-details').replaceChildren(table);
+        document.getElementById('match-result-return').onclick=()=>window.openWaitingLobby();
+        startFinalResultAudio(outcome);
       }
       function addKillFeed(killer, victim, weaponName, isHead, ids) {
         recordScoreboard(killer,victim,ids);
@@ -6091,7 +6124,7 @@ window.setModeMaps=function(mode,select,wanted){
        * 7B. LOBBY, ROOM CODE, SHOP, CHEAT & INSTANT MATCH LAUNCH CONTROLLERS
        * ========================================================================= */
       function gameplayInputAllowed() {
-        return matchState.inMatch&&!matchResultActive&&
+        return matchState.inMatch&&!matchResultActive&&tacticalMap.hidden&&
           document.getElementById('buy-shop-overlay').classList.contains('hidden')&&
           document.getElementById('cheat-modal').classList.contains('hidden')&&
           !window.isCrosshairSettingsOpen?.()&&!rangeOptions.open&&!rangeCharacterDialog.open&&chatInput.hidden;
@@ -6257,6 +6290,8 @@ window.setModeMaps=function(mode,select,wanted){
       };
 
       window.openEntryScreen = function (e) {
+        closeTacticalMap(false);cancelPingGesture();
+        for(const mark of teamPings.splice(0))mark.node?.remove();
         clearAvatarExits();
         if(rangeCharacterDialog.open)rangeCharacterDialog.close();
         if(rangeOptions.open)rangeOptions.close();
@@ -6295,6 +6330,8 @@ window.setModeMaps=function(mode,select,wanted){
       };
 
       window.openWaitingLobby = function (e) {
+        closeTacticalMap(false);cancelPingGesture();
+        for(const mark of teamPings.splice(0))mark.node?.remove();
         cancelMatchResultPresentation();
         disableLocalAscentMesh();
         resetRoundStartAudio();
@@ -7630,6 +7667,10 @@ window.setModeMaps=function(mode,select,wanted){
       }
 
       function appendChat(name, text, channel = 'all', enemy = false) {
+        if(text.startsWith('~ping1:')){
+          if(channel==='team'&&!enemy)receiveTeamPing(text);
+          return;
+        }
         const line = document.createElement('div');
         const label = channel === 'team' ? '팀' : channel === 'system' ? '시스템' : '전체';
         line.textContent = '[' + label + '] ' + (name ? name + ' · ' : '') + text;
@@ -7983,7 +8024,6 @@ window.setModeMaps=function(mode,select,wanted){
        * 11. ASCENT RADAR MINIMAP, 1ST-PERSON SPECTATOR CAMERA LOOP
        * ========================================================================= */
       const radarCanvas = document.getElementById('radar-canvas');
-      const rCtx = radarCanvas.getContext('2d');
 
       let soundCircleUntil=0,soundRadius=0,stepDistance=0,lastAction='';
       let ascentEyeY;
@@ -8260,10 +8300,166 @@ window.setModeMaps=function(mode,select,wanted){
       function planting(){
         return ownsSpike()&&matchState.inMatch&&player.alive&&player.onGround&&isSpikeKeyHeld&&matchState.phase==='combat'&&roomState.playerSide==='attack'&&gameSpikeSiteAt(player.pos.x,player.pos.z,player.footY);
       }
+      const tacticalMap=document.getElementById('tactical-map');
+      const tacticalMapCanvas=document.getElementById('tactical-map-canvas');
+      const pingWheel=document.getElementById('ping-wheel');
+      const pingWorld=document.getElementById('ping-world');
+      const pingLabels=['주의 · 적 발견','가는 중','지원 요청','신호할게요'];
+      const pingColors=['#ff656f','#60adff','#ffcb5c','#56e6bf'];
+      let pingGesture=null,lastPingAt=-Infinity;
+      const teamPings=[];
+      const receivedPings=new Set();
+      function cancelPingGesture(){pingGesture=null;pingWheel.hidden=true;}
+      function closeTacticalMap(restore=true){
+        if(tacticalMap.hidden)return;
+        tacticalMap.hidden=true;
+        if(restore)tryLockPointerSafe();
+      }
+      function toggleTacticalMap(){
+        if(!tacticalMap.hidden){closeTacticalMap();return;}
+        if(!gameplayInputAllowed())return;
+        cancelPingGesture();
+        for(const key of Object.keys(keys))keys[key]=false;
+        tacticalMap.hidden=false;
+        if(document.pointerLockElement)document.exitPointerLock();
+        drawAscentRadar(tacticalMapCanvas);
+      }
+      function pingAllowed(){
+        return matchState.inMatch&&player.alive&&['buy','combat','planted','practice'].includes(matchState.phase);
+      }
+      function receiveTeamPing(text){
+        if(!matchState.inMatch||matchResultActive||receivedPings.has(text))return;
+        const fields=text.slice(7).split(',');
+        if(fields.length!==7||fields[0]!==activeMap||!/^[a-z0-9]{1,16}$/.test(fields[6]))return;
+        const [kind,onlyMap,x,y,z]=fields.slice(1,6).map(Number);
+        if(!Number.isInteger(kind)||kind<0||kind>3||![0,1].includes(onlyMap)||
+          ![x,y,z].every(Number.isFinite)||Math.abs(x)>MAP_LIMIT||Math.abs(z)>MAP_LIMIT||Math.abs(y)>512)return;
+        if(receivedPings.size>=96)receivedPings.clear();
+        receivedPings.add(text);
+        const mark={point:new THREE.Vector3(x,y,z),kind,onlyMap,map:activeMap,expires:performance.now()+5500};
+        if(!onlyMap){
+          mark.node=document.createElement('span');
+          mark.node.textContent='◆ '+pingLabels[kind];
+          mark.node.style.border='1px solid '+pingColors[kind];
+          pingWorld.append(mark.node);
+        }
+        teamPings.push(mark);
+        if(teamPings.length>18)teamPings.shift().node?.remove();
+      }
+      function publishPing(point,kind,onlyMap){
+        const now=performance.now();
+        if(!pingAllowed()||now-lastPingAt<500)return;
+        lastPingAt=now;
+        const coords=[point.x,point.y,point.z].map(n=>n.toFixed(2));
+        const message='~ping1:'+ [activeMap,kind,Number(onlyMap),...coords,
+          Math.random().toString(36).slice(2,11)].join(',');
+        receiveTeamPing(message);
+        if(window.MP.active&&window.MP.room?.mode!=='deathmatch')
+          window.MP.send({type:'chat',channel:'team',text:message});
+      }
+      function startPing(source,event){
+        if(pingGesture||!pingAllowed()||!gameplayInputAllowed())return;
+        pingGesture={source,x:0,y:0,startX:event.clientX,startY:event.clientY,kind:3};
+        pingWheel.hidden=false;
+        movePing(0,0);
+      }
+      function movePing(x,y){
+        if(!pingGesture)return;
+        const kind=Math.hypot(x,y)<18?3:Math.abs(x)>Math.abs(y)?(x>0?1:3):(y<0?0:2);
+        pingGesture.kind=kind;
+        Array.from(pingWheel.children).forEach((node,index)=>node.classList.toggle('chosen',index===kind));
+      }
+      function finishPing(source){
+        if(pingGesture?.source!==source)return;
+        const {kind}=pingGesture;
+        cancelPingGesture();
+        if(!pingAllowed()||!gameplayInputAllowed())return;
+        const origin=player.pos;
+        const direction=getAimDirection(player.yaw,player.lookPitch??player.pitch);
+        const cast=new THREE.Raycaster(origin,direction,0,60);
+        const objectHit=cast.intersectObjects(mapTargetMeshes,false)[0];
+        const hit=staticBulletImpact(origin,direction,objectHit?.distance??60)||objectHit;
+        const point=hit?.point||origin.clone().addScaledVector(direction,20);
+        point.x=THREE.MathUtils.clamp(point.x,-MAP_LIMIT+.01,MAP_LIMIT-.01);
+        point.z=THREE.MathUtils.clamp(point.z,-MAP_LIMIT+.01,MAP_LIMIT-.01);
+        publishPing(point,kind,false);
+      }
+      function renderWorldPings(){
+        const now=performance.now();
+        for(let i=teamPings.length-1;i>=0;i--){
+          const mark=teamPings[i];
+          if(now>=mark.expires||mark.map!==activeMap||!matchState.inMatch||matchResultActive){
+            mark.node?.remove();teamPings.splice(i,1);continue;
+          }
+          if(!mark.node)continue;
+          const p=mark.point.clone();p.y+=.26;p.project(camera);
+          mark.node.hidden=!tacticalMap.hidden||Math.abs(p.x)>1||Math.abs(p.y)>1||p.z<-1||p.z>1;
+          mark.node.style.left=((p.x+1)*50)+'%';
+          mark.node.style.top=((1-p.y)*50)+'%';
+        }
+      }
+      function drawTeamPings(ctx,toX,toZ,width){
+        const size=width>200?7:4;
+        for(const mark of teamPings){
+          if(mark.map!==activeMap||mark.expires<=performance.now())continue;
+          const x=toX(mark.point.x),z=toZ(mark.point.z);
+          ctx.fillStyle=pingColors[mark.kind];ctx.strokeStyle='#101923';ctx.lineWidth=1.5;
+          ctx.beginPath();ctx.moveTo(x,z-size);ctx.lineTo(x+size,z);
+          ctx.lineTo(x,z+size);ctx.lineTo(x-size,z);ctx.closePath();ctx.fill();ctx.stroke();
+          if(width>200){ctx.font='bold 13px sans-serif';ctx.fillText(pingLabels[mark.kind],Math.min(width-100,x+11),Math.max(16,z-8));}
+        }
+      }
+      tacticalMapCanvas.addEventListener('click',event=>{
+        const bounds=tacticalMapCanvas.getBoundingClientRect();
+        const x=((event.clientX-bounds.left)/bounds.width*2-1)*MAP_LIMIT;
+        const z=((event.clientY-bounds.top)/bounds.height*2-1)*MAP_LIMIT;
+        publishPing(new THREE.Vector3(x,0,z),3,true);
+        drawAscentRadar(tacticalMapCanvas);
+      });
+      document.getElementById('tactical-map-close').onclick=()=>closeTacticalMap();
+      document.getElementById('mob-map-btn').onclick=toggleTacticalMap;
+      const mobilePing=document.getElementById('mob-ping-btn');
+      mobilePing.addEventListener('pointerdown',event=>{
+        event.preventDefault();event.stopPropagation();
+        startPing(event.pointerId,event);
+        if(pingGesture?.source===event.pointerId)mobilePing.setPointerCapture(event.pointerId);
+      });
+      mobilePing.addEventListener('pointermove',event=>{
+        if(pingGesture?.source===event.pointerId)
+          movePing(event.clientX-pingGesture.startX,event.clientY-pingGesture.startY);
+      });
+      mobilePing.addEventListener('pointerup',event=>finishPing(event.pointerId));
+      mobilePing.addEventListener('pointercancel',cancelPingGesture);
+      mobilePing.addEventListener('lostpointercapture',event=>{
+        if(pingGesture?.source===event.pointerId)cancelPingGesture();
+      });
+      window.addEventListener('keydown',event=>{
+        if(!matchState.inMatch||event.ctrlKey||event.altKey||event.metaKey||event.target?.matches?.('input,textarea,select,[contenteditable]'))return;
+        if(event.code==='CapsLock'||event.code==='Escape'&&!tacticalMap.hidden){
+          event.preventDefault();event.stopImmediatePropagation();
+          if(!event.repeat)toggleTacticalMap();
+        }else if(event.code==='KeyZ'){
+          event.preventDefault();event.stopImmediatePropagation();
+          if(!event.repeat)startPing('keyboard',event);
+        }
+      },true);
+      window.addEventListener('keyup',event=>{
+        if(event.code==='KeyZ'&&pingGesture?.source==='keyboard'){
+          event.preventDefault();finishPing('keyboard');
+        }
+      },true);
+      window.addEventListener('mousemove',event=>{
+        if(pingGesture?.source!=='keyboard')return;
+        pingGesture.x+=event.movementX;
+        pingGesture.y+=event.movementY;
+        movePing(pingGesture.x,pingGesture.y);
+      },true);
+      window.addEventListener('blur',cancelPingGesture);
+
       const radarStaticCache=new Map();
       const radarArtCanvas=document.createElement('canvas');
       let radarArtKey=null;
-      function drawRadarArt(width,height){
+      function drawRadarArt(width,height,rCtx){
         const key=activeMap+':'+width+':'+height+':'+MAP_LIMIT;
         if(radarArtKey!==key){
           const maps=globalThis.playableMaps;
@@ -8319,8 +8515,8 @@ window.setModeMaps=function(mode,select,wanted){
         }
         return defenderSpottedSpike();
       }
-      function drawAscentRadar() {
-        const w = radarCanvas.width, h = radarCanvas.height;
+      function drawAscentRadar(canvas=radarCanvas,rCtx=canvas.getContext('2d')) {
+        const w=canvas.width,h=canvas.height;
         rCtx.clearRect(0, 0, w, h);
 
 
@@ -8328,7 +8524,7 @@ window.setModeMaps=function(mode,select,wanted){
         const toRz = (z) => ((z + MAP_LIMIT) / (MAP_LIMIT * 2)) * h;
 
         const plan=gameGround.maps[activeMap];
-        if(!drawRadarArt(w,h)){
+        if(!drawRadarArt(w,h,rCtx)){
         rCtx.fillStyle = '#344452';
         for (const wall of wallBoxes3D) {
           if (wall.minY > 0 || wall.maxY < 1) continue;
@@ -8409,6 +8605,7 @@ window.setModeMaps=function(mode,select,wanted){
         rCtx.beginPath();
         rCtx.arc(px, pz, 4.4, 0, Math.PI * 2);
         rCtx.fill();
+        drawTeamPings(rCtx,toRx,toRz,w);
         const point=spikeRadarPoint();
         if(point){
           const x=toRx(point.x),y=toRz(point.z);
@@ -9149,7 +9346,12 @@ window.setModeMaps=function(mode,select,wanted){
           updateRoundEndWait();
           window.MP.tick(dt);updateCharacterVisuals(dt);orientAudio();
           renderScoreboard(now);
-          if (now - lastRadarAt > 75) {drawAscentRadar();lastRadarAt = now;}
+          if (now - lastRadarAt > 75) {
+            drawAscentRadar();
+            if(!tacticalMap.hidden)drawAscentRadar(tacticalMapCanvas);
+            renderWorldPings();
+            lastRadarAt = now;
+          }
         } else {
           updateRoundEndWait();
           if(!hudElement('match-scoreboard').hidden)setScoreboard(false);
