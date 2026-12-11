@@ -58,9 +58,9 @@
   <script src="lotus-doors.js?v=rotation-audio3&release=network-only-dec8"></script>
   <script src="config.js?v=gate-audio-move&release=network-only-dec8"></script>
   <script src="firebase-peer.js?v=gate-audio-move&release=network-only-dec8"></script>
-  <script src="game-social.js?v=inline-consent5&release=network-only-dec8" defer></script>
+  <script src="game-social.js?v=room-status1&release=network-only-dec8" defer></script>
   <script src="bug-reports.js?v=reports-only&release=network-only-dec8" defer></script>
-  <script src="online-presence.js?v=admin-login3&release=network-only-dec8" defer></script>
+  <script src="online-presence.js?v=room-status1&release=network-only-dec8" defer></script>
   <script src="host-transport.js?v=instant-match-result2&release=network-only-dec8"></script>
   <script src="movement-physics.js?v=gate-audio-move&release=network-only-dec8"></script>
   <script src="multiplayer-client.js?v=instant-match-result2&release=network-only-dec8"></script>
@@ -459,6 +459,16 @@
   .online-players ul{list-style:none;padding:0;margin:0;max-height:48vh;overflow-y:auto}
   .online-players li{display:flex;align-items:center;gap:9px;min-height:33px;border-bottom:1px solid #263b49;font-size:13px;overflow-wrap:anywhere}
   .presence-dot{width:8px;height:8px;border-radius:50%;background:#38e2c7;flex-shrink:0}
+  .presence-dot.presence-online{background:#38d583}
+  .presence-dot.presence-away{background:#ffa34a}
+  .presence-dot.presence-playing{background:#54a9ff}
+  .presence-dot.presence-offline{background:#778692}
+  #social-title{display:inline-flex;align-items:center;gap:8px}
+  .presence-detail{margin:2px 0 8px;color:#adc8dc;font-size:12px}
+  .online-players li.presence-group{display:block;margin:5px 0;padding:5px 7px;border:1px solid #31506a;border-radius:5px}
+  .presence-group>strong{display:block;font-size:11px;color:#a9cde5}
+  .online-players .presence-group>ul{overflow:visible;max-height:none;margin:0;padding:0}
+  .presence-group>ul>li:last-child{border-bottom:0}
   #asset-loading .startup-roster{position:absolute;right:clamp(12px,3vw,44px);top:50%;transform:translateY(-50%);width:clamp(168px,20vw,260px)}
   #asset-loading #startup-name-form{width:min(330px,85vw);text-align:left;padding:13px;border:1px solid #536f7b;background:#182935;justify-self:center}
   #startup-name-form[hidden],#startup-name-confirmed[hidden]{display:none}
@@ -1262,6 +1272,7 @@
   <div id="social-notices" aria-label="새 요청 및 초대 알림" aria-live="polite" aria-atomic="false"></div>
   <div id="social-dialog" class="social-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="social-title">
     <div class="social-card"><header><strong id="social-title">플레이어</strong><button type="button" id="social-close">닫기 ×</button></header>
+      <p id="social-peer-status" class="presence-detail" aria-live="polite"></p>
       <p id="social-status" role="status"></p>
       <div id="social-actions"><button type="button" id="social-request">채팅 요청</button><button type="button" id="social-room" aria-describedby="social-join-consent">방 참가 요청</button><button type="button" id="social-block">차단</button></div><p id="social-join-consent" style="font-size:12px;line-height:1.45;margin:4px 0 8px;color:#b5c2ce" hidden>실제로 아는 친구에게만 요청하세요. 참가 요청 버튼을 누르면 P2P 연결에 동의하며, 방장이 수락하면 자동 입장하고 네트워크 주소가 공유될 수 있습니다.</p>
       <section id="social-pending" hidden><p id="social-pending-text"></p><button type="button" id="social-accept">수락</button><button type="button" id="social-decline">거절</button></section>
