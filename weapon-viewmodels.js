@@ -95,7 +95,30 @@
   const FRONT_DEPTH=2.9, REAR_DEPTH=.76, FOV=75;
   // Approximate shoulder in view space. The paper overlay uses a deeper scene.
   const RIGHT_SHOULDER={x:.24,y:-.21,z:-.23};
-  const RECOIL_PITCH=.046, RECOIL_YAW=-.016, RECOIL_TRAVEL=.012;
+  // Viewmodel-only pitch and yaw in radians, travel in model units, timing in ms.
+  const recoilProfiles={
+    classic: {pitch:.047,yaw:-.009,travel:.011,peakMs:20},
+    shorty: {pitch:.111,yaw:-.016,travel:.032,peakMs:31},
+    frenzy: {pitch:.039,yaw:-.011,travel:.009,peakMs:16},
+    ghost: {pitch:.041,yaw:-.007,travel:.009,peakMs:18},
+    sheriff: {pitch:.101,yaw:-.016,travel:.023,peakMs:30},
+    bandit: {pitch:.065,yaw:-.010,travel:.015,peakMs:24},
+    stinger: {pitch:.037,yaw:-.013,travel:.009,peakMs:15},
+    spectre: {pitch:.033,yaw:-.008,travel:.008,peakMs:17},
+    bucky: {pitch:.104,yaw:-.018,travel:.039,peakMs:36},
+    judge: {pitch:.077,yaw:-.013,travel:.030,peakMs:27},
+    bulldog: {pitch:.056,yaw:-.015,travel:.017,peakMs:22},
+    guardian: {pitch:.073,yaw:-.011,travel:.023,peakMs:25},
+    phantom: {pitch:.038,yaw:-.009,travel:.013,peakMs:19},
+    vandal: {pitch:.055,yaw:-.013,travel:.016,peakMs:22},
+    warden: {pitch:.062,yaw:-.010,travel:.021,peakMs:25},
+    marshal: {pitch:.082,yaw:-.010,travel:.024,peakMs:24,cycleLift:1.24},
+    outlaw: {pitch:.103,yaw:-.015,travel:.031,peakMs:30},
+    operator: {pitch:.112,yaw:-.014,travel:.042,peakMs:33,cycleLift:1.38},
+    ares: {pitch:.049,yaw:-.015,travel:.018,peakMs:23},
+    odin: {pitch:.056,yaw:-.017,travel:.024,peakMs:25},
+  };
+  const recoilProfile=id=>recoilProfiles[id]||recoilProfiles.classic;
   const aimedKick=(kick,aim)=>kick*(1-.45*aim);
   function viewEndpoints(id,width,height){
     const kind=styles[id]?.kind||'rifle', cfg=VIEW_ENDPOINTS[kind]||VIEW_ENDPOINTS.rifle;
@@ -164,9 +187,10 @@
     const actual=(u,v)=>point(u,v-alpha+.5);
     const kick=id==='knife'?0:aimedKick(recoil,adsT);
     const shoulderX=RIGHT_SHOULDER.x*3, shoulderY=RIGHT_SHOULDER.y*3, shoulderZ=RIGHT_SHOULDER.z*3;
-    const cp=Math.cos(RECOIL_PITCH*kick), sp=Math.sin(RECOIL_PITCH*kick);
-    const cy=Math.cos(RECOIL_YAW*kick), sy=Math.sin(RECOIL_YAW*kick);
-    const pushback=3*RECOIL_TRAVEL*kick;
+    const profile=recoilProfile(id);
+    const cp=Math.cos(profile.pitch*kick), sp=Math.sin(profile.pitch*kick);
+    const cy=Math.cos(profile.yaw*kick), sy=Math.sin(profile.yaw*kick);
+    const pushback=3*profile.travel*kick;
     const rotateFromShoulder=p=>{
       if(!kick)return p;
       const x=p.x-shoulderX,y=p.y-shoulderY,z=p.z-shoulderZ;
@@ -212,23 +236,21 @@
     let shown='',photo=null,flashNode=null,fireAt=-100000,reloadAt=-100000,
       switchAt=-100000,reloading=false,fireMode='light',lastVisible=false,
       lastTransform='',lastViewport='',muzzleScreen=null;
-    let equipMs=750,combo=0,inspectAt=-Infinity,visualKickStart=0,visualReturnMs=0;
+    let equipMs=750,combo=0,inspectAt=-Infinity,visualKickStart=0,visualReturnMs=0,shotWeight=1;
     // Rendering-only envelope, shared by the sprite and model overlays.
     function getVisualKick(now=performance.now()){
       const age=Math.max(0,now-fireAt);
       const smooth=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);};
-      // A purely cosmetic, longer pose cycle for the two selected game models.
+      const profile=recoilProfile(shown);
       if(visualReturnMs>0){
-        const rise=Math.min(95,visualReturnMs*.22);
+        const rise=Math.min(profile.peakMs,visualReturnMs*.22);
         if(age>=visualReturnMs)return 0;
-        if(age<rise)return visualKickStart+(1.8-visualKickStart)*smooth(age/rise);
-        return 1.8*(1-smooth((age-rise)/(visualReturnMs-rise)));
+        if(age<rise)return visualKickStart+(profile.cycleLift-visualKickStart)*smooth(age/rise);
+        return profile.cycleLift*(1-smooth((age-rise)/(visualReturnMs-rise)));
       }
-      const kind=styles[shown]?.kind;
-      const weight=kind==='sniper'||kind==='shotgun'||kind==='revolver'?1.18:kind==='mg'?1.04:.93;
-      const time=age/(kind==='smg'||kind==='pistol'?20:25);
+      const time=age/profile.peakMs;
       // Impulse response of a critically damped spring, with carried burst energy.
-      return Math.min(1.55,(visualKickStart*(1+time)+weight*Math.E*time)*Math.exp(-time));
+      return Math.min(1.55,(visualKickStart*(1+time)+shotWeight*Math.E*time)*Math.exp(-time));
     }
     function inspect(){
       const now=performance.now();
@@ -252,7 +274,8 @@
       inspectAt=-Infinity;
       combo=mode==='heavy'||now-fireAt>850?0:(combo+1)%3;
       visualKickStart=getVisualKick(now);
-      visualReturnMs=['marshal','operator'].includes(shown)?Math.max(0,Number(visualDuration)||0):0;
+      shotWeight=shown==='classic'&&mode==='alt'?1.43:1;
+      visualReturnMs=recoilProfile(shown).cycleLift?Math.max(0,Number(visualDuration)||0):0;
       fireMode=mode==='heavy'?'heavy':'light';fireAt=now;
     }
     function beginReload(){if(shown!=='knife'){reloadAt=performance.now();reloading=true;}}
@@ -332,11 +355,11 @@
   }
   window.WeaponViewmodels={create,styles,makeSvg,referenceImages,sourceSize,referencePlacement,
     viewEndpoints,paperProjection,quadToMatrix,muzzleEdgeY,equipPose,
-    shoulderRecoil:{RIGHT_SHOULDER,RECOIL_PITCH,RECOIL_YAW,RECOIL_TRAVEL,aimedKick}};
+    shoulderRecoil:{RIGHT_SHOULDER,recoilProfile,aimedKick}};
 })();
 (function () {
   const {create:createSprite,referenceImages,sourceSize,styles,shoulderRecoil}=window.WeaponViewmodels;
-  const {RIGHT_SHOULDER,RECOIL_PITCH,RECOIL_YAW,RECOIL_TRAVEL,aimedKick}=shoulderRecoil;
+  const {RIGHT_SHOULDER,recoilProfile,aimedKick}=shoulderRecoil;
   const files = {
     phantom:'Phantom_Rifle', vandal:'Tactical_Rifle_Menu', bulldog:'Bulldog_Rifle', guardian:'Guardian', warden:'Valorant_New_Gun_Warden', knife:'Tactical_Shadow_Blade',
     classic: 'Black_Semi_Automatic_Pistol', shorty: 'Shadowbreaker',
@@ -1162,10 +1185,11 @@
     const recoilAngles=new T.Euler(0,0,0,'YXZ'), recoilRotation=new T.Quaternion();
     function rotateHeldPoseFromShoulder(kick){
       if(!kick)return;
-      recoilAngles.set(RECOIL_PITCH*kick,RECOIL_YAW*kick,0);
+      const profile=recoilProfile(selected);
+      recoilAngles.set(profile.pitch*kick,profile.yaw*kick,0);
       recoilRotation.setFromEuler(recoilAngles);
       pivot.position.sub(shoulder).applyQuaternion(recoilRotation).add(shoulder);
-      pivot.position.z+=RECOIL_TRAVEL*kick;
+      pivot.position.z+=profile.travel*kick;
       pivot.quaternion.premultiply(recoilRotation);
     }
     let releaseTime=-Infinity,releaseModel=null;
