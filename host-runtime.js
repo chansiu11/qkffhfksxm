@@ -168,7 +168,7 @@ function detach(c,immediate){
 async function loadTestGround(map) {
   if (!self.THREE?.GLTFLoader) importScripts('vendor/ascent-gltf-r128.js');
   const [{ createAscentMeshWorld }, { withAscentGeometry, withLotusGeometry, withPearlGeometry, PEARL_MODEL_OFFSET, withHavenGeometry, HAVEN_MODEL_OFFSET, ASCENT_MODEL_OFFSET }, { ascentGeometryQueries }, buffer] =
-    await Promise.all([import('./ascent-mesh-world.mjs?v=fixed-perimeters'), import('./ascent-room-ground.mjs?v=fixed-perimeters'),
+    await Promise.all([import('./ascent-mesh-world.mjs?v=ascent-rail-audit'), import('./ascent-room-ground.mjs?v=fixed-perimeters'),
       import('./ascent-geometry-queries.mjs?v=fixed-perimeters'), import('./map-model-loader.mjs?v=optimized-maps-dec8').then(loader=>loader.loadMapBuffer(map))]);
   const { scene } = await new Promise((ok, fail) => new THREE.GLTFLoader().parse(buffer, '', ok, fail));
   const world = createAscentMeshWorld(THREE, scene, { map, offset: map==='lotus'?[-60,0,0]:map==='pearl'?PEARL_MODEL_OFFSET:map==='haven'?HAVEN_MODEL_OFFSET:ASCENT_MODEL_OFFSET, render: false, radius: .38 });
