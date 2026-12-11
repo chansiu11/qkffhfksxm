@@ -224,9 +224,11 @@
         if(age<rise)return visualKickStart+(1.8-visualKickStart)*smooth(age/rise);
         return 1.8*(1-smooth((age-rise)/(visualReturnMs-rise)));
       }
-      if(age<12)return visualKickStart+(1-visualKickStart)*smooth(age/12);
-      if(age<69)return 1.08*(1-smooth((age-12)/57))-.08;
-      return -.08*(1-smooth((age-69)/36));
+      const kind=styles[shown]?.kind;
+      const weight=kind==='sniper'||kind==='shotgun'||kind==='revolver'?1.18:kind==='mg'?1.04:.93;
+      const time=age/(kind==='smg'||kind==='pistol'?20:25);
+      // Impulse response of a critically damped spring, with carried burst energy.
+      return Math.min(1.55,(visualKickStart*(1+time)+weight*Math.E*time)*Math.exp(-time));
     }
     function inspect(){
       const now=performance.now();
@@ -287,6 +289,12 @@
         args.equipPose.x+=scale*(-210*lift+(fireMode==='heavy'?-90:-52*direction)*cut);
         args.equipPose.y+=scale*(-118*lift-25*turn+(fireMode==='heavy'?-32:12)*cut);
         args.equipPose.roll+=.61*lift-.52*turn+(fireMode==='heavy'?.13:direction*.68)*cut-direction*.18*wind;
+      }
+      const motion=player.presentationMotion;
+      if(motion&&shown!=='knife'){
+        args.motionX+=motion.swayX*h*.62;
+        args.motionY+=(-motion.swayY-motion.dip*.25)*h*.62;
+        args.equipPose.roll+=motion.roll*1.4;
       }
       const p=paperProjection(shown,w,h,args);
       if(p.matrix!==lastTransform){photo.style.transform=p.matrix;lastTransform=p.matrix;}
@@ -1347,6 +1355,12 @@
         pivot.rotation.x+=previewAdsRotation[0]*weight;
         pivot.rotation.y+=previewAdsRotation[1]*weight;
         pivot.rotation.z+=previewAdsRotation[2]*weight;
+      }
+      const motion=player.presentationMotion;
+      if(!knife&&motion){
+        pivot.position.x+=motion.swayX;
+        pivot.position.y+=motion.swayY+motion.dip*.26;
+        pivot.rotation.z+=motion.roll*1.4;
       }
       syncHands({reloadT,draw,aim,age,shot,stride});
       if(!knife){
