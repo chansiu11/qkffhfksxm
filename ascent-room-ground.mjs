@@ -106,6 +106,9 @@ export function withAscentGeometry(legacy, mesh) {
       position.x = hit.position.x;
       position.z = hit.position.z;
     },
+    constrainBoundary(id,from,to){
+      return id==='ascent'?mesh.constrainBoundary(from,to):legacy.constrainBoundary?.(id,from,to);
+    },
     moveBetween(id,from,to,capsuleHeight) {
       return id === 'ascent' ? mesh.move(from,to,ASCENT_STEP_HEIGHT,capsuleHeight).position : null;
     },
@@ -247,6 +250,9 @@ function withSiteGeometry(legacy,mesh,id,sites,plant,spawns,gates) {
       if(!matches(map))return legacy.resolve(map,pos,y,radius);
       const p={x:pos.x,y,z:pos.z},hit=mesh.move(p,p);
       pos.x=hit.position.x;pos.z=hit.position.z;
+    },
+    constrainBoundary(map,from,to){
+      return matches(map)?mesh.constrainBoundary(from,to):legacy.constrainBoundary?.(map,from,to);
     },
     moveBetween(map,from,to,capsuleHeight){return matches(map)?mesh.move(from,to,ASCENT_STEP_HEIGHT,capsuleHeight).position:legacy.moveBetween?.(map,from,to,capsuleHeight);},
     hitDistance(map,x,y,z,dx,dy,dz,range){return matches(map)?mesh.hitDistance({x,y,z},{x:dx,y:dy,z:dz},range):legacy.hitDistance(map,x,y,z,dx,dy,dz,range);},
