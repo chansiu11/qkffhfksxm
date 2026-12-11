@@ -46,6 +46,7 @@
       return false;
     },
     disconnect(keepRoomRelay=false) {
+      this.pendingBasicStart=null;
       window.MatchMapLoading?.hide();
       this.firebasePeer?.close(keepRoomRelay);
       this.firebasePeer=null;
@@ -209,12 +210,9 @@
           this.myId = data.id;
           const returnToMatch = !!data.started;
           if (returnToMatch && !data.room.mapGeometry && (!this.started || !a.matchState.inMatch)) {
-            this.started = true;
-            a.launchAscentMatchImmediate();
-            this.removePeers();
-            a.bots.splice(0).forEach(b => a.scene.remove(b.group));
-            this.lastRound = 0;
+            this.startWithoutGeometry(data.room);
           } else if (!returnToMatch) {
+            this.pendingBasicStart=null;
             this.started=false;this.preparedMapStart=null;this.pendingGeometry=null;this.meshGeometryReady=false;this.failedGeometryRoom=null;
             window.MatchMapLoading?.hide();a.openWaitingLobby();
           }
@@ -266,8 +264,7 @@
           this.status('3D 맵을 준비하는 중…');
           Promise.all([
             a.prepareOnlineAscentMesh(data.map,data.layout||null),
-            a.preloadCharacterVisuals?.((this.room?.players||[]).filter(p=>p.id!==this.myId).map(p=>p.character)),
-            a.setFirstPersonCharacter?.(this.room?.players?.find(p=>p.id===this.myId)?.character)
+            this.prepareRoomModels()
           ]).then(([apply])=>{
             if(this.preparedMapStart!==pending||!this.active)return;
             pending.apply=apply;
@@ -315,11 +312,7 @@
             break;
           }
           if (!this.started) {
-            this.started = true;
-            a.launchAscentMatchImmediate();
-            this.removePeers();
-            a.bots.splice(0).forEach(b => a.scene.remove(b.group));
-            this.status('실시간 경기 진행 중');
+            this.startWithoutGeometry();
           }
           break;
         case 'chat':
@@ -611,6 +604,32 @@
       this.status(`온라인 ROOM #${room.code} · ${room.players.length}/${room.mode==='duel'?4:10}명`);
       a.updateHUD();
     },
+    startWithoutGeometry(room=this.room) {
+      if(this.pendingBasicStart)return;
+      const pending={code:this.roomCode,state:null};
+      this.pendingBasicStart=pending;
+      window.MatchMapLoading?.show(room?.map);
+      this.prepareRoomModels(room?.players||[]).catch(error=>{
+        console.warn('Match model preparation:',error);
+      }).then(()=>{
+        if(this.pendingBasicStart!==pending)return;
+        this.pendingBasicStart=null;
+        if(!this.active||this.roomCode!==pending.code||this.api.matchState.inMatch)return;
+        this.started=true;
+        this.api.launchAscentMatchImmediate();
+        this.removePeers();
+        this.api.bots.splice(0).forEach(bot=>this.api.scene.remove(bot.group));
+        this.lastRound=0;
+        this.status('실시간 경기 진행 중');
+        if(pending.state)this.applyState(pending.state);
+      });
+    },
+    prepareRoomModels(playerList=this.room?.players||[]) {
+      return this.api.prepareMatchModels(
+        playerList.find(p=>p.id===this.myId)?.character,
+        playerList.filter(p=>p.id!==this.myId).map(p=>p.character)
+      );
+    },
     stageGeometryState(state) {
       if (!['ascent-model-v1','haven-model-v1','pearl-model-v1','lotus-model-v1'].includes(state.mapGeometry)) {
         this.status('지원하지 않는 3D 맵 버전입니다. 새로고침한 뒤 다시 연결하세요.', true);
@@ -625,7 +644,10 @@
       this.pendingGeometry = pending;
       window.MatchMapLoading?.show(state.mapGeometry.split('-')[0]);
       this.status('3D 맵을 준비하는 중…');
-      this.api.prepareOnlineAscentMesh(state.mapGeometry.split('-')[0],state.lotusLayout||state.pearlLayout||null).then(apply => {
+      Promise.all([
+        this.api.prepareOnlineAscentMesh(state.mapGeometry.split('-')[0],state.lotusLayout||state.pearlLayout||null),
+        this.prepareRoomModels()
+      ]).then(([apply]) => {
         if (this.pendingGeometry !== pending || this.roomCode !== pending.code || !this.active) return;
         apply();
         this.meshGeometryReady = true;
@@ -659,6 +681,11 @@
       if (!state.mapGeometry && this.meshGeometryReady) {
         this.meshGeometryReady = false;
         this.api.disableAscentMesh();
+      }
+      if(this.pendingBasicStart?.code===state.code){
+        const pending=this.pendingBasicStart;
+        if(!pending.state||state.serverAt>=pending.state.serverAt)pending.state=state;
+        return;
       }
       const previousState=this.state;
       if(this.hostTransport?.active&&this.lastRound&&previousState&&state.serverAt<=previousState.serverAt)return;
