@@ -57,13 +57,13 @@
   <script src="match-plans.js?v=map-barrier-layout5&release=network-only-dec8"></script>
   <script src="lotus-doors.js?v=rotation-audio3&release=network-only-dec8"></script>
   <script src="config.js?v=gate-audio-move&release=network-only-dec8"></script>
-  <script src="firebase-peer.js?v=gate-audio-move&release=network-only-dec8"></script>
+  <script src="firebase-peer.js?v=buy-practice-leave&release=network-only-dec8"></script>
   <script src="game-social.js?v=settings-roster1&release=network-only-dec8" defer></script>
   <script src="bug-reports.js?v=settings-roster1&release=network-only-dec8" defer></script>
   <script src="online-presence.js?v=room-status1&release=network-only-dec8" defer></script>
   <script src="host-transport.js?v=instant-match-result2&release=network-only-dec8"></script>
   <script src="movement-physics.js?v=gate-audio-move&release=network-only-dec8"></script>
-  <script src="multiplayer-client.js?v=cosmetic-ballistics1&release=network-only-dec8"></script>
+  <script src="multiplayer-client.js?v=buy-practice-leave&release=network-only-dec8"></script>
   <link rel="stylesheet" href="menu.css?release=network-only-dec8" />
   <!-- Three.js r128 -->
   <script src="./vendor/ascent-gltf-r128.js?release=network-only-dec8"></script>
@@ -77,7 +77,7 @@
   <script src="crosshair-profile.js?v=visibility3&release=network-only-dec8"></script>
   <script src="crosshair-ui.js?v=cosmetic-ballistics1&release=network-only-dec8" defer></script>
   <script src="ads-system.js?v=armory20&release=network-only-dec8"></script>
-  <script src="weapon-viewmodels.js?v=weighted-motion1&release=network-only-dec8"></script>
+  <script src="weapon-viewmodels.js?v=knife-sway2&release=network-only-dec8"></script>
 
   <style>
     #hud-spike-timer { color: #d50028; width: 28px; height: 28px; margin: 2px 0; animation: spike-timer-pulse 1s ease-in-out infinite; }
@@ -1074,9 +1074,9 @@
                   class="val-cut-sm px-2.5 py-1 bg-[#38e2c7]/20 border border-[#38e2c7] text-[#38e2c7] font-num font-black text-[11px] cursor-pointer">
             TOUCH UI: ON
           </button>
-          <button type="button" onclick="window.openWaitingLobby(event)"
+          <button type="button" onclick="window.openEntryScreen(event)"
                   class="val-cut-sm px-2.5 py-1 bg-[#0f1923]/95 hover:bg-slate-700 border border-white/30 text-[#ece8e1] font-num font-black text-[11px] cursor-pointer">
-            LOBBY
+            방 나가기
           </button>
         </div>
         <div id="kill-feed" class="flex flex-col items-end space-y-1 max-w-xs"></div>
@@ -6175,7 +6175,7 @@ window.setModeMaps=function(mode,select,wanted){
           selectMap(document.getElementById('map-choice').value);
         }
         if (e) e.stopPropagation();
-        if (window.MP.active) window.MP.disconnect();
+        if (window.MP.active) window.MP.disconnect(Boolean(e));
         matchState.inMatch = false;
         setScoreboard(false);
         if (document.pointerLockElement) {
@@ -8396,7 +8396,7 @@ window.setModeMaps=function(mode,select,wanted){
           camera.position.y+=visual.dip;
           camera.rotation.y = player.yaw + visual.yaw;
           camera.rotation.x = Math.max(-1.48, Math.min(1.48, player.lookPitch + visual.pitch));
-          camera.rotation.z=visual.roll;
+          camera.rotation.z=0;
 
           hudText(hudElement('hud-callout-name'), player.callout);
           const elevSign = player.footY >= 0 ? '+' : '';
@@ -8806,8 +8806,8 @@ window.setModeMaps=function(mode,select,wanted){
       // Display only: use the already generated fictional shot event, not a
       // second independent sample. Never change input angles or hit testing.
       let visualShot = null, visualWeapon = null, viewPitch = 0, viewYaw = 0;
-      const presentation={yaw:0,pitch:0,roll:0,dip:0,swayX:0,swayY:0};
-      const cameraSprings=Array.from({length:6},()=>({value:0,velocity:0}));
+      const presentation={yaw:0,pitch:0,dip:0,swayX:0,swayY:0};
+      const cameraSprings=Array.from({length:5},()=>({value:0,velocity:0}));
       let previousLookYaw,previousLookPitch;
       // Closed-form critically damped spring. Stable across frame rates.
       function spring(axis,target,frequency,dt){
@@ -8819,7 +8819,7 @@ window.setModeMaps=function(mode,select,wanted){
         return axis.value;
       }
       function recordLandingVisual(speed){
-        if(speed>0)cameraSprings[3].velocity=-Math.min(2.1,speed*.28);
+        if(speed>0)cameraSprings[2].velocity=-Math.min(2.1,speed*.28);
       }
       function updateWeaponPresentation(dt,recoil){
         const ads=Math.max(0,Math.min(1,player.adsProgress||0));
@@ -8831,11 +8831,11 @@ window.setModeMaps=function(mode,select,wanted){
         const cap=(v,n)=>Math.max(-n,Math.min(n,v));
         const rate=Math.max(dt,.004);
         presentation.yaw=spring(cameraSprings[0],recoil.yaw,30,dt);
-        presentation.dip=spring(cameraSprings[3],0,21,dt);
+        presentation.dip=spring(cameraSprings[2],0,21,dt);
         presentation.pitch=spring(cameraSprings[1],recoil.pitch,30,dt)+presentation.dip*.12;
-        presentation.roll=spring(cameraSprings[2],cap(-side*.0025,.015)*motion,14,dt);
-        presentation.swayX=spring(cameraSprings[4],cap(-Math.sin(yawDelta)/rate*.002+side*.0015,.018)*motion,16,dt);
-        presentation.swayY=spring(cameraSprings[5],cap(-pitchDelta/rate*.0018,.014)*motion,16,dt);
+
+        presentation.swayX=spring(cameraSprings[3],cap(-Math.sin(yawDelta)/rate*.002+side*.0015,.018)*motion,16,dt);
+        presentation.swayY=spring(cameraSprings[4],cap(-pitchDelta/rate*.0018,.014)*motion,16,dt);
         player.presentationMotion=presentation;
         return presentation;
       }
