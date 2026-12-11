@@ -415,6 +415,7 @@
             for (const coords of lines) {
               const end = new THREE.Vector3(...coords);
               a.spawnBulletTracer(split || tracerStart, end, gun?.color || 0xffd567, tracerDelay);
+              a.markShotEndpoint(split||start,end);
             }
           }
           break;
