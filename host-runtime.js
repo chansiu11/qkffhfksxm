@@ -1,7 +1,7 @@
 /* Dedicated browser worker: uses the same room engine as Render. */
 'use strict';
 self.window=self;
-importScripts('lotus-doors.js?v=rotation-audio3','match-plans.js?v=audio22','config.js?v=lotus-map1','shotgun-pellets.js','shooting-spread.js?v=weapon-leg-values2','melee-rules.js','server/room-core.js?v=instant-match-result2');
+importScripts('lotus-doors.js?v=rotation-audio3','match-plans.js?v=audio22','config.js?v=lotus-map1','shotgun-pellets.js','shooting-spread.js?v=weapon-leg-values2','melee-rules.js','server/room-core.js?v=mesh-boundary');
 self.module={exports:{}};
 importScripts('server/hit-registry.js?v=remote-pose-sync');
 const registry=self.module.exports;
@@ -168,8 +168,8 @@ function detach(c,immediate){
 async function loadTestGround(map) {
   if (!self.THREE?.GLTFLoader) importScripts('vendor/ascent-gltf-r128.js');
   const [{ createAscentMeshWorld }, { withAscentGeometry, withLotusGeometry, withPearlGeometry, PEARL_MODEL_OFFSET, withHavenGeometry, HAVEN_MODEL_OFFSET, ASCENT_MODEL_OFFSET }, { ascentGeometryQueries }, buffer] =
-    await Promise.all([import('./ascent-mesh-world.mjs?v=ascent-grass-floor-dec8'), import('./ascent-room-ground.mjs?v=optimized-maps-dec8'),
-      import('./ascent-geometry-queries.mjs'), import('./map-model-loader.mjs?v=optimized-maps-dec8').then(loader=>loader.loadMapBuffer(map))]);
+    await Promise.all([import('./ascent-mesh-world.mjs?v=mesh-boundary'), import('./ascent-room-ground.mjs?v=mesh-boundary'),
+      import('./ascent-geometry-queries.mjs?v=mesh-boundary'), import('./map-model-loader.mjs?v=optimized-maps-dec8').then(loader=>loader.loadMapBuffer(map))]);
   const { scene } = await new Promise((ok, fail) => new THREE.GLTFLoader().parse(buffer, '', ok, fail));
   const world = createAscentMeshWorld(THREE, scene, { map, offset: map==='lotus'?[-60,0,0]:map==='pearl'?PEARL_MODEL_OFFSET:map==='haven'?HAVEN_MODEL_OFFSET:ASCENT_MODEL_OFFSET, render: false, radius: .38 });
   const queries=ascentGeometryQueries(THREE,world);
