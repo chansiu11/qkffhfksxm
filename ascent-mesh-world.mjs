@@ -1,5 +1,5 @@
 import './playable-maps.js';
-import {insidePearl} from './pearl-editor-floor.mjs';
+import {insidePearl,insidePearlWalkway} from './pearl-editor-floor.mjs?v=fixed-perimeters';
 // Runtime for the optimized Ascent glTF geometry.
 export function createAscentMeshWorld(T, model, { radius = .32, height = 1.72, offset = [0, 0, 0], render = true, map } = {}) {
 const v = (x, y, z) => new T.Vector3(x, y, z);
@@ -642,47 +642,51 @@ function canStand(position) {
   const hit = resolve(probe, height);
   return !hit.ceiling && !hit.wall && probe.distanceTo(position) < .025;
 }
-// One mask pixel spans roughly half a world metre. Where the image edge
-// disagrees with the mesh, let actual ground and the capsule settle the seam.
-const boundarySamples=[[.76,0],[-.76,0],[0,.76],[0,-.76],
-  [.54,.54],[.54,-.54],[-.54,.54],[-.54,-.54]];
-// Allow normal ledge drops and jumps, but never treat the void as a floor.
+// The fixed footprint is independent of the current floor and jump height.
 const landingDepth=4.5;
-function clipMovementBoundary(before, candidate, capsuleHeight, supportedStep=false) {
+const edgeReach=radius*.8, edgeDiagonal=edgeReach*Math.SQRT1_2;
+const boundarySamples=[[0,0],[edgeReach,0],[-edgeReach,0],[0,edgeReach],[0,-edgeReach],
+  [edgeDiagonal,edgeDiagonal],[edgeDiagonal,-edgeDiagonal],[-edgeDiagonal,edgeDiagonal],[-edgeDiagonal,-edgeDiagonal]];
+function boundaryCoverage(x,z){
+  const mask=globalThis.playableMaps;
+  if(!mask?.maps[map])return boundarySamples.length;
+  let coverage=0;
+  for(const [dx,dz] of boundarySamples){
+    const px=x+dx,pz=z+dz;
+    const inside=map==='pearl'
+      ? insidePearl(px,pz)&&(mask.inside(map,px,pz)||insidePearlWalkway(px,pz))
+      : mask.inside(map,px,pz);
+    if(inside)coverage++;
+  }
+  return coverage;
+}
+function clipMovementBoundary(before,candidate){
   const dx=candidate.x-before.x,dz=candidate.z-before.z;
   if(Math.abs(dx)+Math.abs(dz)<.000001)return false;
-  const mask=globalThis.playableMaps;
-  if(!mask?.maps[map])return false;
-
-  function allowed(position) {
-    if(map==='pearl'&&!insidePearl(position.x,position.z))return false;
-    if(mask.inside(map,position.x,position.z)){
-      if(supportedStep&&position===candidate)return true;
-      return Number.isFinite(supportBelow(position.x,position.z,position.y+.08,position.y-landingDepth));
-    }
-    const nearMask=boundarySamples.some(([x,z])=>mask.inside(map,position.x+x,position.z+z));
-    const lowPearlPassage=map==='pearl'&&capsuleHeight<height;
-    if(!nearMask&&!lowPearlPassage)return false;
-    // Require centre support at exterior seams. Pearl's separate outer
-    // perimeter lets low passages keep using footprint support inside it.
-    const floorY=lowPearlPassage
-      ? supportBelow(position.x,position.z,position.y+.08,position.y-.30)
-      : surfaceBelow(position.x,position.z,position.y+.08,position.y-1.55);
-    if(!Number.isFinite(floorY))return false;
-    const probe=position.clone();
-    resolve(probe,capsuleHeight);
-    return probe.distanceTo(position)<.025;
-  }
-
-  if(allowed(candidate))return false;
-  // Recheck axis slides at the original elevation. A rejected stair step
-  // must not apply its raised floor height to a different X/Z position.
-  const slide=before.clone();
-  if(Math.abs(dz)>.000001){slide.z=candidate.z;if(allowed(slide)){candidate.copy(slide);return true;}}
-  slide.copy(before);
-  if(Math.abs(dx)>.000001){slide.x=candidate.x;if(allowed(slide)){candidate.copy(slide);return true;}}
-  candidate.copy(before);
+  const coverage=boundaryCoverage(candidate.x,candidate.z);
+  if(coverage===boundarySamples.length)return false;
+  const startCoverage=boundaryCoverage(before.x,before.z);
+  // A player on the line can step back in, including after a forced push.
+  if(coverage>startCoverage)return false;
+  const slideThreshold=Math.min(startCoverage+1,boundarySamples.length);
+  const slideZ=Math.abs(dz)>.000001&&boundaryCoverage(before.x,candidate.z)>=slideThreshold;
+  const slideX=Math.abs(dx)>.000001&&boundaryCoverage(candidate.x,before.z)>=slideThreshold;
+  if(slideZ)candidate.x=before.x;
+  else if(slideX)candidate.z=before.z;
+  else {candidate.x=before.x;candidate.z=before.z;}
+  candidate.y=before.y;
   return true;
+}
+function constrainBoundary(from,to){
+  const position=from.clone(),target=from.clone();
+  const dx=to.x-from.x,dz=to.z-from.z;
+  const steps=Math.max(1,Math.ceil(Math.hypot(dx,dz)/(radius*.3)));
+  for(let i=0;i<steps;i++){
+    target.set(position.x+dx/steps,position.y,position.z+dz/steps);
+    clipMovementBoundary(position,target);
+    position.copy(target);
+  }
+  return position;
 }
 function ascentStairLip(position){
   if(map!=='ascent')return false;
@@ -723,7 +727,7 @@ function resolveMovement(from, to, stepHeight = 0, capsuleHeight = height) {
       // Only real stair geometry gets a second chance at a higher landing lip.
       if(!raised && ascentStairLip(before))raised=tryStep(from.y+Math.max(stepHeight,.46));
       if(raised){
-        const clipped=clipMovementBoundary(before,raised,capsuleHeight,true);
+        const clipped=clipMovementBoundary(before,raised);
         wall ||= clipped;
         position.copy(raised);
         floor ||= !clipped;
@@ -744,9 +748,14 @@ function resolveMovement(from, to, stepHeight = 0, capsuleHeight = height) {
       position.copy(before);
       hit.wall = true;
     }
-    const clipped=clipMovementBoundary(before,position,capsuleHeight,crossedFloor);
-    wall ||= clipped;
-    floor ||= !clipped&&(crossedFloor||hit.floor);
+    const clipped=clipMovementBoundary(before,position);
+    // Keep the separate fall guard for incomplete floor meshes inside the perimeter.
+    const moved=Math.abs(position.x-before.x)+Math.abs(position.z-before.z)>.000001;
+    const voidAhead=moved&&!crossedFloor&&!Number.isFinite(
+      supportBelow(position.x,position.z,position.y+.08,position.y-landingDepth));
+    if(voidAhead)position.copy(before);
+    wall ||= clipped||voidAhead;
+    floor ||= !clipped&&!voidAhead&&(crossedFloor||hit.floor);
     wall ||= hit.wall;
     ceiling ||= hit.ceiling;
   }
@@ -1069,5 +1078,5 @@ function setShadows(enabled){
     mesh.receiveShadow=enabled;
   });
 }
-return { hitDistance, resolveMovement, collisionMeshCount: entries.length, resolve, canStand, surfaceBelow, supportBelow, landingDepth, lotusModelPlant, setShadows, updateVisibility, visuals };
+return { hitDistance, resolveMovement, constrainBoundary, collisionMeshCount: entries.length, resolve, canStand, surfaceBelow, supportBelow, landingDepth, lotusModelPlant, setShadows, updateVisibility, visuals };
 }
