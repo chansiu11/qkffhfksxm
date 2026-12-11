@@ -253,21 +253,22 @@ function renderBatches(entries) {
     vertexShader: `
       attribute vec3 color;
       varying vec3 tint;
-      varying vec3 viewPosition;
+      varying float viewDepth;
       void main() {
-        tint = color;
+        // Every triangle has a uniform baked tint.
+        tint = pow(color, vec3(0.95));
         vec4 p = modelViewMatrix * vec4(position, 1.0);
-        viewPosition = p.xyz;
+        viewDepth = -p.z;
         gl_Position = projectionMatrix * p;
       }
     `,
     fragmentShader: `
       uniform vec3 sky;
       varying vec3 tint;
-      varying vec3 viewPosition;
+      varying float viewDepth;
       void main() {
-        float fog = smoothstep(165.0, 250.0, -viewPosition.z);
-        gl_FragColor = vec4(mix(pow(tint, vec3(0.95)), sky, fog), 1.0);
+        float fog = smoothstep(165.0, 250.0, viewDepth);
+        gl_FragColor = vec4(mix(tint, sky, fog), 1.0);
         #include <encodings_fragment>
       }
     `,
