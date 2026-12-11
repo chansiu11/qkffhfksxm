@@ -1224,7 +1224,7 @@
 
           <div class="menu-feature-row"><span>◈ &nbsp; REALTIME 5 VS 5</span><span>◈ &nbsp; CUSTOM ROOMS</span><span>◈ &nbsp; CROSS PLATFORM</span></div>
           <label class="menu-setting">게임 모드 <select id="mode-choice" style="color:white;background:#182530;padding:6px" onchange="const map=document.getElementById('map-choice');setModeMaps(this.value,map,map.value);map.onchange();document.getElementById('normal-win-target').hidden=this.value!=='normal'"><option value="normal">일반전</option><option value="swift">신속플레이</option><option value="deathmatch">데스매치</option><option value="duel">난투</option></select></label><label class="menu-setting">온라인 경기 맵 <select id="map-choice" onchange="document.querySelector('.menu-hero-title em').textContent=this.value.toUpperCase()" style="color:white;background:#182530;padding:6px"><option value="ascent">어센트</option><option value="pearl">펄</option><option value="lotus">로터스</option><option value="haven">헤이븐</option></select></label>
-          <button type="button" class="menu-practice-btn" onclick="window.startBotMatch(event)"><span><b>AI 대전</b><small>어센트 · 1 대 1</small></span></button>
+          <button type="button" class="menu-practice-btn" onclick="window.startBotMatch(event)"><span><b>AI 대전</b><small>난투 A · 1 대 1</small></span></button>
           <button type="button" class="menu-practice-btn" onclick="window.quickStartMatch(event)"><span class="menu-practice-icon">↗</span><span><b>혼자 연습하기</b><small>OFFLINE · 사격 연습장</small></span><span class="menu-practice-arrow">→</span></button>
           <div class="menu-hero-foot"><a href="./ascent-3d-test.html">어센트 3D 테스트</a> · <a href="./ascent-3d-test.html?edit=1">맵 편집기</a><span>ASCENT / HAVEN</span><span>MOVE WITH PURPOSE.</span></div>
         </section>
@@ -5468,7 +5468,7 @@ window.setModeMaps=function(mode,select,wanted){
         delta.normalize();
         const inView=delta.x*Math.sin(bot.group.rotation.y)+delta.z*Math.cos(bot.group.rotation.y)>-.15;
         const visible=player.alive&&distance<55&&inView&&
-          (!testMeshWorld.hitSurface(eye,delta,distance))&&clearBotShot(bot,player.pos,0);
+          clearBotShot(bot,player.pos,0);
         const now=performance.now();
         if(visible){
           if(!b.visible)b.ready=now+350+Math.random()*300;
@@ -5481,7 +5481,7 @@ window.setModeMaps=function(mode,select,wanted){
             const direction=aim.sub(eye).normalize();
             const ray=new THREE.Ray(eye,direction);
             const chest=player.pos.clone();chest.y-=.22;
-            const hit=ray.distanceToPoint(chest)<.34&&!testMeshWorld.hitSurface(eye,direction,distance);
+            const hit=ray.distanceToPoint(chest)<.34&&!new THREE.Raycaster(eye,direction,0,distance).intersectObjects(mapTargetMeshes,false).length;
             spawnBulletTracer(eye,ray.at(distance,new THREE.Vector3()));
             gameSound('shot',pos.x,pos.z,false,eye.y,'classic');
             if(hit){ShootingSpread.applyGunDamage(player,'classic',distance,'body');flashDamage();if(player.hp<=0)player.alive=false;}
@@ -5493,9 +5493,15 @@ window.setModeMaps=function(mode,select,wanted){
           b.goal.set(player.pos.x+(Math.random()-.5)*5,0,player.pos.z+(Math.random()-.5)*5);
         }
         else if(now>b.memory){
-          const sites=gameGround.maps.ascent.sites;
-          const site=sites[b.site]||Object.values(sites)[0];
-          b.goal.set(site[0],0,site[1]);
+          const patrol=Object.entries(gameGround.maps[activeMap].labels)
+            .filter(([name])=>!/spawn/i.test(name)).map(([,point])=>point);
+          const targets=patrol.length?patrol:[gameGround.maps[activeMap].labels['Attacker Side Spawn']];
+          if(Math.hypot(pos.x-b.goal.x,pos.z-b.goal.z)<1.4||now>(b.patrolUntil||0)){
+            const [x,z]=targets[(b.patrolIndex||0)%targets.length];
+            b.patrolIndex=(b.patrolIndex||0)+1;
+            b.patrolUntil=now+8500;
+            b.goal.set(x,0,z);
+          }
         }
         b.visible=visible;
         let dx=b.goal.x-pos.x,dz=b.goal.z-pos.z;
@@ -5508,15 +5514,22 @@ window.setModeMaps=function(mode,select,wanted){
         }
         b.defuse=0;
         if(length<1.2||visible)return;
-        const angle=Math.atan2(dx,dz)+(now<b.detourUntil?b.detour:0);
-        const end=pos.clone();end.x+=Math.sin(angle)*step*3;end.z+=Math.cos(angle)*step*3;
-        const next=testMeshWorld.resolveMovement(pos,end,ascentStepHeight,1.72).position;
-        if(Math.hypot(next.x-pos.x,next.z-pos.z)<step*.6){
-          b.detour=(Math.random()<.5?-1:1)*1.4;b.detourUntil=now+900;
+        const angle=Math.atan2(dx,dz);
+        const detour=now<b.detourUntil?b.detour:0;
+        for(const offset of [detour,0,.8,-.8,1.55,-1.55,2.4,-2.4,Math.PI]){
+          const heading=angle+offset;
+          const next=pos.clone();
+          next.x+=Math.sin(heading)*step*3;
+          next.z+=Math.cos(heading)*step*3;
+          resolveCollisions3D(next,bot.footY,.38,false,'defense');
+          if((next.x-pos.x)*Math.sin(heading)+(next.z-pos.z)*Math.cos(heading)<step*1.2)continue;
+          const support=getSurfaceSupport(next.x,next.z,bot.footY);
+          if(!support.hasLandingFloor||Math.abs(support.y-bot.footY)>STEP_HEIGHT)continue;
+          if(offset!==detour){b.detour=offset;b.detourUntil=now+1000;}
+          pos.set(next.x,support.y,next.z);
+          bot.footY=support.y;
+          break;
         }
-        pos.x=next.x;pos.z=next.z;
-        const ground=gameGround.height(activeMap,pos.x,pos.z);
-        pos.y=bot.footY=Number.isFinite(ground)?ground:next.y;
       }
       function spawnTeamsForRound() {
         clearAvatarExits();
@@ -5534,11 +5547,11 @@ window.setModeMaps=function(mode,select,wanted){
         player.yaw=isAtk?0:Math.PI;player.pitch=0;player.taggedAt=undefined;
         player.vel.set(0, 0, 0);
         GameMovement.reset(player);resetMovementAudio(player);
-        if(botMatch&&!window.MP.active&&activeMap==='ascent'){
+        if(botMatch&&!window.MP.active&&activeMap==='arenaA'){
           const site=Math.random()<.5?'A':'B';
-          const spawn=gameGround.spawnPoint?.('ascent','defense')||map.labels['Defender Side Spawn'];
+          const spawn=gameGround.spawnPoint?.(activeMap,'defense')||map.labels['Defender Side Spawn'];
           const model=createTacticalBotMesh(false,false,'sova');
-          const footY=spawn[2]??gameGround.height('ascent',spawn[0],spawn[1]);
+          const footY=spawn[2]??gameGround.height(activeMap,spawn[0],spawn[1]);
           model.group.position.set(spawn[0],footY,spawn[1]);
           bots.push({...model,team:'enemy',name:'AI 소바',alive:true,hp:100,armor:0,footY,
             brain:{site,elapsed:0,visible:false,goal:model.group.position.clone(),memory:0,defuse:0,detourUntil:0}});
@@ -6662,7 +6675,7 @@ window.setModeMaps=function(mode,select,wanted){
           ]);
           applyMap?.();
           botMatch=withBot;
-          if(withBot)roomState.playerSide='attack';
+          if(withBot){roomState.playerSide='attack';selectMap(map);}
           if(range){selectMap(map);enterPracticeInput();}
           launchAscentMatchImmediate(character);
         }catch(error){
@@ -6675,7 +6688,7 @@ window.setModeMaps=function(mode,select,wanted){
       window.startBotMatch=function(e){
         e.stopPropagation();
         if(window.MP.active)window.MP.disconnect();
-        void prepareLocalMatch('ascent',true);
+        void prepareLocalMatch('arenaA',true);
       };
       window.quickStartMatch = function(e) {
         e?.stopPropagation();
