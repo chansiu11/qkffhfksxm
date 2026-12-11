@@ -68,9 +68,9 @@
   <script src="match-announcer.js?v=instant-match-result2&release=network-only-dec8"></script>
   <script src="melee-rules.js?v=equipment2&release=network-only-dec8"></script>
   <script src="shotgun-pellets.js?release=network-only-dec8"></script>
-  <script src="shooting-spread.js?v=gate-audio-move&release=network-only-dec8"></script>
-  <script src="crosshair-profile.js?v=visibility3&release=network-only-dec8"></script>
-  <script src="crosshair-ui.js?v=cosmetic-ballistics1&release=network-only-dec8" defer></script>
+  <script src="shooting-spread.js?v=crosshair-compatibility&release=network-only-dec8"></script>
+  <script src="crosshair-profile.js?v=crosshair-compatibility&release=network-only-dec8"></script>
+  <script src="crosshair-ui.js?v=crosshair-compatibility&release=network-only-dec8" defer></script>
   <script src="ads-system.js?v=armory20&release=network-only-dec8"></script>
   <script src="weapon-viewmodels.js?v=continuous-wrists&release=network-only-dec8"></script>
 
@@ -757,7 +757,7 @@
        style="background: radial-gradient(circle, transparent 29%, rgba(5, 8, 12, 0.97) 32%);">
     <div class="w-full h-px bg-rose-500/80"></div>
     <div class="h-full w-px bg-rose-500/80 absolute"></div>
-    <div class="w-4 h-4 rounded-full border-2 border-rose-500 absolute"></div>
+    <div id="scope-crosshair-dot" class="rounded-full absolute"></div>
   </div>
 
   <!-- Non-sniper ADS: top of receiver and virtual iron/reflex sight. -->
