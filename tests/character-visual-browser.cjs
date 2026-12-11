@@ -14,7 +14,7 @@ const retarget=html.slice(from,to);
 const fingerStart=html.indexOf('const fingerRestCorrections=');
 assert.ok(fingerStart>=0&&fingerStart<from);
 const fingerSource=html.slice(fingerStart,from);
-const baseFrom=html.indexOf('let characterAsset;');
+const baseFrom=html.indexOf('const crispAvatarTextures=');
 const baseTo=html.indexOf('// Cosmetic character assets',baseFrom);
 const poseFrom=html.indexOf('function applyCharacterCarryPreview(');
 const poseTo=html.indexOf('const enemyOutlineMaterial=',poseFrom);
@@ -44,9 +44,12 @@ async function main(){
   browser=await chromium.launch({headless:true,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
   const page=await browser.newPage();
   page.setDefaultTimeout(120000);
+  page.on('console',message=>{
+   if(message.type()==='warning'&&message.text().startsWith('Character model unavailable'))console.warn(message.text());
+  });
   await page.goto('http://127.0.0.1:'+server.address().port+'/');
   await page.addScriptTag({path:path.join(root,'node_modules/three/examples/js/utils/SkeletonUtils.js')});
-  await page.addScriptTag({content:baseSource+'\n'+fingerSource+'\n'+retarget+'\n'+handsSource+'\n'+poseSource+'\nwindow.loadCharacterAsset=loadCharacterAsset;window.applyFingerRestCorrections=applyFingerRestCorrections;window.retargetVisualClips=retargetVisualClips;window.buildFirstPersonHands=buildFirstPersonHands;window.applyCharacterCarryPreview=applyCharacterCarryPreview;'});
+  await page.addScriptTag({content:'const renderer=new THREE.WebGLRenderer({preserveDrawingBuffer:true,antialias:false});\n'+baseSource+'\n'+fingerSource+'\n'+retarget+'\n'+handsSource+'\n'+poseSource+'\nwindow.loadCharacterAsset=loadCharacterAsset;window.applyFingerRestCorrections=applyFingerRestCorrections;window.retargetVisualClips=retargetVisualClips;window.buildFirstPersonHands=buildFirstPersonHands;window.applyCharacterCarryPreview=applyCharacterCarryPreview;'});
   const result=await page.evaluate(async ({ids,modelFiles})=>{
    const THREE=window.THREE;
    const loader=new THREE.GLTFLoader();
@@ -54,7 +57,6 @@ async function main(){
    if(!source?.clips.get('Idle'))throw Error('Original idle clip missing');
    const motionNames=['Idle','Walk','Run','Strafe','Crouch'];
    for(const name of motionNames)if(!source.clips.has(name))throw Error('Original clip missing: '+name);
-   const renderer=new THREE.WebGLRenderer({preserveDrawingBuffer:true,antialias:false});
    renderer.setSize(180,180,false);
    const camera=new THREE.PerspectiveCamera(40,1,.01,1000);
    const gl=renderer.getContext();
