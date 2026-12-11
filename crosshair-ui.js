@@ -166,9 +166,9 @@
     if(profile) CrosshairProfiles.render(get('crosshair'),profile,{ads:!!window.ascentScoped});
   };
   window.updateCrosshairErrors=function(movement=0,now=performance.now()){
-    if(now-lastErrorFrame<60 || !profile)return;
+    if(now-lastErrorFrame<33 || !profile)return;
     lastErrorFrame=now;
-    CrosshairProfiles.errorOffset(get('crosshair'),Math.min(10,Math.max(0,movement)),now<firingUntil?4:0);
+    CrosshairProfiles.errorOffset(get('crosshair'),Math.min(10,Math.max(0,movement)),4*Math.max(0,Math.min(1,(firingUntil-now)/180)));
   };
   document.addEventListener('DOMContentLoaded',()=>{
     const nicknameInput=get('player-nickname');
