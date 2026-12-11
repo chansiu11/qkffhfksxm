@@ -718,6 +718,7 @@
     const wristSocket=new T.Vector3(), armDirection=new T.Vector3(), armNormal=new T.Vector3();
     const armCross=new T.Vector3(), armScale=new T.Vector3(), takeoff=new T.Vector3();
     const armStretch=new T.Matrix4(),armLocalNormal=new T.Vector3(),armShift=new T.Vector3();
+    const wristOrigin=new T.Matrix4();
     const editMove=new T.Vector3(),editTurn=new T.Quaternion(),editAngles=new T.Euler();
     const editScale=new T.Vector3(1,1,1),editPivot=new T.Vector3(),editWrist=new T.Vector3();
     const heldPoses=new Map();
@@ -830,7 +831,7 @@
       hand.getWorldScale(armScale);
       hand.getWorldQuaternion(rollCorrection);
       // Keep the cuff at the wrist while the rear of the arm exits the frame.
-      arm.position.copy(wristSocket).addScaledVector(armNormal.copy(hand.userData.palmDirection).applyQuaternion(rollCorrection),.010);
+      arm.position.copy(wristSocket);
       const armAxis=arm.userData.axis;
       armLocalNormal.copy(arm.userData.normal)
         .addScaledVector(armAxis,-arm.userData.normal.dot(armAxis)).normalize();
@@ -908,6 +909,11 @@
       );
       arm.updateMatrix();
       arm.matrix.multiply(armStretch);
+      // Match the palm at the seam, then blend toward the posed forearm in its shader.
+      const wristTransform=arm.userData.wristTransform.value;
+      wristOrigin.makeTranslation(hand.userData.wrist.x,hand.userData.wrist.y,hand.userData.wrist.z);
+      wristTransform.copy(arm.matrix).invert().multiply(hand.matrixWorld).multiply(wristOrigin);
+      arm.userData.wristNormalTransform.value.getNormalMatrix(wristTransform);
       arm.visible=true;
     }
     const reloadRotation=new T.Quaternion(), reloadEuler=new T.Euler();
