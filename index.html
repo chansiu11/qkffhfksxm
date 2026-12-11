@@ -56,13 +56,13 @@
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&family=Rajdhani:wght@600;700&family=Teko:wght@600;700&display=swap" rel="stylesheet">
   <script src="match-plans.js?v=map-barrier-layout5&release=network-only-dec8"></script>
   <script src="lotus-doors.js?v=rotation-audio3&release=network-only-dec8"></script>
-  <script src="config.js?v=lotus-map2&release=network-only-dec8"></script>
-  <script src="firebase-peer.js?v=haven-rail-audit&release=network-only-dec8"></script>
+  <script src="config.js?v=gate-audio-move&release=network-only-dec8"></script>
+  <script src="firebase-peer.js?v=gate-audio-move&release=network-only-dec8"></script>
   <script src="game-social.js?v=inline-consent5&release=network-only-dec8" defer></script>
   <script src="bug-reports.js?v=reports-only&release=network-only-dec8" defer></script>
   <script src="online-presence.js?v=admin-login3&release=network-only-dec8" defer></script>
   <script src="host-transport.js?v=instant-match-result2&release=network-only-dec8"></script>
-  <script src="movement-physics.js?v=move25&release=network-only-dec8"></script>
+  <script src="movement-physics.js?v=gate-audio-move&release=network-only-dec8"></script>
   <script src="multiplayer-client.js?v=instant-match-result2&release=network-only-dec8"></script>
   <link rel="stylesheet" href="menu.css?release=network-only-dec8" />
   <!-- Three.js r128 -->
@@ -73,7 +73,7 @@
   <script src="match-announcer.js?v=instant-match-result2&release=network-only-dec8"></script>
   <script src="melee-rules.js?v=equipment2&release=network-only-dec8"></script>
   <script src="shotgun-pellets.js?release=network-only-dec8"></script>
-  <script src="shooting-spread.js?v=weapon-leg-values2&release=network-only-dec8"></script>
+  <script src="shooting-spread.js?v=gate-audio-move&release=network-only-dec8"></script>
   <script src="crosshair-profile.js?v=visibility3&release=network-only-dec8"></script>
   <script src="crosshair-ui.js?v=bug-report2&release=network-only-dec8" defer></script>
   <script src="ads-system.js?v=armory20&release=network-only-dec8"></script>
@@ -1988,7 +1988,7 @@
       async function prepareOnlineAscentMesh(map='ascent',layout=null) {
         if (!meshRequests.has(map)) meshRequests.set(map,(async () => {
           const [{ createAscentMeshWorld }, { withAscentGeometry, withLotusGeometry, withPearlGeometry, PEARL_MODEL_OFFSET, withHavenGeometry, HAVEN_MODEL_OFFSET, ASCENT_MODEL_OFFSET, ASCENT_STEP_HEIGHT }, { ascentGeometryQueries }, decoded] =
-            await Promise.all([import('./ascent-mesh-world.mjs?v=haven-rail-audit'), import('./ascent-room-ground.mjs?v=fixed-perimeters'),
+            await Promise.all([import('./ascent-mesh-world.mjs?v=haven-rail-audit'), import('./ascent-room-ground.mjs?v=gate-audio-move'),
               import('./ascent-geometry-queries.mjs?v=fixed-perimeters'), import('./map-model-loader.mjs?v=network-only-dec8').then(loader=>loader.loadMapBuffer(map,true))]);
           const { scene } = await new Promise((ok, fail) => new THREE.GLTFLoader().parse(decoded, '', ok, fail));
           const world = createAscentMeshWorld(THREE, scene, { map, offset: map==='lotus'?[-60,0,0]:map==='pearl'?PEARL_MODEL_OFFSET:map==='haven'?HAVEN_MODEL_OFFSET:ASCENT_MODEL_OFFSET, radius: .38 });
@@ -6881,7 +6881,7 @@ window.setModeMaps=function(mode,select,wanted){
 
       function drawLocalShot(weapon, pelletRotation = 0, spreadResult = null) {
         if (weapon.slot === 'knife') return;
-        soundRadius=100;soundCircleUntil=performance.now()+550;
+        soundRadius=50;soundCircleUntil=performance.now()+550;
         const maxDist = weapon.range || 200;
         const origin = player.pos.clone();
         const pelletDirections = spreadResult?.vectors || ShotgunPellets.directions(player.yaw, player.pitch,
@@ -6965,7 +6965,7 @@ window.setModeMaps=function(mode,select,wanted){
           updateHUD();
           return;
         } else {
-          soundRadius=100;soundCircleUntil=performance.now()+550;
+          soundRadius=50;soundCircleUntil=performance.now()+550;
           sfx.playGunshot(w.id === 'operator' ? 92 : w.id === 'vandal' ? 145 : 190, 0.11, w.id);
           muzzleFlashMesh.material.opacity = 1;
           setTimeout(() => { muzzleFlashMesh.material.opacity = 0; }, 45);
@@ -7904,13 +7904,14 @@ window.setModeMaps=function(mode,select,wanted){
           playSpikeClip(clip, kind + (own ? '-local' : '-world'), x, y, z, own);
           return;
         }
-        const land=kind==='land',step=kind==='step'||land,radius=step?40:kind==='shot'?100:60;
+        const land=kind==='land',step=kind==='step'||land,radius=step?30:kind==='shot'?50:60;
         const d=own?0:Math.hypot(x-camera.position.x,y-camera.position.y,z-camera.position.z);
         if(own){soundCircleUntil=performance.now()+550;soundRadius=radius;}
         if(d>=radius)return;
         sfx.init();const ctx=sfx.ctx;if(!ctx)return;
+        const attenuation = kind==='shot'?(1-d/radius)**2:1-d/radius;
         if (step || kind === 'shot') {
-          const level = (1 - d / radius) * (step ? (land ? 0.32 : 0.22) : 0.55);
+          const level = attenuation * (step ? (land ? 0.32 : 0.22) : 0.55);
           if (MatchSamples.play(ctx, step ? sfx.stepsBus : sfx.effectsBus, kind, weapon, own ? null : {x,y,z}, level)) {
             if (step) sfx.balanceEffects((1 - d / radius) * 0.5);
             return;
@@ -7920,7 +7921,6 @@ window.setModeMaps=function(mode,select,wanted){
         osc.type=kind==='shot'?'sawtooth':step?'triangle':'square';
         const freq=kind==='shot'?180:land?100:step?130:kind==='plant'?680:kind==='half'?1400:970;
         osc.frequency.setValueAtTime(freq,t);osc.frequency.exponentialRampToValueAtTime(land?35:step?48:freq*1.45,t+(land?.19:.14));
-        const attenuation = 1-d/radius;
         const volume = land ? .09 : step ? .06 : kind==='shot' ? .26 : .13;
         gain.gain.setValueAtTime(volume*attenuation,t);
         if(step)sfx.balanceEffects(attenuation*.5);
@@ -8174,7 +8174,7 @@ window.setModeMaps=function(mode,select,wanted){
             player.collisionCrouched = isCrouching;
             const capsuleHeight = STANDING_COLLISION_HEIGHT - (isCrouching ? CROUCH_DROP : 0);
             const isWalkingSlow = keys['ShiftLeft'] || player.walkToggle || (joyState.active && joyState.distRatio < 0.52);
-            const walkSpeed = ShootingSpread.movementSpeed(getActiveWeapon().id,isCrouching,isWalkingSlow)
+            const walkSpeed = ShootingSpread.movementSpeed(getActiveWeapon().id,isCrouching,isWalkingSlow,player.adsProgress)
               * ShootingSpread.tagMultiplier(player,performance.now());
 
             // Buffered manual jumps consume on contact; no automatic held-key jumping.
@@ -8205,6 +8205,7 @@ window.setModeMaps=function(mode,select,wanted){
               const bounded=testMeshWorld.constrainBoundary(meshPosition,player.pos);
               player.pos.x=bounded.x;player.pos.z=bounded.z;
             }
+            if(isBuy)gameGround.stopAtGate(activeMap,roomState.playerSide,oldX,oldZ,player.pos,.62);
             let sup = getSurfaceSupport(player.pos.x, player.pos.z, player.footY);
             if(meshCollision&&!sup.hasLandingFloor&&(player.pos.x!==oldX||player.pos.z!==oldZ)){
               // Gates and moving doors can push after the shared mesh sweep.

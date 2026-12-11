@@ -19,8 +19,8 @@ const gatePlanes = gates => gates.map(([axis,line,start,end,team,,endLine=line])
 });
 const planes = gatePlanes(buyGates);
 function stopAtMeshGate(planes, team, oldX, oldZ, position, radius) {
-  for (const {x,z,length,tx,tz,team:side} of planes) {
-    if (side !== team) continue;
+  for (const {x,z,length,tx,tz} of planes) {
+    if (!(length>0)) continue;
     const nx=-tz, nz=tx;
     const old=(oldX-x)*nx+(oldZ-z)*nz;
     const next=(position.x-x)*nx+(position.z-z)*nz;

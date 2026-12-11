@@ -270,8 +270,8 @@ function mapImpact(r,ox,oy,oz,dx,dy,dz,range){
 function worldSound(r,p,kind){
   const movement=kind==='step'||kind==='land';
   for(const q of r.players.values()){
-    if(movement&&q===p)continue;
-    if(Math.hypot(q.x-p.x,q.z-p.z)<(movement?40:60))
+    if(movement&&(q===p||(r.phase==='buy'&&q.team!==p.team)))continue;
+    if(Math.hypot(q.x-p.x,q.z-p.z)<(movement?30:60))
       send(q.client,{type:'world_sound',source:p.id,kind,x:p.x,z:p.z,y:movement?p.footY+.12:p.footY+.8});
   }
 }
@@ -606,6 +606,7 @@ function receive(c,m) {
         const bounded=ground.constrainBoundary?.(r.map,meshPosition,{x:next.x,y:footY,z:next.z});
         if(bounded){next.x=bounded.x;next.z=bounded.z;}
       }
+      if(r.phase==='buy')applyGate();
       const distance=Math.hypot(next.x-p.x,next.z-p.z),dy=footY-p.footY;
       p.x=next.x;p.z=next.z;p.y=footY+eyeOffset;p.footY=footY;
       if(typeof m.audioRunning==='boolean'){

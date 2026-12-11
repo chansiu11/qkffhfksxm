@@ -184,8 +184,12 @@
     if(!Number.isFinite(actor.taggedAt))return 1;
     return .275 + .725 * clamp((now-actor.taggedAt-150)/200,0,1);
   }
-  function movementSpeed(id,crouching,walking){
-    return 6.75*(runMultipliers[id]??.8)*(crouching?.35:walking?.6:1);
+  const aimedSpeed=Object.freeze({vandal:.76,phantom:.76,operator:.72});
+  function movementSpeed(id,crouching,walking,aim=0){
+    const run=6.75*(runMultipliers[id]??.8);
+    const posture=crouching?.35:walking?.6:1;
+    const scoped=1-(1-(aimedSpeed[id]??1))*clamp(aim,0,1);
+    return run*Math.min(posture,scoped);
   }
   // Range start in map meters, then head, body and leg damage per projectile.
   const damageRanges={

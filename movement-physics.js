@@ -5,7 +5,7 @@
   if(root)root.GameMovement=api;
 })(typeof globalThis!=='undefined'?globalThis:this,function(){
   'use strict';
-  const settings=Object.freeze({groundAccel:45,groundBrake:60,airAccel:7.5,airSteerAccel:15,airCap:1.04,landingKeep:.65,hopLandingKeep:.90,jumpBufferMs:120,jumpSpeed:7.6});
+  const settings=Object.freeze({groundAccel:54,groundBrake:72,airAccel:7.5,airSteerAccel:15,airCap:1.04,landingKeep:.80,hopLandingKeep:.90,jumpBufferMs:120,jumpSpeed:7.6});
   function clampSpeed(v,max){
     const speed=Math.hypot(v.x,v.z);
     if(speed>max&&speed>0){const scale=max/speed;v.x*=scale;v.z*=scale;}

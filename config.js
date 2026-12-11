@@ -530,20 +530,21 @@ if (typeof window !== "undefined") window.GAME_SERVER_URL = 'https://qkffhfksxm-
     }:{};
   }
   function stopAtGate(map,team,oldX,oldZ,pos,radius) {
-    for (const [axis,line,start,end,side] of gates[map] || []) {
-      if (team !== side) continue;
-      const other=axis==='x'?'z':'x';
-      const old=axis==='x'?oldX:oldZ, oldAlong=axis==='x'?oldZ:oldX;
-      const delta=pos[axis]-old, alongDelta=pos[other]-oldAlong;
-      if (Math.abs(delta)<1e-8) continue;
-      const direction=Math.sign(delta);
-      const edge=line-direction*radius;
-      const fraction=(edge-old)/delta;
-      if (fraction>1 || (fraction<0 && (line-old)*direction<0)) continue;
-      const t=Math.max(0,fraction);
-      const along=oldAlong+alongDelta*t;
-      if(along<start-radius || along>end+radius) continue;
-      if((pos[axis]-edge)*direction>0) pos[axis]=edge;
+    for (const [axis,line,start,end,,,endLine=line] of gates[map] || []) {
+      const x=axis==='x'?line:start,z=axis==='x'?start:line;
+      const dx=(axis==='x'?endLine:end)-x,dz=(axis==='x'?end:endLine)-z;
+      const length=Math.hypot(dx,dz);
+      if(!length)continue;
+      const tx=dx/length,tz=dz/length,nx=-tz,nz=tx;
+      const old=(oldX-x)*nx+(oldZ-z)*nz;
+      const next=(pos.x-x)*nx+(pos.z-z)*nz,delta=next-old;
+      if(Math.abs(delta)<1e-8)continue;
+      const dir=Math.sign(delta),edge=-dir*radius;
+      if(old*dir>0||(next-edge)*dir<=0)continue;
+      const t=Math.max(0,(edge-old)/delta);
+      const along=(oldX+(pos.x-oldX)*t-x)*tx+(oldZ+(pos.z-oldZ)*t-z)*tz;
+      if(along< -radius||along>length+radius)continue;
+      pos.x-=(next-edge)*nx;pos.z-=(next-edge)*nz;
     }
   }
   // Lobby/spawn metadata before the Pearl model is ready.
