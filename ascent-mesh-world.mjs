@@ -317,7 +317,7 @@ function renderBatches(entries) {
     geometry.setIndex(new T.BufferAttribute(indices, 1));
     geometry.computeBoundingSphere();
     const batch=new T.Mesh(geometry,material);
-    if(optimizedStaticMap)batch.matrixAutoUpdate=false;
+    batch.matrixAutoUpdate=false;
     group.add(batch);
   }
   return group;
@@ -953,6 +953,8 @@ if(render && map==='lotus'){
 // visiting distant/off-screen render objects without changing camera.far.
 const visualClusters=[];
 const visualFrustum=new T.Frustum(),visualViewProjection=new T.Matrix4();
+const lastVisualViewProjection=new T.Matrix4();
+let visibilityValid=false;
 if(visuals&&optimizedStaticMap){
   visuals.updateMatrixWorld(true);
   const buckets=new Map(),bounds=box(),center=v();
@@ -975,10 +977,28 @@ if(visuals&&optimizedStaticMap){
   visualClusters.push(...buckets.values());
   visuals.updateMatrixWorld(true);
 }
+if(visuals){
+  // These meshes are already baked into map space. A scene update can
+  // skip the entire subtree until its parent or local matrix changes.
+  visuals.matrixAutoUpdate=false;
+  const worldMatrix=new T.Matrix4(), appliedMatrix=new T.Matrix4();
+  let applied=false;
+  visuals.updateMatrixWorld=function(){
+    if(this.parent)worldMatrix.multiplyMatrices(this.parent.matrixWorld,this.matrix);
+    else worldMatrix.copy(this.matrix);
+    if(applied&&!this.matrixWorldNeedsUpdate&&appliedMatrix.equals(worldMatrix))return;
+    T.Group.prototype.updateMatrixWorld.call(this,true);
+    appliedMatrix.copy(this.matrixWorld);
+    applied=true;
+  };
+}
 function updateVisibility(camera){
   if(!visualClusters.length||shadowsActive)return;
-  camera.updateMatrixWorld(true);
+  camera.updateWorldMatrix(true,false);
   visualViewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+  if(visibilityValid&&lastVisualViewProjection.equals(visualViewProjection))return;
+  visibilityValid=true;
+  lastVisualViewProjection.copy(visualViewProjection);
   visualFrustum.setFromProjectionMatrix(visualViewProjection);
   for(const cluster of visualClusters)cluster.node.visible=visualFrustum.intersectsBox(cluster.bounds);
 }
@@ -1002,6 +1022,7 @@ function shadowMaterial(mat){
 function setShadows(enabled){
   enabled=!!enabled;if(!visuals||enabled===shadowsActive)return;
   shadowsActive=enabled;
+  visibilityValid=false;
   if(enabled)for(const cluster of visualClusters)cluster.node.visible=true;
   visuals.traverse(mesh=>{
     if(!mesh.isMesh||!mesh.geometry?.attributes.position)return;
