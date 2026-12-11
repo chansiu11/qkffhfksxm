@@ -77,7 +77,7 @@
   <script src="crosshair-profile.js?v=visibility3&release=network-only-dec8"></script>
   <script src="crosshair-ui.js?v=bug-report2&release=network-only-dec8" defer></script>
   <script src="ads-system.js?v=armory20&release=network-only-dec8"></script>
-  <script src="weapon-viewmodels.js?v=brightness1&release=network-only-dec8"></script>
+  <script src="weapon-viewmodels.js?v=weighted-motion1&release=network-only-dec8"></script>
 
   <style>
     #hud-spike-timer { color: #d50028; width: 28px; height: 28px; margin: 2px 0; animation: spike-timer-pulse 1s ease-in-out infinite; }
@@ -8254,6 +8254,7 @@ window.setModeMaps=function(mode,select,wanted){
               player.vel.y <= 0 && player.footY - sup.y <= .18;
             if (player.footY <= sup.y || followsAscentGround) {
               const actualLanding=!wasGrounded&&(player.audioJumped||(player.audioAirTime>=.12&&Math.max(player.audioPeak??oldFootY,oldFootY)-sup.y>=.30));
+              if(actualLanding)recordLandingVisual(-player.vel.y);
               player.footY = sup.y;
               player.vel.y = 0;player.onGround = true;
               if(actualLanding){
@@ -8283,9 +8284,12 @@ window.setModeMaps=function(mode,select,wanted){
             } else ascentEyeY = player.pos.y;
           } else ascentEyeY = undefined;
           const viewNow = performance.now();
-          const visual=updateCameraVisual(heldWeapon,viewNow);
+          const recoil=updateCameraVisual(heldWeapon,viewNow);
+          const visual=updateWeaponPresentation(dt,recoil);
+          camera.position.y+=visual.dip;
           camera.rotation.y = player.yaw + visual.yaw;
           camera.rotation.x = Math.max(-1.48, Math.min(1.48, player.lookPitch + visual.pitch));
+          camera.rotation.z=visual.roll;
 
           hudText(hudElement('hud-callout-name'), player.callout);
           const elevSign = player.footY >= 0 ? '+' : '';
@@ -8695,9 +8699,46 @@ window.setModeMaps=function(mode,select,wanted){
       // Display only: use the already generated fictional shot event, not a
       // second independent sample. Never change input angles or hit testing.
       let visualShot = null, visualWeapon = null, viewPitch = 0, viewYaw = 0;
+      const presentation={yaw:0,pitch:0,roll:0,dip:0,swayX:0,swayY:0};
+      const cameraSprings=Array.from({length:6},()=>({value:0,velocity:0}));
+      let previousLookYaw,previousLookPitch;
+      // Closed-form critically damped spring. Stable across frame rates.
+      function spring(axis,target,frequency,dt){
+        const offset=axis.value-target;
+        const blend=axis.velocity+frequency*offset;
+        const decay=Math.exp(-frequency*dt);
+        axis.value=target+(offset+blend*dt)*decay;
+        axis.velocity=(axis.velocity-frequency*blend*dt)*decay;
+        return axis.value;
+      }
+      function recordLandingVisual(speed){
+        if(speed>0)cameraSprings[3].velocity=-Math.min(2.1,speed*.28);
+      }
+      function updateWeaponPresentation(dt,recoil){
+        const ads=Math.max(0,Math.min(1,player.adsProgress||0));
+        const motion=1-.86*ads;
+        const side=player.vel.x*Math.cos(player.yaw)-player.vel.z*Math.sin(player.yaw);
+        const yawDelta=player.yaw-(previousLookYaw??player.yaw);
+        const pitchDelta=player.lookPitch-(previousLookPitch??player.lookPitch);
+        previousLookYaw=player.yaw;previousLookPitch=player.lookPitch;
+        const cap=(v,n)=>Math.max(-n,Math.min(n,v));
+        const rate=Math.max(dt,.004);
+        presentation.yaw=spring(cameraSprings[0],recoil.yaw,30,dt);
+        presentation.dip=spring(cameraSprings[3],0,21,dt);
+        presentation.pitch=spring(cameraSprings[1],recoil.pitch,30,dt)+presentation.dip*.12;
+        presentation.roll=spring(cameraSprings[2],cap(-side*.0025,.015)*motion,14,dt);
+        presentation.swayX=spring(cameraSprings[4],cap(-Math.sin(yawDelta)/rate*.002+side*.0015,.018)*motion,16,dt);
+        presentation.swayY=spring(cameraSprings[5],cap(-pitchDelta/rate*.0018,.014)*motion,16,dt);
+        player.presentationMotion=presentation;
+        return presentation;
+      }
       function resetCameraEffects() {
         visualShot = visualWeapon = null;
         viewPitch = viewYaw = 0;
+        previousLookYaw=previousLookPitch=undefined;
+        for(const axis of cameraSprings)axis.value=axis.velocity=0;
+        camera.rotation.z=0;
+        player.presentationMotion=null;
       }
       function recordCameraVisual(weapon, result, now) {
         if(!weapon || !result?.shot || !Number.isFinite(now))return;
@@ -8719,7 +8760,8 @@ window.setModeMaps=function(mode,select,wanted){
       }
       function updateCameraVisual(weapon, now) {
         if(!weapon||visualWeapon!==weapon||!visualShot){
-          resetCameraEffects();
+          visualShot=visualWeapon=null;
+          viewPitch=viewYaw=0;
           return {pitch:0,yaw:0};
         }
         const age=Math.max(0,now-visualShot.at);
