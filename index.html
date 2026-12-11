@@ -57,7 +57,7 @@
   <script src="match-plans.js?v=map-barrier-layout5&release=network-only-dec8"></script>
   <script src="lotus-doors.js?v=rotation-audio3&release=network-only-dec8"></script>
   <script src="config.js?v=lotus-map2&release=network-only-dec8"></script>
-  <script src="firebase-peer.js?v=mesh-boundary&release=network-only-dec8"></script>
+  <script src="firebase-peer.js?v=mesh-void-guard&release=network-only-dec8"></script>
   <script src="game-social.js?v=inline-consent5&release=network-only-dec8" defer></script>
   <script src="bug-reports.js?v=admin-diagnostics4&release=network-only-dec8" defer></script>
   <script type="module" src="./ai/ai-visual-pace.mjs?v=1&release=network-only-dec8"></script>
@@ -1990,7 +1990,7 @@
       async function prepareOnlineAscentMesh(map='ascent',layout=null) {
         if (!meshRequests.has(map)) meshRequests.set(map,(async () => {
           const [{ createAscentMeshWorld }, { withAscentGeometry, withLotusGeometry, withPearlGeometry, PEARL_MODEL_OFFSET, withHavenGeometry, HAVEN_MODEL_OFFSET, ASCENT_MODEL_OFFSET, ASCENT_STEP_HEIGHT }, { ascentGeometryQueries }, decoded] =
-            await Promise.all([import('./ascent-mesh-world.mjs?v=mesh-boundary'), import('./ascent-room-ground.mjs?v=mesh-boundary'),
+            await Promise.all([import('./ascent-mesh-world.mjs?v=mesh-void-guard'), import('./ascent-room-ground.mjs?v=mesh-boundary'),
               import('./ascent-geometry-queries.mjs?v=mesh-boundary'), import('./map-model-loader.mjs?v=network-only-dec8').then(loader=>loader.loadMapBuffer(map,true))]);
           const { scene } = await new Promise((ok, fail) => new THREE.GLTFLoader().parse(decoded, '', ok, fail));
           const world = createAscentMeshWorld(THREE, scene, { map, offset: map==='lotus'?[-60,0,0]:map==='pearl'?PEARL_MODEL_OFFSET:map==='haven'?HAVEN_MODEL_OFFSET:ASCENT_MODEL_OFFSET, radius: .38 });
@@ -2771,9 +2771,10 @@ window.setModeMaps=function(mode,select,wanted){
 
       function getSurfaceSupport(x, z, currentFootY) {
         let bestY = activeMap === meshMap && testMeshWorld
-          ? testMeshWorld.supportBelow(x,z,currentFootY+.025,currentFootY-2)
+          ? testMeshWorld.supportBelow(x,z,currentFootY+.025,currentFootY-testMeshWorld.landingDepth)
           : Math.max(gameGround.height(activeMap,x,z),gameGround.stairHeight(activeMap,x,z,currentFootY));
-        if (!Number.isFinite(bestY)) bestY = -5;
+        const hasLandingFloor=Number.isFinite(bestY);
+        if (!hasLandingFloor) bestY = -5;
         let bestCallout = activeMap.toUpperCase(), nearest=Infinity;
         for(const [name,[cx,cz]] of Object.entries(gameGround.maps[activeMap]?.labels||{})){
           const dist=(x-cx)**2+(z-cz)**2;
@@ -2796,7 +2797,7 @@ window.setModeMaps=function(mode,select,wanted){
             }
           }
         }
-        return { y: bestY, callout: bestCallout };
+        return { y: bestY, callout: bestCallout, hasLandingFloor };
       }
 
       function hasStandingBoxClearance(pos, footY, radius) {
@@ -8285,7 +8286,7 @@ window.setModeMaps=function(mode,select,wanted){
             const wasGrounded=player.onGround;
             const groundContact=wasGrounded||(!player.audioJumped&&player.audioGrounded&&player.vel.y<=0);
             GameMovement.advance(player.vel,wishDir.x,wishDir.z,walkSpeed,groundContact,dt,locked);
-            const oldX=player.pos.x, oldZ=player.pos.z;
+            const oldX=player.pos.x, oldZ=player.pos.z, previousFootY=player.footY;
             const dx=player.vel.x*dt,dz=player.vel.z*dt;
             player.pos.x += dx;
             player.pos.z += dz;
@@ -8300,21 +8301,29 @@ window.setModeMaps=function(mode,select,wanted){
               resolveCollisions3D(player.pos, player.footY, .38, false, roomState.playerSide, isCrouching);
             } else resolveCollisions3D(player.pos, player.footY, 0.62, matchState.phase === 'buy', roomState.playerSide, isCrouching);
             if(isBuy)gameGround.stopAtGate(activeMap,roomState.playerSide,oldX,oldZ,player.pos,.62);
-            GameMovement.collision(player.vel,dx,dz,player.pos.x-oldX,player.pos.z-oldZ);
-
             if(activeMap==='lotus')LotusDoors.collide(player.pos,player.footY,lotusTimes,Date.now()+lotusClockOffset);
-            const sup = getSurfaceSupport(player.pos.x, player.pos.z, player.footY);
+            let sup = getSurfaceSupport(player.pos.x, player.pos.z, player.footY);
+            if(meshCollision&&!sup.hasLandingFloor&&(player.pos.x!==oldX||player.pos.z!==oldZ)){
+              // Gates and moving doors can push after the shared mesh sweep.
+              const previousSupport=getSurfaceSupport(oldX,oldZ,previousFootY);
+              if(previousSupport.hasLandingFloor){
+                player.pos.x=oldX;player.pos.z=oldZ;player.footY=previousFootY;
+                sup=previousSupport;
+              }
+            }
+            GameMovement.collision(player.vel,dx,dz,player.pos.x-oldX,player.pos.z-oldZ);
             player.callout = sup.callout;
 
             let bufferedLandingHop=false;
             const oldFootY=player.footY;
             player.vel.y -= 21.0 * dt;
             player.footY += player.vel.y * dt;
-            if (activeMap === meshMap && testMeshWorld && player.vel.y > 0) {
-              const { ceiling, position } = testMeshWorld.resolveMovement(
+            if (activeMap === meshMap && testMeshWorld && (player.vel.y>0||(!wasGrounded&&player.footY<=sup.y))) {
+              const { floor, ceiling, position } = testMeshWorld.resolveMovement(
                 new THREE.Vector3(player.pos.x,oldFootY,player.pos.z),
                 new THREE.Vector3(player.pos.x,player.footY,player.pos.z), 0, capsuleHeight);
-              if (ceiling) { player.footY=position.y;player.vel.y=0; }
+              if (ceiling&&player.vel.y>0) { player.footY=position.y;player.vel.y=0; }
+              if (floor&&player.vel.y<=0) {sup.y=position.y;player.footY=position.y;}
             }
             // Preserve Ascent contact while walking down shallow steps.
             const followsAscentGround = activeMap === 'ascent' && wasGrounded &&
