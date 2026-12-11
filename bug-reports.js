@@ -102,7 +102,7 @@
     }
     const developerForm=document.getElementById('developer-login-form'),developerPassword=document.getElementById('developer-password'),developerNotice=document.getElementById('developer-login-status'),developerSubmit=document.getElementById('developer-login-submit');
     if(developerForm&&developerPassword&&developerNotice&&developerSubmit){
-      developerForm.addEventListener('submit',async e=>{e.preventDefault();if(loginPending||developerSubmit.disabled)return;const password=developerPassword.value;developerPassword.value='';developerSubmit.disabled=true;developerNotice.textContent='Firebase 관리자 인증 중…';try{await login(password);developerNotice.textContent='개발자 로그인 완료 · 아래 AI 메뉴를 이용하세요.';}catch(error){developerNotice.textContent=loginError(error);}finally{developerSubmit.disabled=false;}});
+      developerForm.addEventListener('submit',async e=>{e.preventDefault();if(loginPending||developerSubmit.disabled)return;const password=developerPassword.value;developerPassword.value='';developerSubmit.disabled=true;developerNotice.textContent='Firebase 관리자 인증 중…';try{await login(password);developerNotice.textContent='개발자 로그인 완료';}catch(error){developerNotice.textContent=loginError(error);}finally{developerSubmit.disabled=false;}});
       document.getElementById('developer-logout')?.addEventListener('click',()=>{void logout();developerNotice.textContent='개발자 로그아웃 완료';});
     }
     // Intercept before the existing nickname change handler sanitizes the credential.
@@ -141,19 +141,6 @@
     },()=>{clearReportList();say('제보 열람 권한이 없거나 Firebase 연결에 실패했습니다.');clearAdmin();});
   }
   function connect(value){if(session)return;session=value;value.api.onValue(value.api.ref(value.db,'.info/connected'),s=>{connected=s.val()===true;updateButtons();});}
-  let cloudModule;
-  async function cloudForAdmin(){
-    const grant=admin;if(!grant||!connected)throw Error('Firebase 관리자 연결 필요');
-    cloudModule??=import('./ai/ai-cloud-store.mjs').catch(e=>{cloudModule=null;throw e;});
-    const {createModelCloud}=await cloudModule;
-    if(admin!==grant)throw Error('관리자 권한 변경');
-    return createModelCloud({api:grant.api,db:grant.db,authorized:()=>admin===grant&&connected});
-  }
-  window.gameBugReports={connect,isAdmin,isCredential,login,loginError,
-    publishAIModel:async(kind,latest,best)=>{const cloud=await cloudForAdmin();return cloud.publish(kind,latest,best);},
-    loadAIModel:async(kind,slot)=>{const cloud=await cloudForAdmin();return cloud.load(kind,slot);}
-  };
+  window.gameBugReports={connect,isAdmin,isCredential,login,loginError};
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',setup,{once:true});else setup();
 })();
-// Experimental local NPC learning controls (existing admin state only).
-import('./ai/ai-admin-ui.mjs').catch(error=>console.warn('AI settings unavailable',error.message));

@@ -22,24 +22,17 @@ jobs:
           mkdir -p public/server
           cp index.html ascent-3d-test.html ascent-map-download.js ascent-mesh-world.mjs ascent-room-ground.mjs ascent-geometry-queries.mjs asset-cache-worker.js menu.css match-plans.js config.js multiplayer-client.js weapon-viewmodels.js ads-system.js \
             firebase-peer.js host-runtime.js host-transport.js movement-physics.js match-samples.js shotgun-pellets.js shooting-spread.js melee-rules.js crosshair-profile.js crosshair-ui.js public/
-          mkdir -p public/ai
           cp bug-reports.js map-model-loader.mjs lotus-doors.js game-social.js online-presence.js match-announcer.js playable-maps.js haven-walk-area.mjs pearl-editor-floor.mjs public/
-          cp ai/*.mjs ai/*.html public/ai/
           mkdir -p public/assets
           cp -r assets/weapons assets/characters assets/maps assets/kill assets/loading public/assets/
           cp -r refs vendor public/
           cp server/room-core.js server/hit-registry.js server/weapons.json public/server/
           cp -r audio public/audio
           touch public/.nojekyll
-      - name: Verify standalone experiment files
+      - name: Verify required client files
         run: |
           test -s public/bug-reports.js
           test -s public/map-model-loader.mjs
-          test -s public/ai/preview.html
-          test -s public/ai/animation-study.html
-          test -s public/ai/ai-admin-ui.mjs
-          test -s public/ai/ai-training-worker.mjs
-          for file in ai/*.mjs ai/*.html; do cmp "$file" "public/$file"; done
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
       - name: Upload site

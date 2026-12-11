@@ -59,8 +59,7 @@
   <script src="config.js?v=lotus-map2&release=network-only-dec8"></script>
   <script src="firebase-peer.js?v=haven-rail-audit&release=network-only-dec8"></script>
   <script src="game-social.js?v=inline-consent5&release=network-only-dec8" defer></script>
-  <script src="bug-reports.js?v=admin-diagnostics4&release=network-only-dec8" defer></script>
-  <script type="module" src="./ai/ai-visual-pace.mjs?v=1&release=network-only-dec8"></script>
+  <script src="bug-reports.js?v=reports-only&release=network-only-dec8" defer></script>
   <script src="online-presence.js?v=admin-login3&release=network-only-dec8" defer></script>
   <script src="host-transport.js?v=instant-match-result2&release=network-only-dec8"></script>
   <script src="movement-physics.js?v=move25&release=network-only-dec8"></script>
@@ -262,7 +261,7 @@
     @media (prefers-reduced-motion:reduce) {
       #fps-weapon-sprite-layer {transition:none;}
     }
-    /* Red peripheral hit feedback for both AI and live opponents. */
+    /* Red peripheral hit feedback for live opponents. */
     #damage-vignette {
       z-index: 18;
       opacity: 0;
@@ -1220,7 +1219,6 @@
               <div id="normal-win-target" class="menu-setting"><div><strong>승리 라운드</strong><small>승리 조건</small></div><div class="menu-segment"><button type="button" id="win-target-13" onclick="window.setCreateWinTarget(13)" class="menu-segment-active">13 R</button><button type="button" id="win-target-5" onclick="window.setCreateWinTarget(5)">5 R</button></div></div>
               <div class="menu-setting menu-setting-last"><div><strong>연습 치트</strong><small>온라인 방에서는 사용 안 함</small></div><button type="button" id="create-cheat-toggle-btn" onclick="window.setCreateCheatPerm(!window.roomState.allowCheats)" class="menu-cheat-toggle">치트: 켜짐</button></div>
               <button type="button" class="menu-action-btn menu-action-primary" onclick="window.createCustomRoom(event)"><span>동의하고 방 생성하기</span><span>↗</span></button>
-               <button type="button" class="menu-action-btn menu-action-secondary" style="margin-top:8px" onclick="window.createLocalGame(event)"><span>서버 없이 게임 생성 (AI)</span><span>→</span></button>
                <p style="font-size:12px;margin-top:8px;color:#a8b9c4">로컬 일반전 · 어센트 / 헤이븐 · 다른 기기 참가 불가</p>
             </section>
             <section class="menu-room-card menu-join-card" aria-label="코드로 입장하기">
@@ -2004,10 +2002,6 @@
           ascentStepHeight = loaded.stepHeight;
           selectMap(map, true);
         };
-      }
-      async function enableLocalAscentMesh(map) {
-        const layout=['lotus','pearl'].includes(map)?JSON.parse(localStorage.getItem(map+'-location-editor-v1')):null;
-        (await prepareOnlineAscentMesh(map,layout))();
       }
       function disableLocalAscentMesh() {
         if (!testMeshWorld) return;
@@ -2907,7 +2901,7 @@ window.setModeMaps=function(mode,select,wanted){
       }
 
       /* =========================================================================
-       * 6. 5v5 AI TEAMMATES & ENEMIES + LIVE 1ST-PERSON SPECTATOR ENGINE
+       * 6. LIVE 1ST-PERSON SPECTATOR ENGINE
        * ========================================================================= */
       const bots = [];
       const activeTracers = [];
@@ -5354,8 +5348,7 @@ window.setModeMaps=function(mode,select,wanted){
           const action=rig.actions.get(motion);
           const strideSpeed=pace==='Run'?5.4:pace==='Strafe'?3.8:2.7;
           const visualStride=THREE.MathUtils.clamp(rig.speed/strideSpeed,.45,1.55);
-          const localWalkVisual=!window.MP.active&&activeMap!=='range'&&pace==='Walk'&&typeof window.localVisualWalkRate==='function';
-          action.setEffectiveTimeScale(pace==='Idle'?1:rig.direction*(localWalkVisual?window.localVisualWalkRate(visualStride):visualStride));
+          action.setEffectiveTimeScale(pace==='Idle'?1:rig.direction*visualStride);
           const stance=armed?(bot.peerAim?'HoldUpperBody':'WeaponReady')+(twoHanded?'':'OneHand'):'';
           if (rig.readiness!==stance) {
             rig.actions.get(rig.readiness)?.fadeOut(.13);
@@ -5418,9 +5411,6 @@ window.setModeMaps=function(mode,select,wanted){
         clearAvatarExits();
         lotusRopeAttached=false;
         const map=gameGround.maps[activeMap]||gameGround.maps.ascent;
-        const worldRoute=r=>r.map(([x,z])=>new THREE.Vector3(x,gameGround.height(activeMap,x,z),z));
-        const attackRoutes=map.routes.attack.map(worldRoute);
-        const defenseRoutes=map.routes.defense.map(worldRoute);
         bots.forEach(b => scene.remove(b.group));
         bots.length = 0;
 
@@ -5440,66 +5430,6 @@ window.setModeMaps=function(mode,select,wanted){
 
         syncMapObjects(Object.fromEntries([...mapObjects].map(([id,part])=>[id,{hp:part.item.hp,closed:false}])));
 
-        const allyCallsigns = ['ALLY ALPHA #1', 'ALLY BRAVO #2', 'ALLY CHARLIE #3', 'ALLY DELTA #4'];
-        const allyWeapons = ['vandal', 'phantom', 'spectre', 'guardian'];
-        for (let i = 0; i < 4; i++) {
-          const m = createTacticalBotMesh(true,false,window.MP.active?null:characterVisualIds[i]);
-          const route = isAtk ? attackRoutes[i % attackRoutes.length] : defenseRoutes[i % defenseRoutes.length];
-          const sx = route[0].x + (i-1.5)*.75;
-          const sz = route[0].z;
-          const sy = route[0].y;
-          m.group.position.set(sx, sy, sz);
-          bots.push({
-            id: 'ally_' + i,
-            name: allyCallsigns[i],
-            team: 'ally',
-            alive: true,
-            hp: 100,
-            armor: 50,
-            footY: sy,
-            callout: isAtk ? 'ATTACKER SPAWN' : 'ASCENT',
-            yaw: isAtk ? 0 : Math.PI,
-            pitch: 0,
-            weapon: cloneWeaponInstance(allyWeapons[i]),
-            group: m.group,
-            hitMeshes: m.hitMeshes,
-            route: route.map(v => v.clone()),
-            wpIdx: 0,
-            shootCooldown: 0.75 + Math.random() * 0.5
-          });
-        }
-
-        const enemyCallsigns = ['ENEMY OMEGA #1', 'ENEMY SIGMA #2', 'ENEMY VECTOR #3', 'ENEMY COBRA #4', 'ENEMY VIPER #5'];
-        const enemyWeapons = ['vandal', 'phantom', 'operator', 'spectre', 'vandal'];
-        for (let i = 0; i < 5; i++) {
-          const m = createTacticalBotMesh(false,false,window.MP.active?null:characterVisualIds[5+i]);
-          const route = isAtk ? defenseRoutes[i % defenseRoutes.length] : attackRoutes[i % attackRoutes.length];
-          const sx = route[0].x+(i-2)*.75;
-          const sz = route[0].z;
-          const sy = route[0].y;
-          m.group.position.set(sx, sy, sz);
-          // Hide enemies completely before round starts (during Buy Phase)!
-          m.group.visible = false;
-          bots.push({
-            id: 'enemy_' + i,
-            name: enemyCallsigns[i],
-            team: 'enemy',
-            alive: true,
-            spotted: false,
-            hp: 100,
-            armor: 50,
-            footY: sy,
-            callout: 'ASCENT',
-            yaw: isAtk ? Math.PI : 0,
-            pitch: 0,
-            weapon: cloneWeaponInstance(enemyWeapons[i]),
-            group: m.group,
-            hitMeshes: m.hitMeshes,
-            route: route.map(v => v.clone()),
-            wpIdx: 0,
-            shootCooldown: 0.85 + Math.random() * 0.6
-          });
-        }
       }
 
       /* --- LIVE 1ST-PERSON TEAMMATE SPECTATOR SYSTEM --- */
@@ -5947,7 +5877,7 @@ window.setModeMaps=function(mode,select,wanted){
         renderTopAlivePortraits();
       }
 
-      // One shared hit-feedback path covers offline AI and online server damage.
+      // One shared hit-feedback path covers local practice and online server damage.
       let damageFlashTimeout = 0;
       function flashDamage() {
         if (!matchState.inMatch || !player.alive) return;
@@ -6253,39 +6183,6 @@ window.setModeMaps=function(mode,select,wanted){
         document.getElementById('buy-shop-overlay').classList.add('hidden');
         document.getElementById('cheat-modal').classList.add('hidden');
         syncCheatPermissionUI();
-      };
-
-      let preparingLocalAscent = false;
-      window.createLocalGame = async function(e) {
-        e?.stopPropagation();
-        const mode=document.getElementById('mode-choice').value;
-        const map=document.getElementById('map-choice').value;
-        if(mode!=='normal'||!['ascent','haven','pearl','lotus'].includes(map)){
-          window.MP.status('서버 없는 AI 게임은 일반전과 어센트/헤이븐/펄/로터스를 선택하세요.',true);
-          return;
-        }
-        window.MP.disconnect();
-        roomState.isHost=true;
-        roomState.playerSide='attack';
-        roomState.winRounds=document.getElementById('win-target-5').classList.contains('menu-segment-active')?5:13;
-        document.querySelectorAll('#buy-shop-overlay button[onclick*="buyItem"] > span:last-child').forEach(price=>{
-          if(price.dataset.original!==undefined)price.textContent=price.dataset.original;
-        });
-        if (['ascent','haven','pearl','lotus'].includes(map)) {
-          if (preparingLocalAscent) return;
-          preparingLocalAscent = true;
-          try {
-            window.MatchMapLoading?.show(map);
-            window.MP.status(map.toUpperCase()+' 3D 맵을 준비하는 중…');
-            await enableLocalAscentMesh(map);
-          } catch (error) {
-            window.MP.status('3D 맵 준비 실패 · '+error.message,true);
-            console.error(error);
-            return;
-          } finally { preparingLocalAscent = false; window.MatchMapLoading?.hide(); }
-        } else selectMap(map);
-        window.MP.status('로컬 AI 게임 · Render 연결 없음');
-        launchAscentMatchImmediate();
       };
 
       window.createCustomRoom = function (e) {
@@ -7772,7 +7669,7 @@ window.setModeMaps=function(mode,select,wanted){
       });
 
       /* =========================================================================
-       * 11. ASCENT RADAR MINIMAP, AI COMBAT & 1ST-PERSON SPECTATOR CAMERA LOOP
+       * 11. ASCENT RADAR MINIMAP, 1ST-PERSON SPECTATOR CAMERA LOOP
        * ========================================================================= */
       const radarCanvas = document.getElementById('radar-canvas');
       const rCtx = radarCanvas.getContext('2d');
@@ -8423,162 +8320,6 @@ window.setModeMaps=function(mode,select,wanted){
         viewmodel.update(dt, player, matchState);
       }
 
-      function updateBotsAndTeamCombat(dt) {
-        if (window.MP.active) return;
-        const isBuy = matchState.phase === 'buy';
-        bots.forEach(b => {
-          if (!b.alive) return;
-          if (b.team === 'enemy') {
-            if (isBuy) {
-              b.spotted = false;
-              return;
-            }
-            // Check if any living ally or player has line-of-sight / proximity to spot this enemy on radar
-            let seen = false;
-            if (player.alive && b.group.position.distanceTo(player.pos) < 34 && Math.abs((b.footY + 1.4) - player.pos.y) < 4.2) {
-              seen = true;
-            }
-            bots.forEach(ab => {
-              if (ab.alive && ab.team === 'ally' && b.group.position.distanceTo(ab.group.position) < 32) {
-                seen = true;
-              }
-            });
-            b.spotted = seen;
-          }
-
-          if (!isBuy) {
-            const wp = b.route[b.wpIdx] || b.route[0];
-            const toTarget = new THREE.Vector3(wp.x - b.group.position.x, 0, wp.z - b.group.position.z);
-            if (toTarget.length() > 1.4) {
-              toTarget.normalize();
-              const botSpeed = 5.2 * ShootingSpread.tagMultiplier(b,performance.now());
-              const prevX=b.group.position.x,prevZ=b.group.position.z;
-              b.group.position.x += toTarget.x * botSpeed * dt;
-              b.group.position.z += toTarget.z * botSpeed * dt;
-              resolveCollisions3D(b.group.position, b.footY, 0.55, false, 'attack');
-              if(activeMap==='lotus')LotusDoors.collide(player.pos,player.footY,lotusTimes,Date.now()+lotusClockOffset);
-            const sup = getSurfaceSupport(b.group.position.x, b.group.position.z, b.footY);
-              b.stride=(b.stride||0)+Math.hypot(b.group.position.x-prevX,b.group.position.z-prevZ);
-              if(b.stride>=1.9){b.stride%=1.9;gameSound('step',b.group.position.x,b.group.position.z,false,sup.y+.12);}
-              b.footY = sup.y;
-              b.callout = sup.callout;
-              b.group.position.y = b.footY;
-
-              const desiredYaw = Math.atan2(-toTarget.x, -toTarget.z);
-              b.yaw = desiredYaw;
-              b.group.rotation.y = desiredYaw + Math.PI;
-            } else {
-              b.wpIdx = (b.wpIdx + 1) % b.route.length;
-            }
-          }
-
-          if (!isBuy) {
-            b.shootCooldown -= dt;
-            if (b.shootCooldown <= 0) {
-              b.shootCooldown = 0.95 + Math.random() * 0.75;
-
-              if (b.team === 'ally') {
-                let nearestEnemy = null;
-                let bestD = 30;
-                bots.forEach(eb => {
-                  if (eb.alive && eb.team === 'enemy') {
-                    const d = b.group.position.distanceTo(eb.group.position);
-                    if (d < bestD && Math.abs(b.footY - eb.footY) < 3.6 && clearBotShot(b,eb.group.position,1.35)) {
-                      bestD = d;
-                      nearestEnemy = eb;
-                    }
-                  }
-                });
-                if (nearestEnemy) {
-                  const dx = nearestEnemy.group.position.x - b.group.position.x;
-                  const dz = nearestEnemy.group.position.z - b.group.position.z;
-                  b.yaw = Math.atan2(-dx, -dz);
-                  const startP = b.group.position.clone().add(new THREE.Vector3(0, 1.45, 0));
-                  const endP = nearestEnemy.group.position.clone().add(new THREE.Vector3(0, 1.35, 0));
-                  gameSound('shot',startP.x,startP.z,false,startP.y,b.weapon.id);
-                  spawnBulletTracer(startP, endP, 0x38e2c7);
-
-                  if (!player.alive && getCurrentSpectatedAlly() === b) {
-                    gunGroup.position.z = -0.33;
-                  }
-
-                  nearestEnemy.taggedAt = performance.now();
-                  ShootingSpread.applyGunDamage(nearestEnemy,b.weapon.id,bestD,'body');
-                  if (nearestEnemy.hp <= 0 && nearestEnemy.alive) {
-                    nearestEnemy.alive = false;
-                    nearestEnemy.group.visible = false;
-                    addKillFeed(b.name, nearestEnemy.name, b.weapon.name, false);
-                    updateHUD();
-                  }
-                }
-              } else {
-                let targetIsPlayer = false;
-                let nearestAllyBot = null;
-                let bestD = 28;
-
-                if (player.alive) {
-                  const dp = b.group.position.distanceTo(player.pos);
-                  if (dp < bestD && Math.abs((b.footY + 1.4) - player.pos.y) < 3.6 && clearBotShot(b,player.pos,-0.2)) {
-                    bestD = dp;
-                    targetIsPlayer = true;
-                  }
-                }
-                bots.forEach(ab => {
-                  if (ab.alive && ab.team === 'ally') {
-                    const da = b.group.position.distanceTo(ab.group.position);
-                    if (da < bestD && Math.abs(b.footY - ab.footY) < 3.6 && clearBotShot(b,ab.group.position,1.35)) {
-                      bestD = da;
-                      nearestAllyBot = ab;
-                      targetIsPlayer = false;
-                    }
-                  }
-                });
-
-                if (targetIsPlayer && player.alive) {
-                  const startP = b.group.position.clone().add(new THREE.Vector3(0, 1.45, 0));
-                  gameSound('shot',startP.x,startP.z,false,startP.y,b.weapon.id);
-                  spawnBulletTracer(startP, player.pos.clone().add(new THREE.Vector3(0, -0.2, 0)), 0xff4655);
-
-                  if (!(roomState.allowCheats && cheats.invincible)) {
-                    player.taggedAt = performance.now();
-                    ShootingSpread.applyGunDamage(player,b.weapon.id,bestD,'body');
-                    flashDamage();
-
-                    if (player.hp <= 0) {
-                      if (roomState.allowCheats && cheats.autoRespawn) {
-                        player.hp = 100;
-                        player.armor = 50;
-                        showRoundBanner('자동 부활', 'RESPAWN CHEAT TRIGGERED');
-                      } else {
-                        player.hp = 0;
-                        player.alive = false;
-                        resetADS();
-                        player.spectateIdx = 0;
-                        addKillFeed(b.name, 'YOU', b.weapon.name, false);
-                      }
-                    }
-                    updateHUD();
-                  }
-                } else if (nearestAllyBot) {
-                  const startP = b.group.position.clone().add(new THREE.Vector3(0, 1.45, 0));
-                  const endP = nearestAllyBot.group.position.clone().add(new THREE.Vector3(0, 1.35, 0));
-                  gameSound('shot',startP.x,startP.z,false,startP.y,b.weapon.id);
-                  spawnBulletTracer(startP, endP, 0xff4655);
-                  nearestAllyBot.taggedAt = performance.now();
-                  ShootingSpread.applyGunDamage(nearestAllyBot,b.weapon.id,bestD,'body');
-                  if (nearestAllyBot.hp <= 0 && nearestAllyBot.alive) {
-                    nearestAllyBot.alive = false;
-                    nearestAllyBot.group.visible = false;
-                    addKillFeed(b.name, nearestAllyBot.name, b.weapon.name, false);
-                    updateHUD();
-                  }
-                }
-              }
-            }
-          }
-        });
-      }
-
       function gameSpikeSiteAt(x, z, footY) {
         return gameGround.siteAt(activeMap,x,z,footY);
       }
@@ -9041,7 +8782,7 @@ window.setModeMaps=function(mode,select,wanted){
           window.updateCrosshairErrors?.(ShootingSpread.crosshairError(getActiveWeapon(), player, now), now);
           if(matchState.phase!=='post_match'){
             if(activeMap==='range')updateRange(now);
-            else {updateBotsAndTeamCombat(dt);updateSpikeAndMatchRules(dt);}
+            else updateSpikeAndMatchRules(dt);
             showOfflineDisplays();
           }
 

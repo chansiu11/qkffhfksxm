@@ -5,7 +5,6 @@
 - **클라이언트**: GitHub Pages, `https://chansiu11.github.io/qkffhfksxm/`
 - **실시간 서버**: Render Node Web Service, `qkffhfksxm-realtime`
 - **온라인**: 2자리 사설방 코드, 최대 10명/방, 공격/수비, 실시간 위치·시선·HP·무기·사망·라운드 동기화, 서버 판정 사격, 스파이크
-- **오프라인**: 기존 QUICK START AI 게임 그대로 유지
 - **기본 보안**: 서버가 처치/점수/라운드/구매를 승인, 사거리·발사 주기·위치 변화 제한, 맵 장애물을 통한 시선 판정, 웹 Origin 제한
 
 ## 배포
@@ -26,7 +25,7 @@ node server/server.js
 
 ## 현재 범위와 후속 작업
 
-이 버전은 **실시간 멀티플레이를 처음 연결하는 기본 단계**입니다. 기존의 화면·조작과 오프라인 AI는 유지하지만 온라인에서는 AI를 생성하지 않습니다. 온라인은 단일 Render 인스턴스의 메모리에 방을 저장하므로 서버가 재시작하면 진행 중인 방이 초기화됩니다. 경쟁전 수준의 보안/렉 보정/지속 저장은 별도 작업입니다. 원작 게임 에셋을 배포하지 않고, 첨부된 코드 기반 자체 기하 모델을 사용합니다.
+이 버전은 **실시간 멀티플레이를 처음 연결하는 기본 단계**입니다. 기존의 화면과 조작을 유지합니다. 온라인은 단일 Render 인스턴스의 메모리에 방을 저장하므로 서버가 재시작하면 진행 중인 방이 초기화됩니다. 경쟁전 수준의 보안/렉 보정/지속 저장은 별도 작업입니다. 원작 게임 에셋을 배포하지 않고, 첨부된 코드 기반 자체 기하 모델을 사용합니다.
 
 ## 모바일 조작 및 사격 (2026-11-17)
 
@@ -65,7 +64,7 @@ node server/server.js
 ## 2D 무기 / 조준 / 피격 화면
 - **X**: 조준 가능한 무기에서 확대 조준(토글). 기존 마우스 오른쪽 버튼·모바일 ADS 버튼도 사용 가능.
 - 우측에 보이는 무기는 3D 모델 대신 2D 이미지 스프라이트로 표시합니다. 달리기·발사·장전·조준·칼 휘두르기 시 이미지의 위치/원근이 달라집니다.
-- AI와 온라인 상대에게 피격되면 화면 가장자리가 잠깐 붉게 변합니다.
+- 온라인 상대에게 피격되면 화면 가장자리가 잠깐 붉게 변합니다.
 
 ## 2.5D 컷아웃 무기 시점 개선
 - 총구가 화면 중앙 방향을 향하고 총몸이 오른쪽 아래에 놓이도록 2D 이미지를 CSS 3D 원근 변형해 표시합니다. 실제 3D 무기 메시를 만들지는 않습니다.
@@ -93,7 +92,7 @@ node server/server.js
 
 ### 2026-11-23 Instant line tracer update
 
-- All guns, shotguns (each pellet), AI, and online players use the same instant visual tracer.
+- All guns, shotguns (each pellet), and online players use the same instant visual tracer.
 - Tracers render as thin straight `THREE.Line` segments from shot origin to hit endpoint; there is no flying bullet geometry or travel-time animation.
 - Lines fade over 0.13s. Real hit detection was already immediate and remains unchanged.
 - Run `node --test tests/*.test.js` to verify effects and multiplayer regressions.
