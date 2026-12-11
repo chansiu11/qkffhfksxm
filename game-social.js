@@ -73,7 +73,11 @@
   }
   function render(){
     badges();if(!selected)return;
-    el('social-title').textContent=name(selected);
+    const row=online.get(selected),presence=window.gamePresenceView;
+    const title=el('social-title');
+    title.replaceChildren(document.createTextNode(name(selected)));
+    if(presence)title.prepend(presence.statusDot(row));
+    el('social-peer-status').textContent=presence?.statusLabel(row)||'';
     const isBlocked=blocked[selected]===true;
     const canChat=connected&&mailReady&&allowed[selected]===true&&remoteAllowed&&!isBlocked;
     const item=pending.get(selected),code=hostRoom();
