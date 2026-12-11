@@ -58,7 +58,7 @@
   <script src="online-presence.js?v=room-status1&release=network-only-dec8" defer></script>
   <script src="host-transport.js?v=instant-match-result2&release=network-only-dec8"></script>
   <script src="movement-physics.js?v=gate-audio-move&release=network-only-dec8"></script>
-  <script src="multiplayer-client.js?v=match-model-loading&release=network-only-dec8"></script>
+  <script src="multiplayer-client.js?v=wall-impacts&release=network-only-dec8"></script>
   <link rel="stylesheet" href="menu.css?release=network-only-dec8" />
   <!-- Three.js r128 -->
   <script src="./vendor/ascent-gltf-r128.js?release=network-only-dec8"></script>
@@ -2009,7 +2009,7 @@
         if (!meshRequests.has(map)) meshRequests.set(map,(async () => {
           await assetCacheReady;
           const [{ createAscentMeshWorld }, { withAscentGeometry, withLotusGeometry, withPearlGeometry, PEARL_MODEL_OFFSET, withHavenGeometry, HAVEN_MODEL_OFFSET, ASCENT_MODEL_OFFSET, ASCENT_STEP_HEIGHT }, { ascentGeometryQueries }, decoded] =
-            await Promise.all([import('./ascent-mesh-world.mjs?v=haven-rail-audit'), import('./ascent-room-ground.mjs?v=gate-audio-move'),
+            await Promise.all([import('./ascent-mesh-world.mjs?v=wall-impacts'), import('./ascent-room-ground.mjs?v=gate-audio-move'),
               import('./ascent-geometry-queries.mjs?v=fixed-perimeters'), import('./map-model-loader.mjs?v=network-only-dec8').then(loader=>loader.loadMapBuffer(map,true))]);
           const { scene } = await new Promise((ok, fail) => new THREE.GLTFLoader().parse(decoded, '', ok, fail));
           const world = createAscentMeshWorld(THREE, scene, { map, offset: map==='lotus'?[-60,0,0]:map==='pearl'?PEARL_MODEL_OFFSET:map==='haven'?HAVEN_MODEL_OFFSET:ASCENT_MODEL_OFFSET, radius: .38 });
@@ -6921,11 +6921,12 @@ window.setModeMaps=function(mode,select,wanted){
           scene.add(shell.mesh);shells.push(shell);
         }
       }
-      function markSurface(hit){
+      function markSurface(hit,direction){
         if(!hit?.face?.normal||hit.object.userData.bot)return;
         const label=(hit.object.name+' '+(hit.object.material?.name||'')+' '+(hit.object.parent?.name||'')).toLowerCase();
         const kind=/metal|steel|rail|pipe|kingdom/.test(label)?0:/wood|plank|crate/.test(label)?1:2;
         const normal=hit.face.normal.clone().applyNormalMatrix(new THREE.Matrix3().getNormalMatrix(hit.object.matrixWorld));
+        if(normal.dot(direction)>0)normal.negate();
         const mesh=new THREE.Mesh(markGeometry,new THREE.MeshBasicMaterial({color:[0x493d39,0x58412f,0x57565a][kind],transparent:true,opacity:.65,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2}));
         mesh.position.copy(hit.point).addScaledVector(normal,.012);
         mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1),normal);
@@ -7073,6 +7074,24 @@ window.setModeMaps=function(mode,select,wanted){
         return ray.intersectObjects(mapTargetMeshes, false).length === 0;
       }
 
+      function staticBulletImpact(origin,direction,limit){
+        return meshMap===activeMap?testMeshWorld?.hitSurface(origin,direction,limit):null;
+      }
+
+      function markShotEndpoint(start,end){
+        const direction=end.clone().sub(start);
+        const length=direction.length();
+        if(length<.001)return;
+        direction.divideScalar(length);
+        // Replicated shots include their endpoints. Look for a surface there
+        // without putting marks behind a player hit or at a shot's range limit.
+        const windowSize=Math.min(length,.15);
+        const near=end.clone().addScaledVector(direction,-windowSize);
+        const ray=new THREE.Raycaster(near,direction,0,windowSize+.025);
+        const objectHit=ray.intersectObjects(mapTargetMeshes,false)[0];
+        markSurface(staticBulletImpact(near,direction,objectHit?.distance??ray.far)||objectHit,direction);
+      }
+
       function drawLocalShot(weapon, pelletRotation = 0, spreadResult = null) {
         if (weapon.slot === 'knife') return;
         soundRadius=50;soundCircleUntil=performance.now()+550;
@@ -7087,9 +7106,10 @@ window.setModeMaps=function(mode,select,wanted){
         for (const vector of pelletDirections) {
           const direction = new THREE.Vector3(...vector);
           const cast = new THREE.Raycaster(origin, direction, 0, maxDist);
-          const hits = cast.intersectObjects(mapTargetMeshes, false);
-          const end = hits.length ? hits[0].point : origin.clone().addScaledVector(direction, maxDist);
-          if(hits.length)markSurface(hits[0]);
+          const objectHit=cast.intersectObjects(mapTargetMeshes,false)[0];
+          const hit=staticBulletImpact(origin,direction,objectHit?.distance??maxDist)||objectHit;
+          const end=hit?.point||origin.clone().addScaledVector(direction,maxDist);
+          markSurface(hit,direction);
           const start = localTracerVisualStart(origin, direction);
           spawnBulletTracer(start, end);
         }
@@ -7218,13 +7238,14 @@ window.setModeMaps=function(mode,select,wanted){
           raycaster.far = maxDist - travel;
           const hits = raycaster.intersectObjects(allTargets, false);
 
-          let endPt = origin.clone().addScaledVector(bulletDirection, maxDist - travel);
+          const staticHit=staticBulletImpact(origin,bulletDirection,hits[0]?.distance??raycaster.far);
+          let endPt=staticHit?.point||origin.clone().addScaledVector(bulletDirection,maxDist-travel);
+          markSurface(staticHit||hits[0],bulletDirection);
 
           if (hits.length > 0) {
             const firstHit = hits[0];
-            endPt = firstHit.point;
+            if(!staticHit)endPt=firstHit.point;
             damageLocalObject(firstHit,w.bodyDmg);
-            markSurface(firstHit);
             if(activeMap==='range' && Number.isInteger(firstHit.object.userData.control) && p===0){
               const button=firstHit.object.userData.control;
               if(button<2){if(button===1)setting('mode').value='practice';startRangeDrill();}
@@ -9114,7 +9135,7 @@ window.setModeMaps=function(mode,select,wanted){
       }
 
       window.MP.install({prepareOnlineAscentMesh,prepareMatchModels,disableAscentMesh:disableLocalAscentMesh,syncLoot,syncBlastVisual,spikeRoundResult,stopSpikeClip,gameSound,afterScopedShot,syncMapObjects,syncLotusDoors,selectMap,resetChat,appendChat,roomState,matchState,player,bots,scene,spikeMesh,barrierGroup,gunGroup,muzzleFlashMesh,viewmodel,gameSpikeSiteAt,sfx,
-        createTacticalBotMesh,preloadCharacterVisuals,setFirstPersonCharacter,setEnemyOutline,spawnBulletTracer,spawnHitBurst,drawLocalShot,currentMuzzlePosition,recordCameraVisual,recordWeaponEffects,
+        createTacticalBotMesh,preloadCharacterVisuals,setFirstPersonCharacter,setEnemyOutline,spawnBulletTracer,spawnHitBurst,drawLocalShot,markShotEndpoint,currentMuzzlePosition,recordCameraVisual,recordWeaponEffects,
         cloneWeaponInstance,WEAPON_CATALOG,getActiveWeapon,startNewRound,
         updateHUD,flashDamage,showHitmarker,showRoundBanner,announceRoundResult,announceMatchResult,announceSpikeElimination,addKillFeed,syncCheatPermissionUI,
         launchAscentMatchImmediate,enterPostMatch,showGroundDisplay,openWaitingLobby:window.openWaitingLobby,openEntryScreen:window.openEntryScreen,
