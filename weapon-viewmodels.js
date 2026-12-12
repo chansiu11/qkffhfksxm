@@ -1397,6 +1397,14 @@
         pivot.rotation.x+=swingPose.pitch;
         pivot.rotation.y+=swingPose.yaw;
         pivot.rotation.z+=swingPose.roll-.46;
+        // Pull the actual model tip toward the sight line as the hands extend.
+        if(slash>0){
+          pivot.position.z-=slash*(heavySlash?.12:.075);
+          readMuzzle();
+          const converge=slash*(heavySlash?1:.78);
+          pivot.position.x-=tip.x*converge;
+          pivot.position.y-=tip.y*converge;
+        }
       } else if(catalog[selected]?.canScope){
         const ads=smooth(aim);
         pivot.rotation.x*=1-ads;
