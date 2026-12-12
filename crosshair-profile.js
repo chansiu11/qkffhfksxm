@@ -19,7 +19,7 @@
     if (typeof code !== 'string' || code.length > 4096 || !/^\s*0\s*;/.test(code))
       throw new Error('발로란트 조준점 코드(0;P;...)를 입력하세요.');
     const parts = code.trim().split(';');
-    if (parts.length < 3 || parts.length > 350) throw new Error('유효한 조준점 코드가 아닙니다.');
+    if (parts.length < 2 || parts.length > 350) throw new Error('유효한 조준점 코드가 아닙니다.');
     const sections = Object.fromEntries(["root","P","A","S"].map(key=>[key,Object.create(null)]));
     let section = 'root';
     for (let i = 1; i < parts.length; ++i) {
@@ -31,7 +31,7 @@
       if (i+1 < parts.length && parts[i+1] !== 'P' && parts[i+1] !== 'A' && parts[i+1] !== 'S')
         sections[section][key] = parts[++i].trim();
     }
-    if(!parts.some(part=>['P','A','S'].includes(part.trim())))throw new Error('유효한 조준점 코드가 아닙니다.');
+    if(!parts.some(part=>['P','A','S'].includes(part.trim())) && !Object.keys(sections.root).length)throw new Error('유효한 조준점 코드가 아닙니다.');
     return sections;
   }
   function updateCode(code, section, changes) {
@@ -71,7 +71,7 @@
       }
       return {
         color:colorFor(cfg),
-        fadeTop:flag(cfg.f,false),
+        fadeTop:flag(cfg.f,true),
         overrideFiringOffset:flag(cfg.m,false),
         outline: flag(cfg.h, true) ? num(cfg.o, .5, 0, 1) : 0,
         outlineThickness: num(cfg.t, 1, 0, 6),
@@ -84,7 +84,7 @@
     return {
       code: code.trim(),
       primary: make(sections.P),
-      ads: Object.keys(sections.A).length ? make(sections.A) : null,
+      ads: Object.keys(sections.A).length || !flag(sections.root.p,true) ? make(sections.A) : null,
       sniper:{color:colorFor(sections.S,'t'),shown:flag(sections.S.d,true),size:num(sections.S.s,1,0,4),alpha:num(sections.S.o,.75,0,1)},
       usePrimaryForAds: flag(sections.root.p, true)
     };
@@ -123,7 +123,8 @@
         const part = paint(container.ownerDocument.createElement('span'),l.alpha);
         part.dataset.group=prefix;part.dataset.direction=direction;
         part.dataset.baseOffset=String(l.offset);part.dataset.moveErr=String(l.moveError);
-        part.dataset.fireErr=String(l.fireError&&!settings.overrideFiringOffset);
+        part.dataset.fireErr=String(l.fireError);
+        part.dataset.overrideOffset=String(settings.overrideFiringOffset);
         part.dataset.fadeTop=String(settings.fadeTop&&direction==='top');
         part.dataset.alpha=String(l.alpha);
         part.dataset.moveMult=String(l.moveMultiplier);part.dataset.fireMult=String(l.fireMultiplier);
@@ -140,9 +141,11 @@
   function errorOffset(container, movement = 0, firing = 0, fade = 0) {
     if (!container) return;
     for (const line of container.querySelectorAll('[data-direction]')) {
-      const extra = (line.dataset.moveErr==='true' ? movement * Number(line.dataset.moveMult) : 0)
-        + (line.dataset.fireErr==='true' ? firing * Number(line.dataset.fireMult) : 0);
-      const offset = Math.max(0, Number(line.dataset.baseOffset) + Math.min(60, extra));
+      const base = Number(line.dataset.baseOffset);
+      const move = line.dataset.moveErr==='true' ? movement * Number(line.dataset.moveMult) : 0;
+      const fire = line.dataset.fireErr==='true' ? firing * Number(line.dataset.fireMult) : 0;
+      const gap = line.dataset.overrideOffset==='true' ? Math.max(base,fire) : base+fire;
+      const offset = gap+move;
       const side = {left:'right',right:'left',top:'bottom',bottom:'top'}[line.dataset.direction];
       line.style[side]=offset+'px';
       if(line.dataset.fadeTop==='true')line.style.opacity=String(Number(line.dataset.alpha)*(1-fade));
