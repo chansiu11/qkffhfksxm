@@ -715,7 +715,7 @@
       const strike = .1 / duration;
       const u = t < strike ? t / strike : (t - strike) / (1 - strike);
       const eased = u*u*(3-2*u);
-      const pullTime = .035;
+      const pullTime = .045;
       const pull = heavy && seconds < pullTime
         ? Math.sin(Math.PI * Math.max(0,seconds) / (2*pullTime))**2 : 0;
       const drive = Math.min(1,Math.max(0,(seconds-pullTime)/(.1-pullTime)));
@@ -725,13 +725,13 @@
       const side = comboStep===1 ? -1 : 1;
       const downward = comboStep===2;
       return {
-        x:weight*(heavy ? -.34 : -.225*side),
+        x:weight*(heavy ? -.39 : -.225*side)-.31*windBack,
         y:weight*(heavy ? .078 : downward ? -.065 : .056),
-        z:weight*(heavy ? -.23 : -.047)+.065*windBack,
+        z:weight*(heavy ? -.23 : -.047)+.16*windBack,
         pitch:weight*(heavy ? -.78 : downward ? .42 : -.22),
         yaw:weight*(heavy ? .14 : -.56*side),
         roll:weight*(heavy ? .12 : 1.40*side),
-        tension:weight+.32*windBack
+        tension:weight+.68*windBack
       };
     }
     let heavySlash=false, knifeComboStep=0, swingSeconds=.42;
