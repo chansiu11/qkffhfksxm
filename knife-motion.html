@@ -60,7 +60,7 @@ function freeHandDrop(seconds, duration, start=0) {
         tension:weight
       };
     }
-const c=document.querySelector('canvas'),g=c.getContext('2d');let strong=true,speed=1,time=0,prev=performance.now(),paused=false,playing=false,step=-1;
+const c=document.querySelector('canvas'),g=c.getContext('2d');let strong=true,speed=1,time=.80,prev=performance.now(),paused=false,playing=false,step=-1;
 pause.disabled=true;
 let dropStart=0;
 function choose(value){if(playing&&!paused&&time<(strong?.80:.42))return;dropStart=strong?0:freeHandDrop(time,.42,dropStart);strong=value;time=0;trailHistory=[];playing=true;paused=false;prev=performance.now();pause.disabled=false;pause.textContent='일시정지';step=strong?-1:(step+1)%3;light.setAttribute('aria-pressed',!value);heavy.setAttribute('aria-pressed',value)}
