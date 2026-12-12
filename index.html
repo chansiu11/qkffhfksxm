@@ -616,7 +616,7 @@
   @media(max-height:430px){#social-notices{bottom:8px}.social-notice{padding:7px 10px}.social-notice-copy strong{font-size:15px}.social-notice-copy span{font-size:11px}}
   </style>
 <style>
-#tactical-map{position:fixed;inset:0;z-index:9000;background:#08131de8;display:grid;place-content:center;gap:8px;color:white;text-align:center}
+#tactical-map{pointer-events:auto;position:fixed;inset:0;z-index:9000;background:#08131de8;display:grid;place-content:center;gap:8px;color:white;text-align:center}
 #tactical-map[hidden],#ping-wheel[hidden]{display:none}
 #tactical-map canvas{width:min(84vw,76vh,640px);height:min(84vw,76vh,640px);background:#101e29;touch-action:none;cursor:crosshair}
 #ping-wheel{position:fixed;left:50%;top:52%;translate:-50% -50%;z-index:8000;pointer-events:none;width:min(82vw,320px);height:200px}
@@ -7821,6 +7821,7 @@ window.setModeMaps=function(mode,select,wanted){
       });
 
       window.addEventListener('pointermove', (e) => {
+        if(pingGesture?.source==='keyboard')return;
         if(document.pointerLockElement===canvas&&mouseGameplayAllowed()&&roundEndViewAllowed()){
           adjustRoundEndView(e.movementX,e.movementY,mouseYawPerCount*mouseSensitivity.value);return;
         }
@@ -8463,6 +8464,7 @@ window.setModeMaps=function(mode,select,wanted){
       });
       document.getElementById('tactical-map-close').onclick=()=>closeTacticalMap();
       document.getElementById('mob-map-btn').onclick=toggleTacticalMap;
+      radarCanvas.parentElement.addEventListener('click',toggleTacticalMap);
       const mobilePing=document.getElementById('mob-ping-btn');
       mobilePing.addEventListener('pointerdown',event=>{
         event.preventDefault();event.stopPropagation();
