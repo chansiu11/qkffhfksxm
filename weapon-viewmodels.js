@@ -296,12 +296,14 @@
       const drawProgress=Math.min(1,Math.max(0,(now-switchAt)/equipMs));
       const drawPose=equipPose(shown,drawProgress,scale);
       const phase=Math.min(1,(now-fireAt)/(fireMode==='heavy'?800:420));
-      const strike=150/(fireMode==='heavy'?800:420);
-      const release=fireMode==='heavy'?350/800:strike;
+      const strike=fireMode==='heavy'?350/800:150/420;
+      const release=fireMode==='heavy'?550/800:strike;
       const u=phase<strike?phase/strike:Math.max(0,(phase-release)/(1-release));
-      const heavyDrive=Math.min(1,Math.max(0,(now-fireAt-100)/50));
+      const readyTime=Math.min(1,Math.max(0,(now-fireAt)/200));
+      const ready=readyTime*readyTime*(3-2*readyTime);
+      const heavyDrive=Math.min(1,Math.max(0,(now-fireAt-300)/50));
       const push=heavyDrive*heavyDrive*(3-2*heavyDrive);
-      const cut=phase<strike?(fireMode==='heavy'?1:1-(1-u)**2):1-u*u*(3-2*u);
+      const cut=phase<strike?(fireMode==='heavy'?ready:1-(1-u)**2):1-u*u*(3-2*u);
       const stroke=shown==='knife'?cut*scale:0;
       const swing=stroke*(fireMode==='heavy'?-106:[-148,128,-80][combo]);
       const adsT=shown==='knife'?0:Math.max(0,Math.min(1,player.adsProgress||0));
@@ -313,7 +315,7 @@
         const lift=smooth(age/.35)*(1-smooth((age-1.75)/.42));
         const turn=smooth((age-.60)/.32)*(1-smooth((age-1.48)/.30));
         if(fireMode==='heavy'){
-          const pull=smooth((now-fireAt)/100)*(1-push);
+          const pull=(.55*ready+.45*smooth((now-fireAt-200)/100))*(1-push);
           args.equipPose.y+=scale*32*pull;
           args.equipPose.x-=scale*12*pull;
         }
@@ -726,19 +728,22 @@
     }
     function knifeSwingPose(seconds, heavy, comboStep, duration) {
       const t = Math.max(0, Math.min(1, seconds / duration));
-      const strike = .15 / duration;
-      const release = heavy ? .35/duration : strike;
+      const strike = (heavy ? .35 : .15) / duration;
+      const release = heavy ? .55/duration : strike;
       const u = t < strike ? t / strike : Math.max(0,(t-release)/(1-release));
       const eased = u*u*(3-2*u);
       const weight = t < strike ? 1-(1-u)**2 : 1-eased;
       if(heavy){
         // Load close to the resting grip, then accelerate into the existing end pose.
-        const load=Math.min(1,Math.max(0,seconds/.10));
-        const drive=Math.min(1,Math.max(0,(seconds-.10)/.05));
-        const push=drive*drive*(3-2*drive);
-        const pull=load*load*(3-2*load)*(1-push);
-        // Draw back along the thrust axis with both hands already in position.
-        const pose=t<strike?1:1-eased;
+        const phase=x=>{
+          const v=Math.min(1,Math.max(0,x));
+          return v*v*(3-2*v);
+        };
+        const ready=phase(seconds/.20);
+        const draw=phase((seconds-.20)/.10);
+        const push=phase((seconds-.30)/.05);
+        const pull=(.55*ready+.45*draw)*(1-push);
+        const pose=t<strike?ready:1-eased;
         return {
           x:-.39*pose, y:.078*pose,
           z:.015*pose+.085*pull, pitch:-.78*pose,
@@ -1380,11 +1385,12 @@
       readMuzzle();
       model.localToWorld(edge.copy(model.userData.inspectGrip));
       edge.lerp(tip,.57);
-      bladeTrail.visible=shot>=0 && shot<.19 && now-lastTrailFrame<70;
+      const trailEnd=heavySlash?.39:.19;
+      bladeTrail.visible=shot>=(heavySlash?.30:0) && shot<trailEnd && now-lastTrailFrame<70;
       if(bladeTrail.visible){
         [oldTip,oldEdge,edge,oldTip,edge,tip].forEach((v,i)=>trailPoints.setXYZ(i,v.x,v.y,v.z));
         trailPoints.needsUpdate=true;
-        bladeTrail.material.opacity=.48*Math.min(1,(.19-shot)/.04);
+        bladeTrail.material.opacity=.48*Math.min(1,(trailEnd-shot)/.04);
       }
       oldTip.copy(tip);oldEdge.copy(edge);lastTrailFrame=now;
     }
