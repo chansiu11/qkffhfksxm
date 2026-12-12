@@ -4572,15 +4572,22 @@ window.setModeMaps=function(mode,select,wanted){
       };
       // Gameplay and editor both load the selected character's own cosmetic hand mesh.
       // Character-specific pose presets remain independent from appearance selection.
-      const firstPersonAppearanceId=id=>id;
-      const editorAppearanceId=id=>id;
+      const firstPersonAppearanceId=()=>'jett';
+      const editorAppearanceId=id=>id==='legacy'?'legacy':'jett';
       function characterCosmeticDefaults(id,parts){
         if(!Object.hasOwn(playableCharacterNames,id))return structuredClone(parts||{});
         // Preserve the exact Jett defaults, including the finger and forearm
-        // screen-edge values, while loading the selected character's own mesh.
+        // screen-edge values, while sharing the same hand mesh.
         const base=Object.fromEntries(Object.entries(parts||{}).filter(([key])=>!/^(Thumb|Index|Middle|Ring|Pinky)[123][LR]$/.test(key)));
         const weaponId=Object.keys(weaponPartDefaults).find(key=>weaponPartDefaults[key]===parts);
-        return structuredClone(id==='sage'&&Object.hasOwn(sageFirstPersonParts,weaponId)?sageFirstPersonParts[weaponId]:{...base,...jettFirstPersonParts[weaponId]});
+        const pose=structuredClone({...base,...jettFirstPersonParts[weaponId]});
+        const offsets=id==='sage'?sageFirstPersonParts[weaponId]:null;
+        for(const hand of ['handL','handR']){
+          if(!offsets?.[hand])continue;
+          const transform=pose[hand]||[0,0,0,0,0,0,1];
+          pose[hand]=[...offsets[hand].slice(0,3),...transform.slice(3)];
+        }
+        return pose;
       }
       // First-person-only isolation of detached body fragments. The authored GLB,
       // skeleton, UVs and third-person skin are never changed.
@@ -5033,41 +5040,16 @@ window.setModeMaps=function(mode,select,wanted){
         const generation=++firstPersonGeneration;
         firstPersonTask=(async()=>{
           const appearance=firstPersonAppearanceId(choice);
-          let asset=await loadCharacterVisual(appearance);
+          const asset=await loadCharacterVisual(appearance);
           if(generation!==firstPersonGeneration)return false;
-          let hands;
-          try{
-            if(!asset||appearance&&asset.id!==appearance)throw Error('Selected character asset unavailable');
-            hands=buildFirstPersonHands(asset);
-            if(!validFirstPersonHands(hands))throw Error('Invalid cosmetic hand geometry');
-          }catch(error){
-            console.warn('Selected first-person appearance fallback:',choice,error);
-            asset=await loadCharacterAsset();
-            if(generation!==firstPersonGeneration||!asset)return false;
-            hands=buildFirstPersonHands(asset);
-          }
-          const alignmentReference=needsHandAlignment(asset.id)?await jettHandAlignmentReference():null;
-          if(generation!==firstPersonGeneration)return false;
-          const alignmentJobs=alignmentReference?new Map(viewmodel.preloadJobs().map(job=>[job.id,job.load])):null;
-          viewmodel.setCharacterHands(hands[0],hands[1],(heldId)=>{
-            const parts=characterCosmeticDefaults(asset.id,weaponPartDefaults[heldId]);
-            if(!parts)return null;
-            // Reuse the already requested cosmetic model; apply the numeric XYZ
-            // correction to the cached pose once, without rebuilding finger meshes.
-            const align=posedHands=>{
-              if(alignmentReference&&alignmentJobs.has(heldId))alignmentJobs.get(heldId)().then(heldAsset=>{
-                if(generation===firstPersonGeneration)alignCosmeticHandPositions(asset.id,heldId,parts,posedHands,heldAsset,alignmentReference);
-              }).catch(error=>console.warn('Cosmetic XYZ alignment:',heldId,error));
-              return {edits:parts,hands:posedHands};
-            };
-            try{
-              const posedHands=heldId==='knife'&&!Object.hasOwn(playableCharacterNames,asset.id)?[buildFirstPersonHands(asset,knifeGripDefaults,['L'],parts)[0],hands[1]]:
-                buildFirstPersonHands(asset,knifeGripDefaults,['L','R'],parts);
-              if(!validFirstPersonHands(posedHands))throw Error('Invalid appearance geometry');
-              return align(posedHands);
-            }catch(error){console.warn('First-person appearance pose fallback:',choice,heldId,error);return align(hands);}
+          if(asset?.id!==appearance)throw Error('Jett first-person model unavailable');
+          const hands=buildFirstPersonHands(asset);
+          if(!validFirstPersonHands(hands))throw Error('Invalid Jett hand geometry');
+          viewmodel.setCharacterHands(hands[0],hands[1],heldId=>{
+            const parts=characterCosmeticDefaults(choice||appearance,weaponPartDefaults[heldId]);
+            const posed=buildFirstPersonHands(asset,knifeGripDefaults,['L','R'],parts);
+            return {edits:parts,hands:validFirstPersonHands(posed)?posed:hands};
           });
-          if(appearance&&asset.id!==appearance){firstPersonCharacterId=undefined;return false;}
           return true;
         })().catch(error=>{
           if(generation===firstPersonGeneration)firstPersonCharacterId=undefined;
@@ -9563,7 +9545,7 @@ window.setModeMaps=function(mode,select,wanted){
         function draftsFor(character){
           if(!characterDrafts.has(character)){
             characterDrafts.set(character,new Map(editableWeapons.map(({id})=>[id,{
-              index:{...knifeGripDefaults},parts:structuredClone(characterCosmeticDefaults(editorAppearanceId(character),weaponPartDefaults[id])),
+              index:{...knifeGripDefaults},parts:structuredClone(characterCosmeticDefaults(character,weaponPartDefaults[id])),
               adsPosition:viewmodel.getDefaultAdsPose(id).position,adsRotation:viewmodel.getDefaultAdsPose(id).rotation
             }])));
           }
@@ -9571,7 +9553,7 @@ window.setModeMaps=function(mode,select,wanted){
         }
         let drafts=draftsFor('legacy');
         let weapon='knife', {index:settings,parts:edits}=drafts.get(weapon);
-        const defaultParts=()=>structuredClone(drafts.get(weapon).alignedDefaults||characterCosmeticDefaults(editorAppearanceId(editorCharacter),weaponPartDefaults[weapon]));
+        const defaultParts=()=>structuredClone(drafts.get(weapon).alignedDefaults||characterCosmeticDefaults(editorCharacter,weaponPartDefaults[weapon]));
         let editorAlignmentReference=null;
         function alignEditorDraft(character,id,draft,handModels,heldAsset,reference){
           if(draft.alignedDefaults||!needsHandAlignment(character))return;
