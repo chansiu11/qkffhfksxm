@@ -1560,10 +1560,7 @@
         pivot.rotation.y+=swingPose.yaw;
         pivot.rotation.z+=.74*swingPose.roll-.46;
         pivot.position.y+=.065*slash;
-        if(slash>0){
-          const align=heavySlash?slash:smooth((slash-.25)/.75);
-          if(align>0)alignKnifeTip(align,heavySlash?swingPose.settle+smooth((shot-.30)/.05)-1:0);
-        }
+
       } else if(catalog[selected]?.canScope){
         const ads=smooth(aim);
         pivot.rotation.x*=1-ads;
@@ -1612,6 +1609,27 @@
       if(attackTravel)attackTravel.weight=slash;
       syncHands({reloadT,draw,aim,age,shot,slash,stride,viewMotion:motion,attackTravel,braceWeight:swingPose?.brace??0});
       if(knife&&!heavySlash&&shot<.15)enterKnifeFromEdge(shot,knifeComboStep);
+      // Aim after sway, hand edits and edge entry. Keep the contact frame
+      // visible even when the render loop steps across the impact time.
+      if(knife && slash>0){
+        const hit=heavySlash?.35:.15;
+        const contact=smooth((shot-hit+.05)/.05)*(1-smooth((shot-hit-.034)/.06));
+        const align=heavySlash?slash:Math.max(contact,smooth((slash-.25)/.75));
+        if(align>0){
+          alignKnifeTip(align,heavySlash?swingPose.settle+smooth((shot-.30)/.05)-1:0);
+          if(contact>0){
+            // A fixed-length blade may fall short of the camera axis.
+            const blade=modelParts?.blade;
+            if(blade?.userData.rest)blade.localToWorld(tip.copy(model.userData.muzzle).sub(blade.userData.rest));
+            else readMuzzle();
+            pivot.position.x-=tip.x*contact;
+            pivot.position.y-=tip.y*contact;
+          }
+          pivot.updateWorldMatrix(true,true);
+          if(rightHand?.visible)aimForearm(rightHand,1,attackTravel);
+          if(leftHand?.visible)aimForearm(leftHand,-1,attackTravel);
+        }
+      }
       if(knife)updateBladeTrail(now,shot);else lastTrailFrame=-Infinity;
       if(!knife){
         rotateHeldPoseFromShoulder(aimedKick(api.getVisualKick(now),aim));
