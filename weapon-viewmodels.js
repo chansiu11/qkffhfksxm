@@ -1418,7 +1418,17 @@
     const bladeAxis=new T.Vector3(), thrustAxis=new T.Vector3();
     const aimBlade=new T.Quaternion(), partialAim=new T.Quaternion();
     const heavyArmTravel=new T.Vector3();
-    function aimHeavyKnife(weight){
+    // Sample only the active stroke. Hold its final tangent during recovery.
+    function strokeDirection(time,heavy,step,duration){
+      const start=heavy?.30:step===2?0:.026, end=heavy?.35:.15;
+      const at=Math.max(start,Math.min(time,end));
+      const a=knifeSwingPose(Math.max(start,at-.012),heavy,step,duration);
+      const b=knifeSwingPose(Math.min(end,at+.012),heavy,step,duration);
+      const x=b.x-a.x,y=b.y-a.y+.065*(b.tension-a.tension),z=b.z-a.z;
+      const length=Math.hypot(x,y,z);
+      return length>1e-8?[x/length,y/length,z/length]:[0,0,-1];
+    }
+    function orientSwing(weight,shot){
       pivot.updateWorldMatrix(true,true);
       // Rotate about the gripping hand, preserving its leftward pull and forward travel.
       const grip=model.userData.handAnchors?.hold||model.userData.inspectGrip;
@@ -1428,7 +1438,12 @@
         blade.localToWorld(tip.copy(model.userData.muzzle).sub(blade.userData.rest));
       }else readMuzzle();
       bladeAxis.copy(tip).sub(heavyGrip).normalize();
-      thrustAxis.set(-.17,0,-1.08).sub(heavyGrip).normalize();
+      const direction=strokeDirection(shot,heavySlash,knifeComboStep,swingSeconds);
+      thrustAxis.fromArray(direction);
+      if(heavySlash && shot<.30){
+        turnedGrip.set(-.17,0,-1.08).sub(heavyGrip).normalize();
+        thrustAxis.lerp(turnedGrip,1-ease((shot-.20)/.10)).normalize();
+      }
       aimBlade.setFromUnitVectors(bladeAxis,thrustAxis);
       partialAim.identity().slerp(aimBlade,weight);
       pivot.quaternion.premultiply(partialAim);
@@ -1557,7 +1572,7 @@
         pivot.rotation.y+=swingPose.yaw;
         pivot.rotation.z+=.74*swingPose.roll-.46;
         pivot.position.y+=.065*slash;
-        if(heavySlash && slash>0)aimHeavyKnife(slash);
+        if(slash>0)orientSwing(heavySlash?slash:slash*smooth(shot/.085),shot);
       } else if(catalog[selected]?.canScope){
         const ads=smooth(aim);
         pivot.rotation.x*=1-ads;

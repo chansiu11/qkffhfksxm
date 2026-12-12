@@ -63,6 +63,16 @@ function freeHandDrop(seconds, duration, start=0) {
         tension:weight
       };
     }
+    // Sample only the active stroke. Hold its final tangent during recovery.
+    function strokeDirection(time,heavy,step,duration){
+      const start=heavy?.30:step===2?0:.026, end=heavy?.35:.15;
+      const at=Math.max(start,Math.min(time,end));
+      const a=knifeSwingPose(Math.max(start,at-.012),heavy,step,duration);
+      const b=knifeSwingPose(Math.min(end,at+.012),heavy,step,duration);
+      const x=b.x-a.x,y=b.y-a.y+.065*(b.tension-a.tension),z=b.z-a.z;
+      const length=Math.hypot(x,y,z);
+      return length>1e-8?[x/length,y/length,z/length]:[0,0,-1];
+    }
 const c=document.querySelector('canvas'),g=c.getContext('2d');let strong=true,speed=1,time=.80,prev=performance.now(),paused=false,playing=false,step=-1;
 pause.disabled=true;
 let dropStart=0;
@@ -95,9 +105,13 @@ function frame(now){
   const angle=-.47-.74*p.roll, tilt=.35+p.pitch*.45+(!strong ? (step===0?.58:step===1?1.03:0)*reach : 0);
   const bladeLength=.29, span=bladeLength*Math.cos(tilt);
   const edge=[span*Math.sin(angle),span*Math.cos(angle),bladeLength*Math.sin(tilt)];
-  const attackTarget=strong?[-.17,target[1],target[2]]:target;
-  const toward=attackTarget.map((v,i)=>v-grip[i]), range=Math.hypot(...toward);
-  const axisOffset=strong?mix(edge,toward.map(v=>v*bladeLength/range),reach):edge;
+  const direction=strokeDirection(time,strong,step,duration);
+  direction[2]*=-1;
+  const ramp=Math.min(1,Math.max(0,strong?(time-.20)/.10:time/.085));
+  const blend=ramp*ramp*(3-2*ramp);
+  const ready=[-.17-grip[0],-grip[1],1.08-grip[2]];
+  const oriented=strong?mix(ready.map(x=>x/Math.hypot(...ready)),direction,blend):direction;
+  const axisOffset=mix(edge,oriented.map(x=>x*bladeLength/Math.hypot(...oriented)),strong?reach:reach*blend);
   const magnitude=Math.hypot(...axisOffset);
   const end=grip.map((v,i)=>v+axisOffset[i]*bladeLength/magnitude);
   if(!strong && step>=0 && time<.15){
