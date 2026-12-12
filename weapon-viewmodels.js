@@ -1317,6 +1317,12 @@
       inspected=-Infinity;
     }
     api.inspect=()=>{inspect();if(model&&!api.isReloading && performance.now()-equipped>=duration)inspected=performance.now();};
+    function knifeImpact(time,heavy){
+      const t=(time-(heavy?.35:.15))/(heavy?.16:.11);
+      if(t<=0||t>=1)return 0;
+      return Math.sin(t*Math.PI*4)*(1-t)**2*(heavy?1:.55);
+    }
+    api.knifeImpact=()=>selected==='knife'?knifeImpact((performance.now()-fired)/1000,heavySlash):0;
     api.fire=(mode,visualDuration)=>{
       const now=performance.now();
       if(selected==='knife'){
