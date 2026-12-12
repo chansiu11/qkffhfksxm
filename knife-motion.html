@@ -12,8 +12,8 @@ function freeHandDrop(seconds, duration, start=0) {
       const u = t < strike ? t / strike : Math.max(0,(t-release)/(1-release));
       const eased = u*u*(3-2*u);
       const pullTime = .045;
-      const pullDepth = .16;
-      const thrustDepth = .10;
+      const pullDepth = .20;
+      const thrustDepth = .025;
       const pull = heavy && seconds < pullTime
         ? Math.sin(Math.PI * Math.max(0,seconds) / (2*pullTime))**2 : 0;
       const drive = Math.min(1,Math.max(0,(seconds-pullTime)/(.1-pullTime)));
@@ -109,7 +109,8 @@ function frame(now){
   for(const [hand,sign] of [[grip,1],[support,-1]]){
     if(sign<0 && drop>=.999)continue;
     const wrist=[hand[0]+sign*.015,hand[1]-.026,hand[2]-.045];
-    const towardElbow=[sign*.21-wrist[0],-.25-wrist[1],.23-wrist[2]];
+    const restElbow=[sign*.21-wrist[0],-.25-wrist[1],.23-wrist[2]];
+    const towardElbow=strong?mix(restElbow,[sign*.10,-.42,-.22],reach):restElbow;
     const length=Math.hypot(...towardElbow)||1;
     const elbow=wrist.map((v,i)=>v+.32*towardElbow[i]/length);
     tube(elbow,wrist,.047,.028,sleeve);
