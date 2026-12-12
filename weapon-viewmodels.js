@@ -728,13 +728,7 @@
     }
     function knifeSwingPose(seconds, heavy, comboStep, duration) {
       const t = Math.max(0, Math.min(1, seconds / duration));
-      const strike = (heavy ? .35 : .15) / duration;
-      const release = heavy ? .55/duration : strike;
-      const u = t < strike ? t / strike : Math.max(0,(t-release)/(1-release));
-      const eased = u*u*(3-2*u);
-      const weight = t < strike ? 1-(1-u)**2 : 1-eased;
       if(heavy){
-        // Load close to the resting grip, then accelerate into the existing end pose.
         const phase=x=>{
           const v=Math.min(1,Math.max(0,x));
           return v*v*(3-2*v);
@@ -743,14 +737,19 @@
         const draw=phase((seconds-.20)/.10);
         const push=phase((seconds-.30)/.05);
         const pull=(.55*ready+.45*draw)*(1-push);
-        const pose=t<strike?ready:1-eased;
+        const settle=phase((seconds-.41)/.14);
+        const pose=ready*(1-phase((seconds-duration)/.20));
         return {
-          x:-.39*pose, y:.078*pose,
-          z:.015*pose+.085*pull, pitch:-.78*pose,
+          x:(-.31-.075*settle)*pose, y:(.078-.133*settle)*pose,
+          z:(.015+.022*settle)*pose+.085*pull, pitch:-.78*pose,
           yaw:.14*pose, roll:.12*pose,
-          tension:pose, brace:.65*pose
+          tension:pose, brace:(.65-.32*settle)*pose, settle
         };
       }
+      const strike=.15/duration;
+      const u=t<strike?t/strike:(t-strike)/(1-strike);
+      const eased=u*u*(3-2*u);
+      const weight=t<strike?1-(1-u)**2:1-eased;
       if(!heavy && comboStep===0){
         // Enter from the right edge, sweep inward, then spend the cooldown returning.
         const entry=Math.min(1,Math.max(0,seconds/.026));
@@ -1410,7 +1409,7 @@
     const bladeAxis=new T.Vector3(), thrustAxis=new T.Vector3();
     const aimBlade=new T.Quaternion(), partialAim=new T.Quaternion();
     const heavyArmTravel=new T.Vector3();
-    function aimHeavyKnife(weight){
+    function aimHeavyKnife(weight,settle){
       pivot.updateWorldMatrix(true,true);
       // Rotate about the gripping hand, preserving its leftward pull and forward travel.
       const grip=model.userData.handAnchors?.hold||model.userData.inspectGrip;
@@ -1420,7 +1419,7 @@
         blade.localToWorld(tip.copy(model.userData.muzzle).sub(blade.userData.rest));
       }else readMuzzle();
       bladeAxis.copy(tip).sub(heavyGrip).normalize();
-      thrustAxis.set(-.17,0,-1.08).sub(heavyGrip).normalize();
+      thrustAxis.set(.51-.13*settle,.32+.38*settle,-1).normalize();
       aimBlade.setFromUnitVectors(bladeAxis,thrustAxis);
       partialAim.identity().slerp(aimBlade,weight);
       pivot.quaternion.premultiply(partialAim);
@@ -1549,7 +1548,7 @@
         pivot.rotation.y+=swingPose.yaw;
         pivot.rotation.z+=.74*swingPose.roll-.46;
         pivot.position.y+=.065*slash;
-        if(heavySlash && slash>0)aimHeavyKnife(slash);
+        if(heavySlash && slash>0)aimHeavyKnife(slash,swingPose.settle);
       } else if(catalog[selected]?.canScope){
         const ads=smooth(aim);
         pivot.rotation.x*=1-ads;
