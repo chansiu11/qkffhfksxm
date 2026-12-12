@@ -1409,7 +1409,7 @@
     const bladeAxis=new T.Vector3(), thrustAxis=new T.Vector3();
     const aimBlade=new T.Quaternion(), partialAim=new T.Quaternion();
     const heavyArmTravel=new T.Vector3();
-    function aimHeavyKnife(weight,settle){
+    function alignKnifeTip(weight,settle){
       pivot.updateWorldMatrix(true,true);
       // Rotate about the gripping hand, preserving its leftward pull and forward travel.
       const grip=model.userData.handAnchors?.hold||model.userData.inspectGrip;
@@ -1418,8 +1418,20 @@
         const blade=modelParts.blade;
         blade.localToWorld(tip.copy(model.userData.muzzle).sub(blade.userData.rest));
       }else readMuzzle();
-      bladeAxis.copy(tip).sub(heavyGrip).normalize();
-      thrustAxis.set(.51-.13*settle,.32+.38*settle,-1).normalize();
+      bladeAxis.copy(tip).sub(heavyGrip);
+      const length=bladeAxis.length();
+      if(length<1e-6)return;
+      bladeAxis.normalize();
+      // Intersect the grip-centered sphere with the camera's center line.
+      const depth=Math.sqrt(Math.max(0,length*length-heavyGrip.x**2-heavyGrip.y**2));
+      thrustAxis.set(-heavyGrip.x,-heavyGrip.y,-depth).normalize();
+      if(settle<0){
+        turnedGrip.set(.51,.32,-1).normalize();
+        thrustAxis.lerp(turnedGrip,-settle).normalize();
+      }else if(settle>0){
+        turnedGrip.set(.38,.70,-1).normalize();
+        thrustAxis.lerp(turnedGrip,settle).normalize();
+      }
       aimBlade.setFromUnitVectors(bladeAxis,thrustAxis);
       partialAim.identity().slerp(aimBlade,weight);
       pivot.quaternion.premultiply(partialAim);
@@ -1548,7 +1560,10 @@
         pivot.rotation.y+=swingPose.yaw;
         pivot.rotation.z+=.74*swingPose.roll-.46;
         pivot.position.y+=.065*slash;
-        if(heavySlash && slash>0)aimHeavyKnife(slash,swingPose.settle);
+        if(slash>0){
+          const align=heavySlash?slash:smooth((slash-.25)/.75);
+          if(align>0)alignKnifeTip(align,heavySlash?swingPose.settle+smooth((shot-.30)/.05)-1:0);
+        }
       } else if(catalog[selected]?.canScope){
         const ads=smooth(aim);
         pivot.rotation.x*=1-ads;
