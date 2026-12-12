@@ -1,5 +1,10 @@
 <!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>칼 모션 연습실</title><style>*{box-sizing:border-box}body{margin:0;background:#101a22;color:#edf7f5;font:16px system-ui;display:grid;place-content:center;min-height:100vh}main{width:min(92vw,800px)}h1{font-size:24px}canvas{width:100%;background:radial-gradient(ellipse at center,#29404a,#101920);border:1px solid #455762;border-radius:12px}button{background:#263a43;color:white;border:1px solid #607480;padding:10px 18px;margin:8px 5px 0 0;border-radius:7px;cursor:pointer}button[aria-pressed=true]{background:#136257}</style><main><h1>칼 모션 연습실</h1><canvas width="800" height="440" aria-label="1인칭 칼 애니메이션"></canvas><div><button id="light" aria-pressed="false">좌클릭 · 한 번 베기</button><button id="heavy" aria-pressed="true">우클릭 · 양손 찌르기</button><button id="slow" aria-pressed="false">0.5배속</button><button id="pause">일시정지</button></div></main><script>
-function knifeSwingPose(seconds, heavy, comboStep, duration) {
+function freeHandDrop(seconds, duration) {
+      const t=Math.min(1,Math.max(0,seconds/duration));
+      const u=t<.18?t/.18:Math.min(1,(1-t)/.66);
+      return u*u*(3-2*u);
+    }
+    function knifeSwingPose(seconds, heavy, comboStep, duration) {
       const t = Math.max(0, Math.min(1, seconds / duration));
       const strike = .1 / duration;
       const u = t < strike ? t / strike : (t - strike) / (1 - strike);
@@ -74,7 +79,10 @@ function frame(now){
   tube(bladePoint(.12,-.034,0),bladePoint(.12,.034,0),.008,.008,steel);
   const glove=['#59747e','#415c67','#74909a'],sleeve=['#263e4a','#35515e','#496570'];
   const support=mix([-.19,-.17,.5],bladePoint(-.10,-.022,0),strong?Math.min(1,reach/.65):0);
+  const drop=strong?0:freeHandDrop(time,duration);
+  support[1]-=.55*drop;
   for(const [hand,sign] of [[grip,1],[support,-1]]){
+    if(sign<0 && drop>=.999)continue;
     const wrist=[hand[0]+sign*.015,hand[1]-.026,hand[2]-.045];
     tube([sign*.21,-.25,.23],wrist,.047,.028,sleeve);
     tube(wrist,hand,.031,.032,glove);
