@@ -712,9 +712,9 @@
     function knifeSwingPose(seconds, heavy, comboStep) {
       // Time, horizontal/vertical/depth travel, pitch, yaw, roll, free-hand tension.
       const poses = heavy ? [
-        [0,0,0,0,0,0,0,0], [.19,.04,-.018,.035,.18,.24,-.28,.38],
-        [.36,-.092,.043,-.155,-.68,-.34,.29,1], [.51,-.095,.045,-.15,-.64,-.32,.31,.9],
-        [.76,-.033,.012,-.039,-.18,-.13,.16,.4], [1,0,0,0,0,0,0,0]
+        [0,0,0,0,0,0,0,0], [.23,.035,.07,.018,-.16,.20,-.55,.78],
+        [.46,-.105,.028,-.055,.08,-.18,.44,1], [.65,-.32,-.035,-.032,.26,-.62,1.62,1],
+        [.78,-.30,-.047,-.012,.20,-.52,1.55,.76], [1,0,0,0,0,0,0,0]
       ] : comboStep===2 ? [
         [0,0,0,0,0,0,0,0], [.19,.035,.061,.015,-.32,.22,-.45,.35],
         [.51,-.12,-.046,-.064,.36,-.37,.91,1], [.71,-.13,-.054,-.038,.40,-.27,1.02,.7],
@@ -1397,14 +1397,6 @@
         pivot.rotation.x+=swingPose.pitch;
         pivot.rotation.y+=swingPose.yaw;
         pivot.rotation.z+=swingPose.roll-.46;
-        // Pull the actual model tip toward the sight line as the hands extend.
-        if(slash>0){
-          pivot.position.z-=slash*(heavySlash?.12:.075);
-          readMuzzle();
-          const converge=slash*(heavySlash?1:.78);
-          pivot.position.x-=tip.x*converge;
-          pivot.position.y-=tip.y*converge;
-        }
       } else if(catalog[selected]?.canScope){
         const ads=smooth(aim);
         pivot.rotation.x*=1-ads;
