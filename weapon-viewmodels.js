@@ -743,15 +743,24 @@
           pitch:offset(-.19,.15),yaw:offset(.32,-.51),roll:offset(-.38,.80),
           tension:offset(.25,1)};
       }
-      const backhand = !heavy && comboStep===1;
+      if(!heavy && comboStep===1){
+        const smooth=x=>{x=Math.min(1,Math.max(0,x));return x*x*(3-2*x);};
+        const dip=smooth(seconds/.025);
+        const rise=smooth((seconds-.025)/.075);
+        const back=1-smooth((seconds-.1)/(duration-.1));
+        const offset=(low,high)=>(dip*low+(high-low)*rise)*back;
+        return {x:offset(-.14,-.252),y:offset(-.112,.021),z:offset(.008,-.048),
+          pitch:offset(.20,-.21),yaw:offset(.18,.13),roll:offset(-.28,-.78),
+          tension:offset(.22,1)};
+      }
       const downward = comboStep===2;
       return {
-        x:weight*(heavy ? -.39 : (backhand ? -.235 : -.225))-.31*windBack,
+        x:weight*(heavy ? -.39 : -.225)-.31*windBack,
         y:weight*(heavy ? .078 : downward ? -.065 : .056),
         z:weight*(heavy ? -thrustDepth : -.047)+pullDepth*windBack,
         pitch:weight*(heavy ? -.78 : downward ? .42 : -.22),
-        yaw:weight*(heavy ? .14 : (backhand ? .22 : -.56)),
-        roll:weight*(heavy ? .12 : (backhand ? -.78 : 1.40)),
+        yaw:weight*(heavy ? .14 : -.56),
+        roll:weight*(heavy ? .12 : 1.40),
         tension:weight+.68*windBack
       };
     }
