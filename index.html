@@ -8382,7 +8382,7 @@ window.setModeMaps=function(mode,select,wanted){
         if(!onlyMap){
           const visual=new THREE.Sprite(pingSpriteMaterial(kind));
           visual.position.copy(mark.point);
-          visual.scale.set(.42,.42,1);
+          visual.scale.set(.21,.21,1);
           visual.renderOrder=1000;
           visual.raycast=()=>{};
           pingVisuals.add(visual);
@@ -8441,11 +8441,11 @@ window.setModeMaps=function(mode,select,wanted){
         }
       }
       function drawTeamPings(ctx,toX,toZ,width){
-        const size=width>200?7:4;
+        const size=width>200?3.5:2;
         for(const mark of teamPings){
           if(mark.map!==activeMap)continue;
           const x=toX(mark.point.x),z=toZ(mark.point.z);
-          ctx.fillStyle=pingColors[mark.kind];ctx.strokeStyle='#101923';ctx.lineWidth=1.5;
+          ctx.fillStyle=pingColors[mark.kind];ctx.strokeStyle='#101923';ctx.lineWidth=.75;
           ctx.beginPath();
           pingShapes[mark.kind].forEach(([dx,dz],index)=>{
             const px=x+dx*size,pz=z+dz*size;
