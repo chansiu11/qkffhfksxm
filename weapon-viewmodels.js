@@ -297,7 +297,8 @@
       const drawPose=equipPose(shown,drawProgress,scale);
       const phase=Math.min(1,(now-fireAt)/(fireMode==='heavy'?800:420));
       const strike=100/(fireMode==='heavy'?800:420);
-      const u=phase<strike?phase/strike:(phase-strike)/(1-strike);
+      const release=fireMode==='heavy'?300/800:strike;
+      const u=phase<strike?phase/strike:Math.max(0,(phase-release)/(1-release));
       const cut=phase<strike?1-(1-u)**2:1-u*u*(3-2*u);
       const stroke=shown==='knife'?cut*scale:0;
       const swing=stroke*(fireMode==='heavy'?-106:[-148,128,-80][combo]);
@@ -718,7 +719,8 @@
     function knifeSwingPose(seconds, heavy, comboStep, duration) {
       const t = Math.max(0, Math.min(1, seconds / duration));
       const strike = .1 / duration;
-      const u = t < strike ? t / strike : (t - strike) / (1 - strike);
+      const release = heavy ? .30/duration : strike;
+      const u = t < strike ? t / strike : Math.max(0,(t-release)/(1-release));
       const eased = u*u*(3-2*u);
       const pullTime = .045;
       const pullDepth = .16;
