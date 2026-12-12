@@ -94,9 +94,12 @@ function frame(now){
   const angle=-.47-.74*p.roll, tilt=.35+p.pitch*.45+(!strong ? (step===0?.58:step===1?1.03:0)*reach : 0);
   const bladeLength=.29, span=bladeLength*Math.cos(tilt);
   const edge=[span*Math.sin(angle),span*Math.cos(angle),bladeLength*Math.sin(tilt)];
-  const attackTarget=strong?[grip[0]+.51-.13*p.settle,grip[1]+.32+.38*p.settle,grip[2]+1]:target;
-  const toward=attackTarget.map((v,i)=>v-grip[i]), range=Math.hypot(...toward);
-  const axisOffset=strong?mix(edge,toward.map(v=>v*bladeLength/range),reach):edge;
+  const depthToCenter=Math.sqrt(Math.max(0,bladeLength**2-grip[0]**2-grip[1]**2));
+  const directed=[-grip[0],-grip[1],depthToCenter];
+  const scaled=v=>v.map(x=>x*bladeLength/Math.hypot(...v));
+  const aimed=scaled(mix(scaled(directed),scaled([.38,.70,1]),p.settle||0));
+  const uAim=Math.max(0,Math.min(1,strong?(time-.30)/.05:(reach-.25)/.75));
+  const axisOffset=strong?mix(edge,scaled(mix(scaled([.51,.32,1]),aimed,uAim*uAim*(3-2*uAim))),reach):mix(edge,aimed,uAim*uAim*(3-2*uAim));
   const magnitude=Math.hypot(...axisOffset);
   const end=grip.map((v,i)=>v+axisOffset[i]*bladeLength/magnitude);
   if(!strong && step>=0 && time<.15){
