@@ -254,7 +254,7 @@
     }
     function inspect(){
       const now=performance.now();
-      if(shown==='knife' && now-switchAt>=equipMs && now-fireAt>=(fireMode==='heavy'?560:330))inspectAt=now;
+      if(shown==='knife' && now-switchAt>=equipMs && now-fireAt>=(fireMode==='heavy'?800:420))inspectAt=now;
     }
     function setWeapon(id,equipTime){
       id=Object.hasOwn(styles,id)?id:'classic';
@@ -295,8 +295,11 @@
       const scale=Math.min(w,h*16/9)/1440;
       const drawProgress=Math.min(1,Math.max(0,(now-switchAt)/equipMs));
       const drawPose=equipPose(shown,drawProgress,scale);
-      const phase=Math.min(1,(now-fireAt)/(fireMode==='heavy'?560:330));
-      const stroke=shown==='knife'?Math.sin(Math.PI*phase)**2*scale:0;
+      const phase=Math.min(1,(now-fireAt)/(fireMode==='heavy'?800:420));
+      const strike=fireMode==='heavy'?.095:.12;
+      const u=phase<strike?phase/strike:(phase-strike)/(1-strike);
+      const cut=phase<strike?1-(1-u)**2:1-u*u*(3-2*u);
+      const stroke=shown==='knife'?cut*scale:0;
       const swing=stroke*(fireMode==='heavy'?-106:[-148,128,-80][combo]);
       const adsT=shown==='knife'?0:Math.max(0,Math.min(1,player.adsProgress||0));
       const args={recoil:shown==='knife'?0:getVisualKick(now),motionX:bob,
@@ -306,12 +309,10 @@
         const smooth=t=>{t=Math.min(1,Math.max(0,t));return t*t*(3-2*t);};
         const lift=smooth(age/.35)*(1-smooth((age-1.75)/.42));
         const turn=smooth((age-.60)/.32)*(1-smooth((age-1.48)/.30));
-        const cut=Math.sin(Math.PI*phase)**2;
-        const wind=Math.sin(Math.PI*Math.min(1,phase/.23));
         const direction=combo===1?-1:1;
         args.equipPose.x+=scale*(-210*lift+(fireMode==='heavy'?-90:-52*direction)*cut);
         args.equipPose.y+=scale*(-118*lift-25*turn+(fireMode==='heavy'?-32:12)*cut);
-        args.equipPose.roll+=.61*lift-.52*turn+(fireMode==='heavy'?.13:direction*.68)*cut-direction*.18*wind;
+        args.equipPose.roll+=.61*lift-.52*turn+(fireMode==='heavy'?.13:direction*.68)*cut;
       }
       const motion=player.presentationMotion;
       if(motion){
@@ -709,31 +710,25 @@
     const light=new T.DirectionalLight(0xffffff,1.4);
     light.position.set(-1,2,1); scene.add(light);
     let selected, model, visible=false, equipped=0, inspected=-Infinity, fired=-Infinity;
-    function knifeSwingPose(seconds, heavy, comboStep) {
-      // Time, horizontal/vertical/depth travel, pitch, yaw, roll, free-hand tension.
-      const poses = heavy ? [
-        [0,0,0,0,0,0,0,0], [.22,-.18,.015,.046,-.38,.16,-.18,.75],
-        [.49,-.30,.078,-.23,-.78,-.20,.12,1], [.56,-.30,.078,-.23,-.78,-.20,.12,1],
-        [.81,-.14,.024,-.06,-.28,-.07,.08,.55], [1,0,0,0,0,0,0,0]
-      ] : comboStep===2 ? [
-        [0,0,0,0,0,0,0,0], [.22,.065,.09,.012,-.42,.25,-.72,.4],
-        [.57,-.235,-.065,-.045,.42,-.48,1.40,1],
-        [.72,-.21,-.073,-.022,.44,-.42,1.50,.7], [1,0,0,0,0,0,0,0]
-      ] : [
-        [0,0,0,0,0,0,0,0], [.22,.060,-.038,.016,.20,.28,-.68,.35],
-        [.58,-.225,.056,-.047,-.22,-.56,1.34,1],
-        [.72,-.20,.064,-.021,-.27,-.49,1.44,.72], [1,0,0,0,0,0,0,0]
-      ];
-      const t = Math.min(1, Math.max(0, seconds / (heavy ? .76 : .40)));
-      let i = 1;
-      while (i < poses.length - 1 && t > poses[i][0]) i++;
-      const a = poses[i-1], b = poses[i];
-      const u = (t-a[0])/(b[0]-a[0]), blend = u*u*(3-2*u);
-      const at = k => a[k]+(b[k]-a[k])*blend;
-      const side = !heavy && comboStep===1 ? -1 : 1;
-      return {x:side*at(1), y:at(2), z:at(3), pitch:at(4), yaw:side*at(5), roll:side*at(6), tension:at(7)};
+    function knifeSwingPose(seconds, heavy, comboStep, duration) {
+      const t = Math.max(0, Math.min(1, seconds / duration));
+      const strike = heavy ? .095 : .12;
+      const u = t < strike ? t / strike : (t - strike) / (1 - strike);
+      const eased = u*u*(3-2*u);
+      const weight = t < strike ? 1-(1-u)**2 : 1-eased;
+      const side = comboStep===1 ? -1 : 1;
+      const downward = comboStep===2;
+      return {
+        x:weight*(heavy ? -.30 : -.225*side),
+        y:weight*(heavy ? .078 : downward ? -.065 : .056),
+        z:weight*(heavy ? -.23 : -.047),
+        pitch:weight*(heavy ? -.78 : downward ? .42 : -.22),
+        yaw:weight*(heavy ? -.20 : -.56*side),
+        roll:weight*(heavy ? .12 : 1.40*side),
+        tension:weight
+      };
     }
-    let heavySlash=false, knifeComboStep=0;
+    let heavySlash=false, knifeComboStep=0, swingSeconds=.42;
     let rightHand,leftHand;
     const leftContact=new T.Vector3(), leftRelease=new T.Vector3(), bladePosition=new T.Vector3();
     const gripAxis=new T.Vector3(), gripRadial=new T.Vector3(), gripCross=new T.Vector3(), gripOffset=new T.Vector3();
@@ -1249,6 +1244,7 @@
       if(selected==='knife'){
         knifeComboStep=mode!=='heavy'&&!heavySlash&&now-fired<850?(knifeComboStep+1)%3:0;
         heavySlash=mode==='heavy';
+        swingSeconds=visualDuration>0?visualDuration/1000:(heavySlash?.80:.42);
       }
       startModelDraw=false;interruptInspect();fired=now;fire(mode,visualDuration);
     };
@@ -1355,7 +1351,7 @@
       const shortyReload=shorty?smooth(reloadT/.22)*(1-smooth((reloadT-.72)/.28)):0;
       const loading=reloadMotion(selected,catalog[selected]?.slot);
       const shot=(now-fired)/1000;
-      const swingPose=knife?knifeSwingPose(shot,heavySlash,knifeComboStep):null;
+      const swingPose=knife?knifeSwingPose(shot,heavySlash,knifeComboStep,swingSeconds):null;
       const slash=swingPose?.tension??0;
       const move=Math.min(1,Math.hypot(player.vel?.x||0,player.vel?.z||0)/7.6);
       stridePhase=(stridePhase+Math.min(.05,Math.max(0,dt))*(3+move*8))%(Math.PI*2);
