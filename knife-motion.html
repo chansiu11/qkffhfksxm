@@ -1,0 +1,124 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>칼 모션 연습실</title><style>*{box-sizing:border-box}body{margin:0;background:#101a22;color:#edf7f5;font:16px system-ui;display:grid;place-content:center;min-height:100vh}main{width:min(92vw,800px)}h1{font-size:24px}canvas{width:100%;background:radial-gradient(ellipse at center,#29404a,#101920);border:1px solid #455762;border-radius:12px}button{background:#263a43;color:white;border:1px solid #607480;padding:10px 18px;margin:8px 5px 0 0;border-radius:7px;cursor:pointer}button[aria-pressed=true]{background:#136257}</style><main><h1>칼 모션 연습실</h1><canvas width="800" height="440" aria-label="1인칭 칼 애니메이션"></canvas><div><button id="light" aria-pressed="false">좌클릭 · 한 번 베기</button><button id="heavy" aria-pressed="true">우클릭 · 양손 찌르기</button><button id="slow" aria-pressed="false">0.5배속</button><button id="pause">일시정지</button></div></main><script>
+function freeHandDrop(seconds, duration) {
+      const t=Math.min(1,Math.max(0,seconds/duration));
+      const u=t<.18?t/.18:Math.min(1,(1-t)/.66);
+      return u*u*(3-2*u);
+    }
+    function knifeSwingPose(seconds, heavy, comboStep, duration) {
+      const t = Math.max(0, Math.min(1, seconds / duration));
+      const strike = .1 / duration;
+      const release = heavy ? .30/duration : strike;
+      const u = t < strike ? t / strike : Math.max(0,(t-release)/(1-release));
+      const eased = u*u*(3-2*u);
+      const pullTime = .045;
+      const pullDepth = .16;
+      const thrustDepth = .10;
+      const pull = heavy && seconds < pullTime
+        ? Math.sin(Math.PI * Math.max(0,seconds) / (2*pullTime))**2 : 0;
+      const drive = Math.min(1,Math.max(0,(seconds-pullTime)/(.1-pullTime)));
+      const thrust = drive*drive*(3-2*drive);
+      const weight = t < strike ? (heavy ? thrust : 1-(1-u)**2) : 1-eased;
+      const windBack = heavy && seconds < .1 ? (seconds < pullTime ? pull : 1-thrust) : 0;
+      if(!heavy && comboStep===0){
+        // Enter from the right edge, sweep inward, then spend the cooldown returning.
+        const entry=Math.min(1,Math.max(0,seconds/.026));
+        const sweep=Math.min(1,Math.max(0,(seconds-.026)/.074));
+        const a=entry*entry*(3-2*entry), b=sweep*sweep*(3-2*sweep);
+        const recovery=Math.min(1,Math.max(0,(seconds-.1)/(duration-.1)));
+        const back=1-recovery*recovery*(3-2*recovery);
+        const offset=(edge,finish)=>(a*edge+(finish-edge)*b)*back;
+        return {x:offset(.16,-.066),y:offset(.085,.091),z:offset(.01,-.065),
+          pitch:offset(-.19,.15),yaw:offset(.32,-.51),roll:offset(-.38,.80),
+          tension:offset(.25,1)};
+      }
+      if(!heavy && comboStep===1){
+        const smooth=x=>{x=Math.min(1,Math.max(0,x));return x*x*(3-2*x);};
+        const dip=smooth(seconds/.025);
+        const rise=smooth((seconds-.025)/.075);
+        const back=1-smooth((seconds-.1)/(duration-.1));
+        const offset=(low,high)=>(dip*low+(high-low)*rise)*back;
+        return {x:offset(-.14,-.252),y:offset(-.112,.021),z:offset(.008,-.048),
+          pitch:offset(.20,-.21),yaw:offset(.18,.13),roll:offset(-.28,-.78),
+          tension:offset(.22,1)};
+      }
+      const downward = comboStep===2;
+      return {
+        x:weight*(heavy ? -.39 : -.225)-.31*windBack,
+        y:weight*(heavy ? .078 : downward ? -.065 : .056),
+        z:weight*(heavy ? -thrustDepth : -.047)+pullDepth*windBack,
+        pitch:weight*(heavy ? -.78 : downward ? .42 : -.22),
+        yaw:weight*(heavy ? .14 : -.56),
+        roll:weight*(heavy ? .12 : 1.40),
+        tension:weight+.68*windBack
+      };
+    }
+const c=document.querySelector('canvas'),g=c.getContext('2d');let strong=true,speed=1,time=0,prev=performance.now(),paused=false,playing=false,step=-1;
+pause.disabled=true;
+function choose(value){if(playing&&!paused)return;strong=value;time=0;trailHistory=[];playing=true;paused=false;prev=performance.now();pause.disabled=false;pause.textContent='일시정지';step=strong?-1:(step+1)%3;light.setAttribute('aria-pressed',!value);heavy.setAttribute('aria-pressed',value)}
+light.onclick=()=>choose(false);heavy.onclick=()=>choose(true);slow.onclick=()=>{speed=speed===1?.5:1;slow.setAttribute('aria-pressed',speed===.5)};pause.onclick=()=>{paused=!paused;pause.textContent=paused?'재생':'일시정지'};c.onpointerdown=e=>{if(e.button===0||e.button===2)choose(e.button===2)};c.oncontextmenu=e=>e.preventDefault();
+// Camera space uses positive depth. Every vertex goes through the same lens.
+const project=([x,y,z])=>[400+510*x/z,220-510*y/z];
+const mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
+const target=[0,0,1.08];
+let trailHistory=[];
+function frame(now){
+  const duration=strong?.80:.42;
+  if(playing&&!paused){time=Math.min(duration,time+Math.max(0,Math.min(.05,(now-prev)/1000))*speed);if(time>=duration){playing=false;pause.disabled=true;}}
+  prev=now;
+  const p=knifeSwingPose(time,strong,step,duration);
+  const reach=p.tension, grip=[.19+p.x,-.14+p.y,.49-p.z];
+  // Rotate a fixed-length blade through the cut, keeping the edge broadside.
+  const angle=-.47-p.roll, tilt=.35+p.pitch*.45+(!strong ? (step===0?.58:step===1?1.03:0)*reach : 0);
+  const bladeLength=.29, span=bladeLength*Math.cos(tilt);
+  const edge=[span*Math.sin(angle),span*Math.cos(angle),bladeLength*Math.sin(tilt)];
+  const attackTarget=strong?[-.17,target[1],target[2]]:target;
+  const toward=attackTarget.map((v,i)=>v-grip[i]), range=Math.hypot(...toward);
+  const axisOffset=strong?mix(edge,toward.map(v=>v*bladeLength/range),reach):edge;
+  const magnitude=Math.hypot(...axisOffset);
+  const end=grip.map((v,i)=>v+axisOffset[i]*bladeLength/magnitude);
+  const axis=end.map((v,i)=>v-grip[i]), length=Math.hypot(...axis);
+  const unit=axis.map(v=>v/length), sideLength=Math.hypot(unit[2],unit[0]);
+  const side=[unit[2]/sideLength,0,-unit[0]/sideLength];
+  const normal=[unit[1]*side[2],unit[2]*side[0]-unit[0]*side[2],-unit[1]*side[0]];
+  function bladePoint(t,w,h){return grip.map((v,i)=>v+t*axis[i]+w*side[i]+h*normal[i])}
+  const faces=[];
+  function face(pts,color){faces.push({pts,color,z:pts.reduce((sum,v)=>sum+v[2],0)/pts.length})}
+  function tube(a,b,r1,r2,colors){
+    const dx=b[0]-a[0],dy=b[1]-a[1],dz=b[2]-a[2],n=Math.hypot(dx,dy,dz),l=Math.hypot(dx,dz)||1;
+    const u=[dz/l,0,-dx/l],v=[dy*u[2]/n,(dz*u[0]-dx*u[2])/n,-dy*u[0]/n];
+    function ring(pt,r,i){let t=i*Math.PI/3;return pt.map((x,k)=>x+r*(u[k]*Math.cos(t)+v[k]*Math.sin(t)))}
+    for(let i=0;i<6;i++)face([ring(a,r1,i),ring(b,r2,i),ring(b,r2,i+1),ring(a,r1,i+1)],colors[i%colors.length]);
+  }
+  g.clearRect(0,0,800,440);
+  const center=project(target);g.strokeStyle='#627e85';g.lineWidth=1;
+  for(const radius of [17,34,48]){g.beginPath();g.arc(...center,radius,0,2*Math.PI);g.stroke()}
+  const steel=['#ddedf0','#67838b','#adcad0','#4e666e'];
+  for(let i=0;i<4;i++){const edge=[[.024,0],[0,.008],[-.024,0],[0,-.008]],a=edge[i],b=edge[(i+1)%4];
+    face([bladePoint(.12,...a),bladePoint(.12,...b),bladePoint(.72,b[0]*.75,b[1]*.75),bladePoint(.72,a[0]*.75,a[1]*.75)],steel[i]);
+    face([bladePoint(.72,a[0]*.75,a[1]*.75),bladePoint(.72,b[0]*.75,b[1]*.75),end],steel[i]);
+  }
+  tube(bladePoint(-.19,0,0),bladePoint(.13,0,0),.014,.016,['#223239','#41565d']);
+  tube(bladePoint(.12,-.034,0),bladePoint(.12,.034,0),.008,.008,steel);
+  const glove=['#59747e','#415c67','#74909a'],sleeve=['#263e4a','#35515e','#496570'];
+  const support=mix([-.19,-.17,.5],bladePoint(-.10,-.022,0),strong?Math.min(1,reach/.65):0);
+  const drop=strong?0:freeHandDrop(time,duration);
+  support[1]-=.55*drop;
+  for(const [hand,sign] of [[grip,1],[support,-1]]){
+    if(sign<0 && drop>=.999)continue;
+    const wrist=[hand[0]+sign*.015,hand[1]-.026,hand[2]-.045];
+    tube([sign*.21,-.25,.23],wrist,.047,.028,sleeve);
+    tube(wrist,hand,.031,.032,glove);
+  }
+  if(playing && time<=.15){
+    const last=trailHistory[trailHistory.length-1];
+    if(!last || last.t!==time)trailHistory.push({t:time,tip:end,edge:bladePoint(.57,0,0)});
+    trailHistory=trailHistory.filter(v=>time-v.t<=.045);
+    for(let i=1;i<trailHistory.length;i++){
+      const a=trailHistory[i-1],b=trailHistory[i];
+      face([a.tip,a.edge,b.edge,b.tip], 'rgba(215,236,242,'+(.42*i/trailHistory.length*Math.min(1,(.15-time)/.05))+')');
+    }
+  }
+  faces.sort((a,b)=>b.z-a.z);for(const f of faces){g.beginPath();f.pts.forEach((pt,i)=>{let [x,y]=project(pt);if(i)g.lineTo(x,y);else g.moveTo(x,y)});g.closePath();g.fillStyle=f.color;g.fill()}
+  requestAnimationFrame(frame)
+}requestAnimationFrame(frame);
+</script></html>
