@@ -26,12 +26,48 @@ function knifeSwingPose(seconds, heavy, comboStep) {
 const c=document.querySelector('canvas'),g=c.getContext('2d');let strong=true,speed=1,time=0,prev=performance.now(),paused=false;
 function choose(value){strong=value;time=0;light.setAttribute('aria-pressed',!value);heavy.setAttribute('aria-pressed',value)}
 light.onclick=()=>choose(false);heavy.onclick=()=>choose(true);slow.onclick=()=>{speed=speed===1?.5:1;slow.setAttribute('aria-pressed',speed===.5)};pause.onclick=()=>{paused=!paused;pause.textContent=paused?'재생':'일시정지'};c.onpointerdown=e=>choose(e.button===2);c.oncontextmenu=e=>e.preventDefault();
-function poly(points,color){g.beginPath();points.forEach(([x,y],i)=>i?g.lineTo(x,y):g.moveTo(x,y));g.closePath();g.fillStyle=color;g.fill()}
-function frame(now){if(!paused)time+=Math.min(.05,(now-prev)/1000)*speed;prev=now;let period=strong?1.12:.45,p=knifeSwingPose(time%period,strong,Math.floor(time/period)%3);g.clearRect(0,0,800,440);g.fillStyle='#9caeb3';g.fillRect(398,219,5,2);g.fillRect(400,217,1,6);g.save();g.translate(535+900*p.x,325-800*p.y);g.rotate(-.54-p.roll);g.scale(1-.9*p.z+.15*p.yaw,1-1.5*p.z+.2*p.pitch);poly([[-17,22],[17,22],[32,175],[-26,175]],'#354b55');poly([[-10,37],[11,37],[11,-25],[-10,-25]],'#15272e');poly([[-17,-22],[16,-22],[12,-108],[1,-165],[-13,-111]],'#aac4cc');poly([[1,-165],[12,-108],[16,-22],[3,-24]],'#efffff');poly([[-22,-23],[22,-23],[20,-15],[-21,-15]],'#54737a');poly([[-20,9],[-9,-11],[12,-8],[20,5],[12,30],[-12,32]],'#739097');const grip=g.getTransform().transformPoint({x:-12,y:21});g.restore();
-const t=strong?Math.min(1,p.tension/.65):0,brace=t*t*(3-2*t);
-const x=235+(grip.x-235)*brace,y=362+(grip.y-362)*brace;
-poly([[130,440],[181,440],[x+9,y+13],[x-13,y-7]],'#405965');
-g.save();g.translate(x,y);g.rotate(-.55+.65*brace);
-poly([[-21,11],[-16,-9],[-6,-17],[8,-15],[18,-5],[15,10],[-3,19]],'#8da6aa');
-for(let i=0;i<3;i++){g.fillStyle='#59747b';g.fillRect(-8+i*6,-13,2,10)}g.restore();requestAnimationFrame(frame)}requestAnimationFrame(frame);
+// Camera space uses positive depth. Every vertex goes through the same lens.
+const project=([x,y,z])=>[400+510*x/z,220-510*y/z];
+const mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
+const target=[0,0,1.08];
+function frame(now){
+  if(!paused)time+=Math.min(.05,(now-prev)/1000)*speed;
+  prev=now;
+  const period=strong?1.12:.45, p=knifeSwingPose(time%period,strong,Math.floor(time/period)%3);
+  const reach=p.tension, grip=[.19+p.x,-.14+p.y,.49-p.z+.12*reach];
+  const restTip=[grip[0]-.12*Math.cos(p.roll)-.20*Math.sin(p.roll),grip[1]+.20*Math.cos(p.roll),grip[2]+.12];
+  const end=mix(restTip,target,reach*(strong?1:.86));
+  const axis=end.map((v,i)=>v-grip[i]), length=Math.hypot(...axis);
+  const unit=axis.map(v=>v/length), sideLength=Math.hypot(unit[2],unit[0]);
+  const side=[unit[2]/sideLength,0,-unit[0]/sideLength];
+  const normal=[unit[1]*side[2],unit[2]*side[0]-unit[0]*side[2],-unit[1]*side[0]];
+  function bladePoint(t,w,h){return grip.map((v,i)=>v+t*axis[i]+w*side[i]+h*normal[i])}
+  const faces=[];
+  function face(pts,color){faces.push({pts,color,z:pts.reduce((sum,v)=>sum+v[2],0)/pts.length})}
+  function tube(a,b,r1,r2,colors){
+    const dx=b[0]-a[0],dy=b[1]-a[1],dz=b[2]-a[2],n=Math.hypot(dx,dy,dz),l=Math.hypot(dx,dz)||1;
+    const u=[dz/l,0,-dx/l],v=[dy*u[2]/n,(dz*u[0]-dx*u[2])/n,-dy*u[0]/n];
+    function ring(pt,r,i){let t=i*Math.PI/3;return pt.map((x,k)=>x+r*(u[k]*Math.cos(t)+v[k]*Math.sin(t)))}
+    for(let i=0;i<6;i++)face([ring(a,r1,i),ring(b,r2,i),ring(b,r2,i+1),ring(a,r1,i+1)],colors[i%colors.length]);
+  }
+  g.clearRect(0,0,800,440);
+  const center=project(target);g.strokeStyle='#627e85';g.lineWidth=1;
+  for(const radius of [17,34,48]){g.beginPath();g.arc(...center,radius,0,2*Math.PI);g.stroke()}
+  const steel=['#ddedf0','#67838b','#adcad0','#4e666e'];
+  for(let i=0;i<4;i++){const edge=[[.024,0],[0,.008],[-.024,0],[0,-.008]],a=edge[i],b=edge[(i+1)%4];
+    face([bladePoint(.12,...a),bladePoint(.12,...b),bladePoint(.72,b[0]*.75,b[1]*.75),bladePoint(.72,a[0]*.75,a[1]*.75)],steel[i]);
+    face([bladePoint(.72,a[0]*.75,a[1]*.75),bladePoint(.72,b[0]*.75,b[1]*.75),end],steel[i]);
+  }
+  tube(bladePoint(-.19,0,0),bladePoint(.13,0,0),.014,.016,['#223239','#41565d']);
+  tube(bladePoint(.12,-.034,0),bladePoint(.12,.034,0),.008,.008,steel);
+  const glove=['#59747e','#415c67','#74909a'],sleeve=['#263e4a','#35515e','#496570'];
+  const support=mix([-.19,-.17,.5],bladePoint(-.10,-.022,0),strong?Math.min(1,reach/.65):0);
+  for(const [hand,sign] of [[grip,1],[support,-1]]){
+    const wrist=[hand[0]+sign*.015,hand[1]-.026,hand[2]-.045];
+    tube([sign*.21,-.25,.23],wrist,.047,.028,sleeve);
+    tube(wrist,hand,.031,.032,glove);
+  }
+  faces.sort((a,b)=>b.z-a.z);for(const f of faces){g.beginPath();f.pts.forEach((pt,i)=>{let [x,y]=project(pt);if(i)g.lineTo(x,y);else g.moveTo(x,y)});g.closePath();g.fillStyle=f.color;g.fill()}
+  requestAnimationFrame(frame)
+}requestAnimationFrame(frame);
 </script></html>
