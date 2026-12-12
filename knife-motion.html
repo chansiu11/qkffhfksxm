@@ -11,18 +11,21 @@ function freeHandDrop(seconds, duration, start=0) {
       const release = heavy ? .35/duration : strike;
       const u = t < strike ? t / strike : Math.max(0,(t-release)/(1-release));
       const eased = u*u*(3-2*u);
-      const pullTime = .118;
-      const pullDepth = .24;
-      const thrustDepth = .025;
-      const heavyPathRetreat = .04;
-      const smoothPhase=x=>{
-        const v=Math.max(0,Math.min(1,x));
-        return v*v*(3-2*v);
-      };
-      const pull=.35*smoothPhase(seconds/.1)+.65*smoothPhase((seconds-.1)/(pullTime-.1));
-      const thrust=smoothPhase((seconds-pullTime)/(.15-pullTime));
-      const weight = t < strike ? (heavy ? thrust : 1-(1-u)**2) : 1-eased;
-      const windBack = heavy && seconds < .15 ? (seconds < pullTime ? pull : 1-thrust) : 0;
+      const weight = t < strike ? 1-(1-u)**2 : 1-eased;
+      if(heavy){
+        // Load close to the resting grip, then accelerate into the existing end pose.
+        const load=Math.min(1,Math.max(0,seconds/.10));
+        const drive=Math.min(1,Math.max(0,(seconds-.10)/.05));
+        const push=drive*drive*(3-2*drive);
+        const pull=load*load*(3-2*load)*(1-push);
+        const extend=t<strike?push:1-eased;
+        return {
+          x:-.018*pull-.39*extend, y:-.018*pull+.078*extend,
+          z:.065*pull+.015*extend, pitch:.075*pull-.78*extend,
+          yaw:.14*extend, roll:-.055*pull+.12*extend,
+          tension:extend, brace:.65*load*load*(3-2*load)*(t<strike?1:1-eased)
+        };
+      }
       if(!heavy && comboStep===0){
         // Enter from the right edge, sweep inward, then spend the cooldown returning.
         const entry=Math.min(1,Math.max(0,seconds/.026));
@@ -47,13 +50,13 @@ function freeHandDrop(seconds, duration, start=0) {
       }
       const downward = comboStep===2;
       return {
-        x:weight*(heavy ? -.39 : -.225)-.31*windBack,
-        y:weight*(heavy ? .078 : downward ? -.065 : .056),
-        z:weight*(heavy ? heavyPathRetreat-thrustDepth : -.047)+pullDepth*windBack,
-        pitch:weight*(heavy ? -.78 : downward ? .42 : -.22),
-        yaw:weight*(heavy ? .14 : -.56),
-        roll:weight*(heavy ? .12 : 1.40),
-        tension:weight+.68*windBack
+        x:-.225*weight,
+        y:weight*(downward ? -.065 : .056),
+        z:-.047*weight,
+        pitch:weight*(downward ? .42 : -.22),
+        yaw:-.56*weight,
+        roll:1.40*weight,
+        tension:weight
       };
     }
 const c=document.querySelector('canvas'),g=c.getContext('2d');let strong=true,speed=1,time=0,prev=performance.now(),paused=false,playing=false,step=-1;
@@ -115,7 +118,7 @@ function frame(now){
   tube(bladePoint(-.19,0,0),bladePoint(.13,0,0),.014,.016,['#223239','#41565d']);
   tube(bladePoint(.12,-.034,0),bladePoint(.12,.034,0),.008,.008,steel);
   const glove=['#59747e','#415c67','#74909a'],sleeve=['#263e4a','#35515e','#496570'];
-  const support=mix([-.19,-.17,.5],bladePoint(-.10,-.022,0),strong?Math.min(1,reach/.65):0);
+  const support=mix([-.19,-.17,.5],bladePoint(-.10,-.022,0),strong?Math.min(1,p.brace/.65):0);
   const drop=strong?0:freeHandDrop(time,duration,dropStart);
   support[1]-=.55*drop;
   for(const [hand,sign] of [[grip,1],[support,-1]]){

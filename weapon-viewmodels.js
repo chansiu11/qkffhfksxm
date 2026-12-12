@@ -299,7 +299,9 @@
       const strike=150/(fireMode==='heavy'?800:420);
       const release=fireMode==='heavy'?350/800:strike;
       const u=phase<strike?phase/strike:Math.max(0,(phase-release)/(1-release));
-      const cut=phase<strike?1-(1-u)**2:1-u*u*(3-2*u);
+      const heavyDrive=Math.min(1,Math.max(0,(now-fireAt-100)/50));
+      const push=heavyDrive*heavyDrive*(3-2*heavyDrive);
+      const cut=phase<strike?(fireMode==='heavy'?push:1-(1-u)**2):1-u*u*(3-2*u);
       const stroke=shown==='knife'?cut*scale:0;
       const swing=stroke*(fireMode==='heavy'?-106:[-148,128,-80][combo]);
       const adsT=shown==='knife'?0:Math.max(0,Math.min(1,player.adsProgress||0));
@@ -310,6 +312,11 @@
         const smooth=t=>{t=Math.min(1,Math.max(0,t));return t*t*(3-2*t);};
         const lift=smooth(age/.35)*(1-smooth((age-1.75)/.42));
         const turn=smooth((age-.60)/.32)*(1-smooth((age-1.48)/.30));
+        if(fireMode==='heavy'){
+          const pull=smooth((now-fireAt)/100)*(1-push);
+          args.equipPose.y+=scale*32*pull;
+          args.equipPose.x-=scale*12*pull;
+        }
         const direction=combo===1?-1:1;
         args.equipPose.x+=scale*(-210*lift+(fireMode==='heavy'?-90:-52*direction)*cut);
         args.equipPose.y+=scale*(-118*lift-25*turn+(fireMode==='heavy'?-32:12)*cut);
@@ -723,18 +730,21 @@
       const release = heavy ? .35/duration : strike;
       const u = t < strike ? t / strike : Math.max(0,(t-release)/(1-release));
       const eased = u*u*(3-2*u);
-      const pullTime = .118;
-      const pullDepth = .24;
-      const thrustDepth = .025;
-      const heavyPathRetreat = .04;
-      const smoothPhase=x=>{
-        const v=Math.max(0,Math.min(1,x));
-        return v*v*(3-2*v);
-      };
-      const pull=.35*smoothPhase(seconds/.1)+.65*smoothPhase((seconds-.1)/(pullTime-.1));
-      const thrust=smoothPhase((seconds-pullTime)/(.15-pullTime));
-      const weight = t < strike ? (heavy ? thrust : 1-(1-u)**2) : 1-eased;
-      const windBack = heavy && seconds < .15 ? (seconds < pullTime ? pull : 1-thrust) : 0;
+      const weight = t < strike ? 1-(1-u)**2 : 1-eased;
+      if(heavy){
+        // Load close to the resting grip, then accelerate into the existing end pose.
+        const load=Math.min(1,Math.max(0,seconds/.10));
+        const drive=Math.min(1,Math.max(0,(seconds-.10)/.05));
+        const push=drive*drive*(3-2*drive);
+        const pull=load*load*(3-2*load)*(1-push);
+        const extend=t<strike?push:1-eased;
+        return {
+          x:-.018*pull-.39*extend, y:-.018*pull+.078*extend,
+          z:.065*pull+.015*extend, pitch:.075*pull-.78*extend,
+          yaw:.14*extend, roll:-.055*pull+.12*extend,
+          tension:extend, brace:.65*load*load*(3-2*load)*(t<strike?1:1-eased)
+        };
+      }
       if(!heavy && comboStep===0){
         // Enter from the right edge, sweep inward, then spend the cooldown returning.
         const entry=Math.min(1,Math.max(0,seconds/.026));
@@ -759,13 +769,13 @@
       }
       const downward = comboStep===2;
       return {
-        x:weight*(heavy ? -.39 : -.225)-.31*windBack,
-        y:weight*(heavy ? .078 : downward ? -.065 : .056),
-        z:weight*(heavy ? heavyPathRetreat-thrustDepth : -.047)+pullDepth*windBack,
-        pitch:weight*(heavy ? -.78 : downward ? .42 : -.22),
-        yaw:weight*(heavy ? .14 : -.56),
-        roll:weight*(heavy ? .12 : 1.40),
-        tension:weight+.68*windBack
+        x:-.225*weight,
+        y:weight*(downward ? -.065 : .056),
+        z:-.047*weight,
+        pitch:weight*(downward ? .42 : -.22),
+        yaw:-.56*weight,
+        roll:1.40*weight,
+        tension:weight
       };
     }
     let heavySlash=false, knifeComboStep=0, swingSeconds=.42, dropStart=0;
@@ -1085,7 +1095,7 @@
       const t=T.MathUtils.clamp(value,0,1);
       return t*t*(3-2*t);
     };
-    function syncHands({reloadT,draw,aim,age,shot,slash,stride,viewMotion,attackTravel}){
+    function syncHands({reloadT,draw,aim,age,shot,slash,stride,viewMotion,attackTravel,braceWeight}){
       if(!rightHand||!leftHand||!model?.userData.inspectGrip)return;
       if(rightHand.parent!==pivot)pivot.add(rightHand);
       const {inspectGrip,muzzle,handAnchors}=model.userData;
@@ -1116,7 +1126,7 @@
         }
         faceFreeKnifeHand(leftHand,slash,inspect);
         leftHand.scale.setScalar(.59);
-        const brace=heavySlash?ease(slash/.65):0;
+        const brace=heavySlash?ease(braceWeight/.65):0;
         if(brace>0){
           leftHand.rotateZ(-.18*brace);
         }
@@ -1567,7 +1577,7 @@
       const attackTravel=knife&&heavySlash&&slash>0
         ?heavyArmTravel.set(swingPose.x,swingPose.y+.065*slash,swingPose.z):null;
       if(attackTravel)attackTravel.weight=slash;
-      syncHands({reloadT,draw,aim,age,shot,slash,stride,viewMotion:motion,attackTravel});
+      syncHands({reloadT,draw,aim,age,shot,slash,stride,viewMotion:motion,attackTravel,braceWeight:swingPose?.brace??0});
       if(knife&&!heavySlash&&shot<.15)enterKnifeFromEdge(shot,knifeComboStep);
       if(knife)updateBladeTrail(now,shot);else lastTrailFrame=-Infinity;
       if(!knife){
