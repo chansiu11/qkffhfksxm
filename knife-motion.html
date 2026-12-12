@@ -1,10 +1,10 @@
-<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>칼 모션 연습실</title><style>*{box-sizing:border-box}body{margin:0;background:#101a22;color:#edf7f5;font:16px system-ui;display:grid;place-content:center;min-height:100vh}main{width:min(92vw,800px)}h1{font-size:24px}canvas{width:100%;background:radial-gradient(ellipse at center,#29404a,#101920);border:1px solid #455762;border-radius:12px}button{background:#263a43;color:white;border:1px solid #607480;padding:10px 18px;margin:8px 5px 0 0;border-radius:7px;cursor:pointer}button[aria-pressed=true]{background:#136257}</style><main><h1>칼 모션 연습실</h1><canvas width="800" height="440" aria-label="1인칭 칼 애니메이션"></canvas><div><button id="light" aria-pressed="false">좌클릭 · 3연속 베기</button><button id="heavy" aria-pressed="true">우클릭 · 양손 찌르기</button><button id="slow" aria-pressed="false">0.5배속</button><button id="pause">일시정지</button></div></main><script>
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>칼 모션 연습실</title><style>*{box-sizing:border-box}body{margin:0;background:#101a22;color:#edf7f5;font:16px system-ui;display:grid;place-content:center;min-height:100vh}main{width:min(92vw,800px)}h1{font-size:24px}canvas{width:100%;background:radial-gradient(ellipse at center,#29404a,#101920);border:1px solid #455762;border-radius:12px}button{background:#263a43;color:white;border:1px solid #607480;padding:10px 18px;margin:8px 5px 0 0;border-radius:7px;cursor:pointer}button[aria-pressed=true]{background:#136257}</style><main><h1>칼 모션 연습실</h1><canvas width="800" height="440" aria-label="1인칭 칼 애니메이션"></canvas><div><button id="light" aria-pressed="false">좌클릭 · 한 번 베기</button><button id="heavy" aria-pressed="true">우클릭 · 양손 찌르기</button><button id="slow" aria-pressed="false">0.5배속</button><button id="pause">일시정지</button></div></main><script>
 function knifeSwingPose(seconds, heavy, comboStep) {
       // Time, horizontal/vertical/depth travel, pitch, yaw, roll, free-hand tension.
       const poses = heavy ? [
-        [0,0,0,0,0,0,0,0], [.22,.018,.015,.046,-.38,.16,-.18,.75],
-        [.49,-.12,.078,-.23,-.78,-.20,.12,1], [.56,-.12,.078,-.23,-.78,-.20,.12,1],
-        [.81,-.045,.024,-.06,-.28,-.07,.08,.55], [1,0,0,0,0,0,0,0]
+        [0,0,0,0,0,0,0,0], [.22,-.18,.015,.046,-.38,.16,-.18,.75],
+        [.49,-.30,.078,-.23,-.78,-.20,.12,1], [.56,-.30,.078,-.23,-.78,-.20,.12,1],
+        [.81,-.14,.024,-.06,-.28,-.07,.08,.55], [1,0,0,0,0,0,0,0]
       ] : comboStep===2 ? [
         [0,0,0,0,0,0,0,0], [.22,.065,.09,.012,-.42,.25,-.72,.4],
         [.57,-.235,-.065,-.045,.42,-.48,1.40,1],
@@ -23,17 +23,19 @@ function knifeSwingPose(seconds, heavy, comboStep) {
       const side = !heavy && comboStep===1 ? -1 : 1;
       return {x:side*at(1), y:at(2), z:at(3), pitch:at(4), yaw:side*at(5), roll:side*at(6), tension:at(7)};
     }
-const c=document.querySelector('canvas'),g=c.getContext('2d');let strong=true,speed=1,time=0,prev=performance.now(),paused=false;
-function choose(value){strong=value;time=0;light.setAttribute('aria-pressed',!value);heavy.setAttribute('aria-pressed',value)}
-light.onclick=()=>choose(false);heavy.onclick=()=>choose(true);slow.onclick=()=>{speed=speed===1?.5:1;slow.setAttribute('aria-pressed',speed===.5)};pause.onclick=()=>{paused=!paused;pause.textContent=paused?'재생':'일시정지'};c.onpointerdown=e=>choose(e.button===2);c.oncontextmenu=e=>e.preventDefault();
+const c=document.querySelector('canvas'),g=c.getContext('2d');let strong=true,speed=1,time=0,prev=performance.now(),paused=false,playing=false,step=-1;
+pause.disabled=true;
+function choose(value){strong=value;time=0;playing=true;paused=false;prev=performance.now();pause.disabled=false;pause.textContent='일시정지';step=strong?-1:(step+1)%3;light.setAttribute('aria-pressed',!value);heavy.setAttribute('aria-pressed',value)}
+light.onclick=()=>choose(false);heavy.onclick=()=>choose(true);slow.onclick=()=>{speed=speed===1?.5:1;slow.setAttribute('aria-pressed',speed===.5)};pause.onclick=()=>{paused=!paused;pause.textContent=paused?'재생':'일시정지'};c.onpointerdown=e=>{if(e.button===0||e.button===2)choose(e.button===2)};c.oncontextmenu=e=>e.preventDefault();
 // Camera space uses positive depth. Every vertex goes through the same lens.
 const project=([x,y,z])=>[400+510*x/z,220-510*y/z];
 const mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
 const target=[0,0,1.08];
 function frame(now){
-  if(!paused)time+=Math.min(.05,(now-prev)/1000)*speed;
+  const duration=strong?.76:.40;
+  if(playing&&!paused){time=Math.min(duration,time+Math.max(0,Math.min(.05,(now-prev)/1000))*speed);if(time>=duration){playing=false;pause.disabled=true;}}
   prev=now;
-  const period=strong?1.12:.45, p=knifeSwingPose(time%period,strong,Math.floor(time/period)%3);
+  const p=knifeSwingPose(time,strong,step);
   const reach=p.tension, grip=[.19+p.x,-.14+p.y,.49-p.z];
   // Rotate a fixed-length blade through the cut, keeping the edge broadside.
   const angle=-.47-p.roll, tilt=.35+p.pitch*.45;
