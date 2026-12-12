@@ -1339,6 +1339,21 @@
       }
       oldTip.copy(tip);oldEdge.copy(edge);lastTrailFrame=now;
     }
+    const heavyGrip=new T.Vector3(), turnedGrip=new T.Vector3();
+    const bladeAxis=new T.Vector3(), thrustAxis=new T.Vector3();
+    const aimBlade=new T.Quaternion(), partialAim=new T.Quaternion();
+    function aimHeavyKnife(weight){
+      // Rotate about the gripping hand, preserving its leftward pull and forward travel.
+      const grip=model.userData.handAnchors?.hold||model.userData.inspectGrip;
+      model.localToWorld(heavyGrip.copy(grip));
+      bladeAxis.copy(readMuzzle()).sub(heavyGrip).normalize();
+      thrustAxis.set(-.17,0,-1.08).sub(heavyGrip).normalize();
+      aimBlade.setFromUnitVectors(bladeAxis,thrustAxis);
+      partialAim.identity().slerp(aimBlade,weight);
+      pivot.quaternion.premultiply(partialAim);
+      model.localToWorld(turnedGrip.copy(grip));
+      pivot.position.add(heavyGrip.sub(turnedGrip));
+    }
     function readMuzzle(){
       model.updateWorldMatrix(true,false);
       return model.localToWorld(tip.copy(model.userData.muzzle));
@@ -1459,12 +1474,8 @@
         pivot.rotation.x+=swingPose.pitch;
         pivot.rotation.y+=swingPose.yaw;
         pivot.rotation.z+=.74*swingPose.roll-.46;
-        if(heavySlash && slash>0){
-          readMuzzle();
-          pivot.position.x+=(-.12-tip.x)*slash;
-          pivot.position.y-=tip.y*slash;
-        }
         pivot.position.y+=.065*slash;
+        if(heavySlash && slash>0)aimHeavyKnife(slash);
       } else if(catalog[selected]?.canScope){
         const ads=smooth(aim);
         pivot.rotation.x*=1-ads;
