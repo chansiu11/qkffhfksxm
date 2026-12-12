@@ -19,6 +19,18 @@ function freeHandDrop(seconds, duration) {
       const thrust = drive*drive*(3-2*drive);
       const weight = t < strike ? (heavy ? thrust : 1-(1-u)**2) : 1-eased;
       const windBack = heavy && seconds < .1 ? (seconds < pullTime ? pull : 1-thrust) : 0;
+      if(!heavy && comboStep===0){
+        // Enter from the right edge, sweep inward, then spend the cooldown returning.
+        const entry=Math.min(1,Math.max(0,seconds/.026));
+        const sweep=Math.min(1,Math.max(0,(seconds-.026)/.074));
+        const a=entry*entry*(3-2*entry), b=sweep*sweep*(3-2*sweep);
+        const recovery=Math.min(1,Math.max(0,(seconds-.1)/(duration-.1)));
+        const back=1-recovery*recovery*(3-2*recovery);
+        const offset=(edge,finish)=>(a*edge+(finish-edge)*b)*back;
+        return {x:offset(.16,-.066),y:offset(.085,.091),z:offset(.01,-.065),
+          pitch:offset(-.19,.15),yaw:offset(.32,-.51),roll:offset(-.38,.80),
+          tension:offset(.25,1)};
+      }
       const backhand = !heavy && comboStep===1;
       const downward = comboStep===2;
       return {
@@ -47,7 +59,7 @@ function frame(now){
   const p=knifeSwingPose(time,strong,step,duration);
   const reach=p.tension, grip=[.19+p.x,-.14+p.y,.49-p.z];
   // Rotate a fixed-length blade through the cut, keeping the edge broadside.
-  const angle=-.47-p.roll, tilt=.35+p.pitch*.45;
+  const angle=-.47-p.roll, tilt=.35+p.pitch*.45+(!strong && step===0?.58*reach:0);
   const bladeLength=.29, span=bladeLength*Math.cos(tilt);
   const edge=[span*Math.sin(angle),span*Math.cos(angle),bladeLength*Math.sin(tilt)];
   const attackTarget=strong?[-.17,target[1],target[2]]:target;
