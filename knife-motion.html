@@ -136,12 +136,23 @@ function frame(now){
   tube(bladePoint(-.19,0,0),bladePoint(.13,0,0),.014,.016,['#223239','#41565d']);
   tube(bladePoint(.12,-.034,0),bladePoint(.12,.034,0),.008,.008,steel);
   const glove=['#59747e','#415c67','#74909a'],sleeve=['#263e4a','#35515e','#496570'];
-  const support=mix([-.19,-.17,.5],bladePoint(-.10,-.022,0),strong?Math.min(1,p.brace/.65):0);
+  const reverse=strong?Math.min(1,p.brace/.65):0;
+  const support=mix([-.19,-.17,.5],bladePoint(-.235,0,0),reverse);
+  if(reverse>0){
+    const pt=(t,w,h)=>bladePoint(t,w*reverse,h*reverse);
+    for(let i=0;i<4;i++){
+      const w=(i-1.5)*.014;
+      tube(pt(-.235,w,0),pt(-.21,w,.065),.009*reverse,.006*reverse,glove);
+      const t=(i-1.5)*.045;
+      tube(pt(t,-.023,-.015),pt(t,-.022,.021),.009*reverse,.008*reverse,glove);
+    }
+    tube(pt(-.09,.018,0),pt(-.065,-.014,.028),.013*reverse,.009*reverse,glove);
+  }
   const drop=strong?0:freeHandDrop(time,duration,dropStart);
   support[1]-=.55*drop;
   for(const [hand,sign] of [[grip,1],[support,-1]]){
     if(sign<0 && drop>=.999)continue;
-    const wrist=[hand[0]+sign*.015,hand[1]-.026,hand[2]-.045];
+    const wrist=mix([hand[0]+sign*.015,hand[1]-.026,hand[2]-.045],sign>0?bladePoint(.07,.038,-.021):bladePoint(-.25,-.028,-.032),reverse);
     const restElbow=[sign*.21-wrist[0],-.25-wrist[1],.23-wrist[2]];
     const towardElbow=strong?mix(restElbow,[sign*.10,-.42,-.22],reach):restElbow;
     const length=Math.hypot(...towardElbow)||1;

@@ -673,6 +673,7 @@
       if(rear)hold.copy(body.worldToLocal(new T.Vector3(mid.x,y,(rear[0]+rear[1])/2)));
     }
     body.userData.handAnchors={
+      pommel:blade?point(holdHeight,0):null,
       hold,
       support:profile?point(profile[2],profile[3]):point(heavy?.59:.62,bullpup?.66:short?.64:.68),
       reload:point(.28,heavy?.48:bullpup?.26:.43),
@@ -1019,7 +1020,7 @@
       gripOffset.copy(hand.userData.gripCenter).multiplyScalar(size).applyQuaternion(hand.quaternion);
       hand.position.copy(contact).sub(gripOffset);
     }
-    function fitKnifeHand(hand,contact,size) {
+    function fitKnifeHand(hand,contact,size,reverse) {
       fitGrip(hand,contact,size,0,0,-1,.85,-.52,0);
       handFacing.copy(hand.userData.palmNormal).applyQuaternion(hand.quaternion);
       handFacing.addScaledVector(gripAxis,-handFacing.dot(gripAxis)).normalize();
@@ -1027,6 +1028,7 @@
       const sin=gripCross.crossVectors(handFacing,targetFacing).dot(gripAxis);
       const cos=handFacing.dot(targetFacing);
       hand.quaternion.premultiply(rollCorrection.setFromAxisAngle(gripAxis,Math.atan2(sin,cos)));
+      if(reverse>0)hand.quaternion.premultiply(rollCorrection.setFromAxisAngle(targetFacing,Math.PI*reverse));
       gripOffset.copy(hand.userData.gripCenter).multiplyScalar(size).applyQuaternion(hand.quaternion);
       hand.position.copy(contact).sub(gripOffset);
     }
@@ -1111,7 +1113,8 @@
       const size=(handAnchors?.gripSize??.74)*modelScale*(pistol?1.09:1);
       const inspect=Number.isFinite(age)?ease(age/.24)*(1-ease((age-2.55)/.33)):0;
       weaponPoint(leftContact,grip);
-      if(knife)fitKnifeHand(rightHand,leftContact,size);
+      const reverse=knife&&heavySlash?ease(braceWeight/.65):0;
+      if(knife)fitKnifeHand(rightHand,leftContact,size,reverse);
       else fitGrip(rightHand,leftContact,size,0,1,pistol?-.25:-.12,.39,-.42,.84);
       rightHand.visible=true;
       relaxHand(rightHand,0,knife?1:0);
@@ -1132,25 +1135,30 @@
         }
         faceFreeKnifeHand(leftHand,slash,inspect);
         leftHand.scale.setScalar(.59);
-        const brace=heavySlash?ease(braceWeight/.65):0;
-        if(brace>0){
-          leftHand.rotateZ(-.18*brace);
+        editWeapon();
+        if(reverse>0 && handAnchors.pommel){
+          // Support the end cap with the open palm, in overlay scene coordinates.
+          model.localToWorld(bladePosition.copy(handAnchors.pommel));
+          scene.worldToLocal(bladePosition);
+          model.localToWorld(leftContact.copy(grip));
+          scene.worldToLocal(leftContact);
+          targetFacing.copy(leftContact).sub(bladePosition).normalize();
+          const normal=leftHand.userData.palmNormal, fingers=leftHand.userData.palmDirection;
+          handSide.crossVectors(fingers,normal).normalize();
+          gripBasis.makeBasis(fingers,normal,handSide);
+          inverseFrame.setFromRotationMatrix(gripBasis).invert();
+          fingerDirection.set(.48,1,0);
+          fingerDirection.addScaledVector(targetFacing,-fingerDirection.dot(targetFacing)).normalize();
+          handSide.crossVectors(fingerDirection,targetFacing);
+          gripBasis.makeBasis(fingerDirection,targetFacing,handSide);
+          rollCorrection.setFromRotationMatrix(gripBasis).multiply(inverseFrame);
+          leftHand.quaternion.slerp(rollCorrection,reverse);
+          gripOffset.copy(leftHand.userData.gripCenter).multiplyScalar(.59).applyQuaternion(leftHand.quaternion);
+          leftHand.position.lerp(bladePosition.addScaledVector(targetFacing,-.009).sub(gripOffset),reverse);
         }
-        relaxHand(leftHand,(.97-.33*slash)*(1-brace),brace);
+        relaxHand(leftHand,(.97-.33*slash)*(1-reverse)+.95*reverse,0);
         editHand(rightHand,'handL');
         editHand(leftHand,'handR');
-        if(brace>0){
-          rightHand.updateWorldMatrix(true,false);
-          leftHand.updateWorldMatrix(true,false);
-          rightHand.localToWorld(bladePosition.copy(rightHand.userData.gripCenter));
-          scene.worldToLocal(bladePosition);
-          bladePosition.x-=.045;
-          bladePosition.y-=.024;
-          leftHand.localToWorld(leftContact.copy(leftHand.userData.gripCenter));
-          scene.worldToLocal(leftContact);
-          leftHand.position.addScaledVector(bladePosition.sub(leftContact),brace);
-        }
-        editWeapon();
         aimForearm(rightHand,1,attackTravel);
         aimForearm(leftHand,-1,attackTravel);
         if(drop>=.999){leftHand.visible=false;if(leftHand.forearm)leftHand.forearm.visible=false;}
@@ -1201,7 +1209,7 @@
           add(new T.BoxGeometry(.036,.014,.17),0x9aa9b2,-.114);
           blade.userData.inspectGrip=new T.Vector3(0,0,.046);
           blade.userData.muzzle=new T.Vector3(0,0,-.199);
-          blade.userData.handAnchors={hold:new T.Vector3(0,0,.046),gripSize:.68};
+          blade.userData.handAnchors={pommel:new T.Vector3(0,0,.105),hold:new T.Vector3(0,0,.046),gripSize:.68};
           blade.userData.viewScale=1;
           blade.userData.inspectCorners=[];
           return blade;
