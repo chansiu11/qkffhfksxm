@@ -880,7 +880,7 @@
         part.scale.copy(editScale);
       }
     }
-    function aimForearm(hand,side){
+    function aimForearm(hand,side,attackTravel=null){
       const arm=hand.forearm;
       if(!arm)return;
       hand.updateWorldMatrix(true,false);
@@ -939,6 +939,7 @@
           -depth
         );
       }
+      if(attackTravel)takeoff.addScaledVector(attackTravel,.78);
       armDirection.copy(takeoff).sub(arm.position);
       const reach=armDirection.length();
       armDirection.normalize();
@@ -1074,7 +1075,7 @@
       const t=T.MathUtils.clamp(value,0,1);
       return t*t*(3-2*t);
     };
-    function syncHands({reloadT,draw,aim,age,shot,slash,stride,viewMotion}){
+    function syncHands({reloadT,draw,aim,age,shot,slash,stride,viewMotion,attackTravel}){
       if(!rightHand||!leftHand||!model?.userData.inspectGrip)return;
       if(rightHand.parent!==pivot)pivot.add(rightHand);
       const {inspectGrip,muzzle,handAnchors}=model.userData;
@@ -1113,6 +1114,8 @@
         editHand(rightHand,'handL');
         editHand(leftHand,'handR');
         if(brace>0){
+          rightHand.updateWorldMatrix(true,false);
+          leftHand.updateWorldMatrix(true,false);
           rightHand.localToWorld(bladePosition.copy(rightHand.userData.gripCenter));
           scene.worldToLocal(bladePosition);
           bladePosition.x-=.045;
@@ -1122,8 +1125,8 @@
           leftHand.position.addScaledVector(bladePosition.sub(leftContact),brace);
         }
         editWeapon();
-        aimForearm(rightHand,1);
-        aimForearm(leftHand,-1);
+        aimForearm(rightHand,1,attackTravel);
+        aimForearm(leftHand,-1,attackTravel);
         if(drop>=.999){leftHand.visible=false;if(leftHand.forearm)leftHand.forearm.visible=false;}
         return;
       }
@@ -1350,7 +1353,9 @@
     const heavyGrip=new T.Vector3(), turnedGrip=new T.Vector3();
     const bladeAxis=new T.Vector3(), thrustAxis=new T.Vector3();
     const aimBlade=new T.Quaternion(), partialAim=new T.Quaternion();
+    const heavyArmTravel=new T.Vector3();
     function aimHeavyKnife(weight){
+      pivot.updateWorldMatrix(true,true);
       // Rotate about the gripping hand, preserving its leftward pull and forward travel.
       const grip=model.userData.handAnchors?.hold||model.userData.inspectGrip;
       model.localToWorld(heavyGrip.copy(grip));
@@ -1532,7 +1537,9 @@
         pivot.position.x+=motion.swayX;
         pivot.position.y+=motion.swayY+motion.armDip;
       }
-      syncHands({reloadT,draw,aim,age,shot,slash,stride,viewMotion:motion});
+      const attackTravel=knife&&heavySlash&&slash>0
+        ?heavyArmTravel.set(swingPose.x,swingPose.y+.065*slash,swingPose.z):null;
+      syncHands({reloadT,draw,aim,age,shot,slash,stride,viewMotion:motion,attackTravel});
       if(knife)updateBladeTrail(now,shot);else lastTrailFrame=-Infinity;
       if(!knife){
         rotateHeldPoseFromShoulder(aimedKick(api.getVisualKick(now),aim));
