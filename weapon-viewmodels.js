@@ -618,7 +618,7 @@
     body.updateMatrixWorld(true);
     const bounds=new T.Box3().setFromObject(body);
     const cap=new T.Box3();
-    const cutoff=bounds.min.z+.025*(bounds.max.z-bounds.min.z);
+    const cutoff=bounds.min.z+(id==='knife'?.0001:.025)*(bounds.max.z-bounds.min.z);
     mesh.traverse(node=>{
       if(!node.isMesh)return;
       const vertices=node.geometry.attributes.position;
