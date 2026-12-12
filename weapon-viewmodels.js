@@ -1320,7 +1320,13 @@
     function knifeImpact(time,heavy){
       const t=(time-(heavy?.35:.15))/(heavy?.16:.11);
       if(t<=0||t>=1)return 0;
-      return Math.sin(t*Math.PI*4)*(1-t)**2*(heavy?1:.55);
+      // Two fixed extremes: upward kick, smaller downward rebound, then rest.
+      const ease=x=>x*x*(3-2*x);
+      let offset;
+      if(t<.25)offset=ease(t/.25);
+      else if(t<.65)offset=1-1.35*ease((t-.25)/.40);
+      else offset=-.35*(1-ease((t-.65)/.35));
+      return offset*(heavy?1:.55);
     }
     api.knifeImpact=()=>selected==='knife'?knifeImpact((performance.now()-fired)/1000,heavySlash):0;
     api.fire=(mode,visualDuration)=>{
