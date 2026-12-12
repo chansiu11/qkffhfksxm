@@ -954,6 +954,12 @@
       armCross.crossVectors(armAxis,armLocalNormal);
       inverseFrame.setFromRotationMatrix(gripBasis.makeBasis(armAxis,armLocalNormal,armCross)).invert();
       arm.quaternion.multiply(inverseFrame);
+      if(selected==='knife'){
+        // Bend from the wrist's current orientation without adding axial twist.
+        armCross.copy(armAxis).applyQuaternion(rollCorrection).normalize();
+        inverseFrame.setFromUnitVectors(armCross,armDirection);
+        arm.quaternion.copy(rollCorrection).premultiply(inverseFrame);
+      }
       arm.scale.setScalar(armScale.x);
       const {x,y,z}=armAxis;
       const thickness=(side===1?.78:.87)*size;
@@ -1101,18 +1107,20 @@
         leftHand.scale.setScalar(.59);
         const brace=heavySlash?ease(slash/.65):0;
         if(brace>0){
-          // Follow the grip in scene space while the blade moves with its pivot.
-          bladePosition.copy(leftContact);
-          pivot.localToWorld(bladePosition);
-          scene.worldToLocal(bladePosition);
-          bladePosition.x-=.025;
-          bladePosition.y-=.018;
-          leftHand.position.lerp(bladePosition,brace);
           leftHand.rotateZ(-.18*brace);
         }
         relaxHand(leftHand,(.97-.33*slash)*(1-brace),brace);
         editHand(rightHand,'handL');
         editHand(leftHand,'handR');
+        if(brace>0){
+          rightHand.localToWorld(bladePosition.copy(rightHand.userData.gripCenter));
+          scene.worldToLocal(bladePosition);
+          bladePosition.x-=.045;
+          bladePosition.y-=.024;
+          leftHand.localToWorld(leftContact.copy(leftHand.userData.gripCenter));
+          scene.worldToLocal(leftContact);
+          leftHand.position.addScaledVector(bladePosition.sub(leftContact),brace);
+        }
         editWeapon();
         aimForearm(rightHand,1);
         aimForearm(leftHand,-1);
@@ -1346,11 +1354,16 @@
       // Rotate about the gripping hand, preserving its leftward pull and forward travel.
       const grip=model.userData.handAnchors?.hold||model.userData.inspectGrip;
       model.localToWorld(heavyGrip.copy(grip));
-      bladeAxis.copy(readMuzzle()).sub(heavyGrip).normalize();
+      if(modelParts?.blade?.userData.rest){
+        const blade=modelParts.blade;
+        blade.localToWorld(tip.copy(model.userData.muzzle).sub(blade.userData.rest));
+      }else readMuzzle();
+      bladeAxis.copy(tip).sub(heavyGrip).normalize();
       thrustAxis.set(-.17,0,-1.08).sub(heavyGrip).normalize();
       aimBlade.setFromUnitVectors(bladeAxis,thrustAxis);
       partialAim.identity().slerp(aimBlade,weight);
       pivot.quaternion.premultiply(partialAim);
+      pivot.updateWorldMatrix(true,true);
       model.localToWorld(turnedGrip.copy(grip));
       pivot.position.add(heavyGrip.sub(turnedGrip));
     }
