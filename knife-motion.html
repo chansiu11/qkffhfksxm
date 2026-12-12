@@ -76,7 +76,13 @@ let trailHistory=[];
 function knifeImpact(time,heavy){
       const t=(time-(heavy?.35:.15))/(heavy?.16:.11);
       if(t<=0||t>=1)return 0;
-      return Math.sin(t*Math.PI*4)*(1-t)**2*(heavy?1:.55);
+      // Two fixed extremes: upward kick, smaller downward rebound, then rest.
+      const ease=x=>x*x*(3-2*x);
+      let offset;
+      if(t<.25)offset=ease(t/.25);
+      else if(t<.65)offset=1-1.35*ease((t-.25)/.40);
+      else offset=-.35*(1-ease((t-.65)/.35));
+      return offset*(heavy?1:.55);
     }
 function frame(now){
   const duration=strong?.80:.42;
@@ -119,7 +125,7 @@ function frame(now){
   g.clearRect(0,0,800,440);
   const kick=knifeImpact(time,strong);
   g.save();
-  g.translate(3*kick,-6*kick);
+  g.translate(0,-6*kick);
   const center=project(target);g.strokeStyle='#627e85';g.lineWidth=1;
   for(const radius of [17,34,48]){g.beginPath();g.arc(...center,radius,0,2*Math.PI);g.stroke()}
   const steel=['#ddedf0','#67838b','#adcad0','#4e666e'];
