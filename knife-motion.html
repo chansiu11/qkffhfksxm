@@ -18,12 +18,13 @@ function freeHandDrop(seconds, duration, start=0) {
         const drive=Math.min(1,Math.max(0,(seconds-.10)/.05));
         const push=drive*drive*(3-2*drive);
         const pull=load*load*(3-2*load)*(1-push);
-        const extend=t<strike?push:1-eased;
+        // Draw back along the thrust axis with both hands already in position.
+        const pose=t<strike?1:1-eased;
         return {
-          x:-.018*pull-.39*extend, y:-.018*pull+.078*extend,
-          z:.065*pull+.015*extend, pitch:.075*pull-.78*extend,
-          yaw:.14*extend, roll:-.055*pull+.12*extend,
-          tension:extend, brace:.65*load*load*(3-2*load)*(t<strike?1:1-eased)
+          x:-.39*pose, y:.078*pose,
+          z:.015*pose+.085*pull, pitch:-.78*pose,
+          yaw:.14*pose, roll:.12*pose,
+          tension:pose, brace:.65*pose
         };
       }
       if(!heavy && comboStep===0){
