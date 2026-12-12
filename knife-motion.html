@@ -4,17 +4,23 @@ function knifeSwingPose(seconds, heavy, comboStep, duration) {
       const strike = .1 / duration;
       const u = t < strike ? t / strike : (t - strike) / (1 - strike);
       const eased = u*u*(3-2*u);
-      const weight = t < strike ? 1-(1-u)**2 : 1-eased;
+      const pullTime = .035;
+      const pull = heavy && seconds < pullTime
+        ? Math.sin(Math.PI * Math.max(0,seconds) / (2*pullTime))**2 : 0;
+      const drive = Math.min(1,Math.max(0,(seconds-pullTime)/(.1-pullTime)));
+      const thrust = drive*drive*(3-2*drive);
+      const weight = t < strike ? (heavy ? thrust : 1-(1-u)**2) : 1-eased;
+      const windBack = heavy && seconds < .1 ? (seconds < pullTime ? pull : 1-thrust) : 0;
       const side = comboStep===1 ? -1 : 1;
       const downward = comboStep===2;
       return {
         x:weight*(heavy ? -.34 : -.225*side),
         y:weight*(heavy ? .078 : downward ? -.065 : .056),
-        z:weight*(heavy ? -.23 : -.047),
+        z:weight*(heavy ? -.23 : -.047)+.065*windBack,
         pitch:weight*(heavy ? -.78 : downward ? .42 : -.22),
         yaw:weight*(heavy ? .14 : -.56*side),
         roll:weight*(heavy ? .12 : 1.40*side),
-        tension:weight
+        tension:weight+.32*windBack
       };
     }
 const c=document.querySelector('canvas'),g=c.getContext('2d');let strong=true,speed=1,time=0,prev=performance.now(),paused=false,playing=false,step=-1;
