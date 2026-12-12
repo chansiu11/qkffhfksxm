@@ -731,6 +731,18 @@
       const thrust = drive*drive*(3-2*drive);
       const weight = t < strike ? (heavy ? thrust : 1-(1-u)**2) : 1-eased;
       const windBack = heavy && seconds < .1 ? (seconds < pullTime ? pull : 1-thrust) : 0;
+      if(!heavy && comboStep===0){
+        // Enter from the right edge, sweep inward, then spend the cooldown returning.
+        const entry=Math.min(1,Math.max(0,seconds/.026));
+        const sweep=Math.min(1,Math.max(0,(seconds-.026)/.074));
+        const a=entry*entry*(3-2*entry), b=sweep*sweep*(3-2*sweep);
+        const recovery=Math.min(1,Math.max(0,(seconds-.1)/(duration-.1)));
+        const back=1-recovery*recovery*(3-2*recovery);
+        const offset=(edge,finish)=>(a*edge+(finish-edge)*b)*back;
+        return {x:offset(.16,-.066),y:offset(.085,.091),z:offset(.01,-.065),
+          pitch:offset(-.19,.15),yaw:offset(.32,-.51),roll:offset(-.38,.80),
+          tension:offset(.25,1)};
+      }
       const backhand = !heavy && comboStep===1;
       const downward = comboStep===2;
       return {
