@@ -712,9 +712,9 @@
     function knifeSwingPose(seconds, heavy, comboStep) {
       // Time, horizontal/vertical/depth travel, pitch, yaw, roll, free-hand tension.
       const poses = heavy ? [
-        [0,0,0,0,0,0,0,0], [.22,.018,.015,.046,-.38,.16,-.18,.75],
-        [.49,-.12,.078,-.23,-.78,-.20,.12,1], [.56,-.12,.078,-.23,-.78,-.20,.12,1],
-        [.81,-.045,.024,-.06,-.28,-.07,.08,.55], [1,0,0,0,0,0,0,0]
+        [0,0,0,0,0,0,0,0], [.22,-.18,.015,.046,-.38,.16,-.18,.75],
+        [.49,-.30,.078,-.23,-.78,-.20,.12,1], [.56,-.30,.078,-.23,-.78,-.20,.12,1],
+        [.81,-.14,.024,-.06,-.28,-.07,.08,.55], [1,0,0,0,0,0,0,0]
       ] : comboStep===2 ? [
         [0,0,0,0,0,0,0,0], [.22,.065,.09,.012,-.42,.25,-.72,.4],
         [.57,-.235,-.065,-.045,.42,-.48,1.40,1],
@@ -1399,7 +1399,7 @@
         pivot.rotation.z+=swingPose.roll-.46;
         if(heavySlash && slash>0){
           readMuzzle();
-          pivot.position.x-=tip.x*slash;
+          // Keep the lateral grip travel instead of recentering the entire hand rig.
           pivot.position.y-=tip.y*slash;
         }
       } else if(catalog[selected]?.canScope){
