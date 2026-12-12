@@ -301,7 +301,7 @@
       const u=phase<strike?phase/strike:Math.max(0,(phase-release)/(1-release));
       const heavyDrive=Math.min(1,Math.max(0,(now-fireAt-100)/50));
       const push=heavyDrive*heavyDrive*(3-2*heavyDrive);
-      const cut=phase<strike?(fireMode==='heavy'?push:1-(1-u)**2):1-u*u*(3-2*u);
+      const cut=phase<strike?(fireMode==='heavy'?1:1-(1-u)**2):1-u*u*(3-2*u);
       const stroke=shown==='knife'?cut*scale:0;
       const swing=stroke*(fireMode==='heavy'?-106:[-148,128,-80][combo]);
       const adsT=shown==='knife'?0:Math.max(0,Math.min(1,player.adsProgress||0));
@@ -737,12 +737,13 @@
         const drive=Math.min(1,Math.max(0,(seconds-.10)/.05));
         const push=drive*drive*(3-2*drive);
         const pull=load*load*(3-2*load)*(1-push);
-        const extend=t<strike?push:1-eased;
+        // Draw back along the thrust axis with both hands already in position.
+        const pose=t<strike?1:1-eased;
         return {
-          x:-.018*pull-.39*extend, y:-.018*pull+.078*extend,
-          z:.065*pull+.015*extend, pitch:.075*pull-.78*extend,
-          yaw:.14*extend, roll:-.055*pull+.12*extend,
-          tension:extend, brace:.65*load*load*(3-2*load)*(t<strike?1:1-eased)
+          x:-.39*pose, y:.078*pose,
+          z:.015*pose+.085*pull, pitch:-.78*pose,
+          yaw:.14*pose, roll:.12*pose,
+          tension:pose, brace:.65*pose
         };
       }
       if(!heavy && comboStep===0){
