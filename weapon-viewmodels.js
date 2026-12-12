@@ -296,8 +296,8 @@
       const drawProgress=Math.min(1,Math.max(0,(now-switchAt)/equipMs));
       const drawPose=equipPose(shown,drawProgress,scale);
       const phase=Math.min(1,(now-fireAt)/(fireMode==='heavy'?800:420));
-      const strike=100/(fireMode==='heavy'?800:420);
-      const release=fireMode==='heavy'?300/800:strike;
+      const strike=150/(fireMode==='heavy'?800:420);
+      const release=fireMode==='heavy'?350/800:strike;
       const u=phase<strike?phase/strike:Math.max(0,(phase-release)/(1-release));
       const cut=phase<strike?1-(1-u)**2:1-u*u*(3-2*u);
       const stroke=shown==='knife'?cut*scale:0;
@@ -719,39 +719,41 @@
     }
     function knifeSwingPose(seconds, heavy, comboStep, duration) {
       const t = Math.max(0, Math.min(1, seconds / duration));
-      const strike = .1 / duration;
-      const release = heavy ? .30/duration : strike;
+      const strike = .15 / duration;
+      const release = heavy ? .35/duration : strike;
       const u = t < strike ? t / strike : Math.max(0,(t-release)/(1-release));
       const eased = u*u*(3-2*u);
-      const pullTime = .045;
+      const pullTime = .118;
       const pullDepth = .24;
       const thrustDepth = .025;
       const heavyPathRetreat = .04;
-      const pull = heavy && seconds < pullTime
-        ? Math.sin(Math.PI * Math.max(0,seconds) / (2*pullTime))**2 : 0;
-      const drive = Math.min(1,Math.max(0,(seconds-pullTime)/(.1-pullTime)));
-      const thrust = drive*drive*(3-2*drive);
+      const smoothPhase=x=>{
+        const v=Math.max(0,Math.min(1,x));
+        return v*v*(3-2*v);
+      };
+      const pull=.35*smoothPhase(seconds/.1)+.65*smoothPhase((seconds-.1)/(pullTime-.1));
+      const thrust=smoothPhase((seconds-pullTime)/(.15-pullTime));
       const weight = t < strike ? (heavy ? thrust : 1-(1-u)**2) : 1-eased;
-      const windBack = heavy && seconds < .1 ? (seconds < pullTime ? pull : 1-thrust) : 0;
+      const windBack = heavy && seconds < .15 ? (seconds < pullTime ? pull : 1-thrust) : 0;
       if(!heavy && comboStep===0){
         // Enter from the right edge, sweep inward, then spend the cooldown returning.
         const entry=Math.min(1,Math.max(0,seconds/.026));
-        const sweep=Math.min(1,Math.max(0,(seconds-.026)/.074));
+        const sweep=Math.min(1,Math.max(0,(seconds-.026)/.124));
         const a=entry*entry*(3-2*entry), b=sweep*sweep*(3-2*sweep);
-        const recovery=Math.min(1,Math.max(0,(seconds-.1)/(duration-.1)));
+        const recovery=Math.min(1,Math.max(0,(seconds-.15)/(duration-.15)));
         const back=1-recovery*recovery*(3-2*recovery);
         const offset=(edge,finish)=>(a*edge+(finish-edge)*b)*back;
-        return {x:offset(.16,-.066),y:offset(.085,.091),z:offset(.01,-.065),
+        return {x:offset(.16,-.066),y:offset(.012,.091),z:offset(.01,-.065),
           pitch:offset(-.19,.15),yaw:offset(.32,-.51),roll:offset(-.38,.80),
           tension:offset(.25,1)};
       }
       if(!heavy && comboStep===1){
         const smooth=x=>{x=Math.min(1,Math.max(0,x));return x*x*(3-2*x);};
         const dip=smooth(seconds/.025);
-        const rise=smooth((seconds-.025)/.075);
-        const back=1-smooth((seconds-.1)/(duration-.1));
+        const rise=smooth((seconds-.025)/.125);
+        const back=1-smooth((seconds-.15)/(duration-.15));
         const offset=(low,high)=>(dip*low+(high-low)*rise)*back;
-        return {x:offset(-.14,-.252),y:offset(-.112,.021),z:offset(.008,-.048),
+        return {x:offset(-.055,-.252),y:offset(-.112,.021),z:offset(.008,-.048),
           pitch:offset(.20,-.21),yaw:offset(.18,.13),roll:offset(-.28,-.78),
           tension:offset(.22,1)};
       }
@@ -1302,6 +1304,7 @@
     api.fire=(mode,visualDuration)=>{
       const now=performance.now();
       if(selected==='knife'){
+        lastTrailFrame=-Infinity;
         dropStart=heavySlash?0:freeHandDrop((now-fired)/1000,swingSeconds,dropStart);
         knifeComboStep=mode!=='heavy'&&!heavySlash&&now-fired<850?(knifeComboStep+1)%3:0;
         heavySlash=mode==='heavy';
@@ -1346,15 +1349,31 @@
     scene.add(bladeTrail);
     const oldTip=new T.Vector3(), oldEdge=new T.Vector3(), edge=new T.Vector3();
     let lastTrailFrame=-Infinity;
+    const entryBounds=new T.Box3();
+    function enterKnifeFromEdge(shot,step){
+      const progress=ease((shot-.018)/.132);
+      const remaining=1-progress;
+      pivot.updateWorldMatrix(true,true);
+      entryBounds.setFromObject(model);
+      const height=-entryBounds.min.z*Math.tan(camera.fov*Math.PI/360);
+      if(step===1){
+        pivot.position.y-=remaining*Math.max(0,height+.025+entryBounds.max.y);
+      }else{
+        pivot.position.x+=remaining*Math.max(0,height*camera.aspect+.025-entryBounds.min.x);
+        if(step===2)pivot.position.y+=remaining*height*.55;
+      }
+      if(rightHand?.visible)aimForearm(rightHand,1);
+      if(shot<.019)lastTrailFrame=-Infinity;
+    }
     function updateBladeTrail(now,shot){
       readMuzzle();
       model.localToWorld(edge.copy(model.userData.inspectGrip));
       edge.lerp(tip,.57);
-      bladeTrail.visible=shot>=0 && shot<.14 && now-lastTrailFrame<70;
+      bladeTrail.visible=shot>=0 && shot<.19 && now-lastTrailFrame<70;
       if(bladeTrail.visible){
         [oldTip,oldEdge,edge,oldTip,edge,tip].forEach((v,i)=>trailPoints.setXYZ(i,v.x,v.y,v.z));
         trailPoints.needsUpdate=true;
-        bladeTrail.material.opacity=.48*Math.min(1,(.14-shot)/.04);
+        bladeTrail.material.opacity=.48*Math.min(1,(.19-shot)/.04);
       }
       oldTip.copy(tip);oldEdge.copy(edge);lastTrailFrame=now;
     }
@@ -1549,6 +1568,7 @@
         ?heavyArmTravel.set(swingPose.x,swingPose.y+.065*slash,swingPose.z):null;
       if(attackTravel)attackTravel.weight=slash;
       syncHands({reloadT,draw,aim,age,shot,slash,stride,viewMotion:motion,attackTravel});
+      if(knife&&!heavySlash&&shot<.15)enterKnifeFromEdge(shot,knifeComboStep);
       if(knife)updateBladeTrail(now,shot);else lastTrailFrame=-Infinity;
       if(!knife){
         rotateHeldPoseFromShoulder(aimedKick(api.getVisualKick(now),aim));
