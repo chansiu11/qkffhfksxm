@@ -7,8 +7,8 @@ function freeHandDrop(seconds, duration, start=0) {
     }
     function knifeSwingPose(seconds, heavy, comboStep, duration) {
       const t = Math.max(0, Math.min(1, seconds / duration));
-      const strike = .1 / duration;
-      const release = heavy ? .30/duration : strike;
+      const strike = .2 / duration;
+      const release = heavy ? .40/duration : strike;
       const u = t < strike ? t / strike : Math.max(0,(t-release)/(1-release));
       const eased = u*u*(3-2*u);
       const pullTime = .045;
@@ -17,29 +17,29 @@ function freeHandDrop(seconds, duration, start=0) {
       const heavyPathRetreat = .04;
       const pull = heavy && seconds < pullTime
         ? Math.sin(Math.PI * Math.max(0,seconds) / (2*pullTime))**2 : 0;
-      const drive = Math.min(1,Math.max(0,(seconds-pullTime)/(.1-pullTime)));
+      const drive = Math.min(1,Math.max(0,(seconds-pullTime)/(.2-pullTime)));
       const thrust = drive*drive*(3-2*drive);
       const weight = t < strike ? (heavy ? thrust : 1-(1-u)**2) : 1-eased;
-      const windBack = heavy && seconds < .1 ? (seconds < pullTime ? pull : 1-thrust) : 0;
+      const windBack = heavy && seconds < .2 ? (seconds < pullTime ? pull : 1-thrust) : 0;
       if(!heavy && comboStep===0){
         // Enter from the right edge, sweep inward, then spend the cooldown returning.
         const entry=Math.min(1,Math.max(0,seconds/.026));
-        const sweep=Math.min(1,Math.max(0,(seconds-.026)/.074));
+        const sweep=Math.min(1,Math.max(0,(seconds-.026)/.174));
         const a=entry*entry*(3-2*entry), b=sweep*sweep*(3-2*sweep);
-        const recovery=Math.min(1,Math.max(0,(seconds-.1)/(duration-.1)));
+        const recovery=Math.min(1,Math.max(0,(seconds-.2)/(duration-.2)));
         const back=1-recovery*recovery*(3-2*recovery);
         const offset=(edge,finish)=>(a*edge+(finish-edge)*b)*back;
-        return {x:offset(.16,-.066),y:offset(.085,.091),z:offset(.01,-.065),
+        return {x:offset(.16,-.066),y:offset(.012,.091),z:offset(.01,-.065),
           pitch:offset(-.19,.15),yaw:offset(.32,-.51),roll:offset(-.38,.80),
           tension:offset(.25,1)};
       }
       if(!heavy && comboStep===1){
         const smooth=x=>{x=Math.min(1,Math.max(0,x));return x*x*(3-2*x);};
         const dip=smooth(seconds/.025);
-        const rise=smooth((seconds-.025)/.075);
-        const back=1-smooth((seconds-.1)/(duration-.1));
+        const rise=smooth((seconds-.025)/.175);
+        const back=1-smooth((seconds-.2)/(duration-.2));
         const offset=(low,high)=>(dip*low+(high-low)*rise)*back;
-        return {x:offset(-.14,-.252),y:offset(-.112,.021),z:offset(.008,-.048),
+        return {x:offset(-.055,-.252),y:offset(-.112,.021),z:offset(.008,-.048),
           pitch:offset(.20,-.21),yaw:offset(.18,.13),roll:offset(-.28,-.78),
           tension:offset(.22,1)};
       }
@@ -80,8 +80,8 @@ function frame(now){
   const axisOffset=strong?mix(edge,toward.map(v=>v*bladeLength/range),reach):edge;
   const magnitude=Math.hypot(...axisOffset);
   const end=grip.map((v,i)=>v+axisOffset[i]*bladeLength/magnitude);
-  if(!strong && step>=0 && time<.1){
-    const u=Math.max(0,(time-.018)/.082);
+  if(!strong && step>=0 && time<.2){
+    const u=Math.max(0,(time-.018)/.182);
     const remaining=1-u*u*(3-2*u);
     const depth=Math.max(grip[2],end[2]);
     const dx=step===1?0:remaining*Math.max(0,400*depth/510+.06-Math.min(grip[0],end[0]));
@@ -126,13 +126,13 @@ function frame(now){
     tube(elbow,wrist,.047,.028,sleeve);
     tube(wrist,hand,.031,.032,glove);
   }
-  if(playing && time<=.15){
+  if(playing && time<=.25){
     const last=trailHistory[trailHistory.length-1];
     if(!last || last.t!==time)trailHistory.push({t:time,tip:end,edge:bladePoint(.57,0,0)});
     trailHistory=trailHistory.filter(v=>time-v.t<=.045);
     for(let i=1;i<trailHistory.length;i++){
       const a=trailHistory[i-1],b=trailHistory[i];
-      face([a.tip,a.edge,b.edge,b.tip], 'rgba(215,236,242,'+(.42*i/trailHistory.length*Math.min(1,(.15-time)/.05))+')');
+      face([a.tip,a.edge,b.edge,b.tip], 'rgba(215,236,242,'+(.42*i/trailHistory.length*Math.min(1,(.25-time)/.05))+')');
     }
   }
   faces.sort((a,b)=>b.z-a.z);for(const f of faces){g.beginPath();f.pts.forEach((pt,i)=>{let [x,y]=project(pt);if(i)g.lineTo(x,y);else g.moveTo(x,y)});g.closePath();g.fillStyle=f.color;g.fill()}
