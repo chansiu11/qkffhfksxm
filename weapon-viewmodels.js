@@ -709,6 +709,7 @@
     const light=new T.DirectionalLight(0xffffff,1.4);
     light.position.set(-1,2,1); scene.add(light);
     let selected, model, visible=false, equipped=0, inspected=-Infinity, fired=-Infinity;
+    let heavySlash=false, slashDirection=1;
     let rightHand,leftHand;
     const leftContact=new T.Vector3(), leftRelease=new T.Vector3(), bladePosition=new T.Vector3();
     const gripAxis=new T.Vector3(), gripRadial=new T.Vector3(), gripCross=new T.Vector3(), gripOffset=new T.Vector3();
@@ -1010,7 +1011,7 @@
       const t=T.MathUtils.clamp(value,0,1);
       return t*t*(3-2*t);
     };
-    function syncHands({reloadT,draw,aim,age,shot,stride,viewMotion}){
+    function syncHands({reloadT,draw,aim,age,shot,slash,stride,viewMotion}){
       if(!rightHand||!leftHand||!model?.userData.inspectGrip)return;
       if(rightHand.parent!==pivot)pivot.add(rightHand);
       const {inspectGrip,muzzle,handAnchors}=model.userData;
@@ -1019,7 +1020,6 @@
       const modelScale=model.scale.x/(model.userData.viewScale||model.scale.x);
       const size=(handAnchors?.gripSize??.74)*modelScale*(pistol?1.09:1);
       const inspect=Number.isFinite(age)?ease(age/.24)*(1-ease((age-2.55)/.33)):0;
-      const slash=knife&&shot>=0&&shot<.38?Math.sin(Math.PI*shot/.38)**2:0;
       weaponPoint(leftContact,grip);
       if(knife)fitKnifeHand(rightHand,leftContact,size);
       else fitGrip(rightHand,leftContact,size,0,1,pistol?-.25:-.12,.39,-.42,.84);
@@ -1209,7 +1209,14 @@
       inspected=-Infinity;
     }
     api.inspect=()=>{inspect();if(model&&!api.isReloading && performance.now()-equipped>=duration)inspected=performance.now();};
-    api.fire=(mode,visualDuration)=>{startModelDraw=false;interruptInspect();fired=performance.now();fire(mode,visualDuration);};
+    api.fire=(mode,visualDuration)=>{
+      const now=performance.now();
+      if(selected==='knife'){
+        slashDirection=mode!=='heavy'&&!heavySlash&&now-fired<850?-slashDirection:1;
+        heavySlash=mode==='heavy';
+      }
+      startModelDraw=false;interruptInspect();fired=now;fire(mode,visualDuration);
+    };
     api.beginReload=()=>{startModelDraw=false;interruptInspect();reloadStarted=performance.now();reload();};
     // Seconds, tip x/y and a second point along the blade or barrel, sampled
     // in the 186 x 104 gameplay rectangle of the 200 px reference frames.
@@ -1313,7 +1320,11 @@
       const shortyReload=shorty?smooth(reloadT/.22)*(1-smooth((reloadT-.72)/.28)):0;
       const loading=reloadMotion(selected,catalog[selected]?.slot);
       const shot=(now-fired)/1000;
-      const knifeKick=knife&&shot<.25?Math.sin(Math.PI*Math.min(1,shot/.055)/2)*Math.exp(-shot*18):0;
+      // Overlap preparation, sweep and wrist recovery so the blade follows an arc.
+      const swingTime=shot/(heavySlash?.72:.39);
+      const wind=knife?smooth(swingTime/.18)*(1-smooth((swingTime-.15)/.22)):0;
+      const slash=knife?smooth((swingTime-.12)/.28)*(1-smooth((swingTime-.43)/.57)):0;
+      const wrist=knife?smooth((swingTime-.20)/.29)*(1-smooth((swingTime-.53)/.47)):0;
       const move=Math.min(1,Math.hypot(player.vel?.x||0,player.vel?.z||0)/7.6);
       stridePhase=(stridePhase+Math.min(.05,Math.max(0,dt))*(3+move*8))%(Math.PI*2);
       const stride=Math.sin(stridePhase)*move*(1-.65*aim);
@@ -1341,16 +1352,20 @@
       }
       pivot.position.set(restX+(knife?.09:pistol?.061:.079)*draw-.009*settle,
         restY-(knife?.23:pistol?.21:.26)*draw+.013*settle-loading.drop*dip+.019*seat,
-        restZ+.040*draw+.045*knifeKick);
+        restZ+.040*draw);
       pivot.position.x+=offsetX+.004*sway;
       pivot.position.y+=offsetY+.004*stride;
-      pivot.rotation.set(.12+.30*knifeKick+loading.pitch*liftBarrel+.18*seat-(knife?.64:pistol?.39:.46)*draw+.045*settle,
+      pivot.rotation.set(.12+loading.pitch*liftBarrel+.18*seat-(knife?.64:pistol?.39:.46)*draw+.045*settle,
         (pose.yaw??.30)+.13*dip+(knife?.26:.22)*draw,
         -.06-loading.roll*dip-.12*seat-.19*shortyReload+(knife?.69:pistol?.39:.22)*draw-.038*settle);
       if(selected==='knife'){
-        const slash=Math.sin(Math.PI*Math.min(1,shot/.33))**2;
-        pivot.position.x-=.20*slash;
-        pivot.rotation.z+=1.14*slash-.46;
+        const side=slashDirection;
+        pivot.position.x+=side*(.045*wind-(heavySlash?.11:.18)*slash);
+        pivot.position.y+=.028*wind+(heavySlash?-.044:.028*side)*wrist;
+        pivot.position.z+=.035*wind-(heavySlash?.13:.065)*slash;
+        pivot.rotation.x+=.22*wind-(heavySlash?.46:.19)*wrist;
+        pivot.rotation.y+=side*(.21*wind-.42*slash);
+        pivot.rotation.z+=side*(-.30*wind+(heavySlash?.72:1.08)*wrist)-.46;
       } else if(catalog[selected]?.canScope){
         const ads=smooth(aim);
         pivot.rotation.x*=1-ads;
@@ -1394,7 +1409,7 @@
         pivot.position.x+=motion.swayX;
         pivot.position.y+=motion.swayY+motion.armDip;
       }
-      syncHands({reloadT,draw,aim,age,shot,stride,viewMotion:motion});
+      syncHands({reloadT,draw,aim,age,shot,slash,stride,viewMotion:motion});
       if(!knife){
         rotateHeldPoseFromShoulder(aimedKick(api.getVisualKick(now),aim));
         // Forearms live in the overlay scene. Fit their cuffs to the recoiled wrists.
