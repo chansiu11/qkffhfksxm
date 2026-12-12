@@ -80,6 +80,15 @@ function frame(now){
   const axisOffset=strong?mix(edge,toward.map(v=>v*bladeLength/range),reach):edge;
   const magnitude=Math.hypot(...axisOffset);
   const end=grip.map((v,i)=>v+axisOffset[i]*bladeLength/magnitude);
+  if(!strong && step>=0 && time<.1){
+    const u=Math.max(0,(time-.018)/.082);
+    const remaining=1-u*u*(3-2*u);
+    const depth=Math.max(grip[2],end[2]);
+    const dx=step===1?0:remaining*Math.max(0,400*depth/510+.06-Math.min(grip[0],end[0]));
+    const dy=step===1?-remaining*Math.max(0,220*depth/510+.06+Math.max(grip[1],end[1])):
+      step===2?remaining*.15:0;
+    for(const point of [grip,end]){point[0]+=dx;point[1]+=dy}
+  }
   const axis=end.map((v,i)=>v-grip[i]), length=Math.hypot(...axis);
   const unit=axis.map(v=>v/length), sideLength=Math.hypot(unit[2],unit[0]);
   const side=[unit[2]/sideLength,0,-unit[0]/sideLength];
