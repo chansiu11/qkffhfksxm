@@ -9474,8 +9474,7 @@ window.setModeMaps=function(mode,select,wanted){
           if(kick){
             const orientation=camera.quaternion.clone();
             try{
-              camera.rotateX(.012*kick);
-              camera.rotateY(-.006*kick);
+              camera.rotateX(-.012*kick);
               renderer.render(scene,camera);
             }finally{
               camera.quaternion.copy(orientation);
