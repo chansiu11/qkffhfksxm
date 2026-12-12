@@ -711,10 +711,11 @@
     const light=new T.DirectionalLight(0xffffff,1.4);
     light.position.set(-1,2,1); scene.add(light);
     let selected, model, visible=false, equipped=0, inspected=-Infinity, fired=-Infinity;
-    function freeHandDrop(seconds, duration) {
-      const t=Math.min(1,Math.max(0,seconds/duration));
-      const u=t<.18?t/.18:Math.min(1,(1-t)/.66);
-      return u*u*(3-2*u);
+    function freeHandDrop(seconds, duration, start=0) {
+      const t=Math.max(0,seconds/duration);
+      const u=t<.18?t/.18:Math.max(0,Math.min(1,(1.66-t)/1.32));
+      const eased=u*u*(3-2*u);
+      return t<.18?start+(1-start)*eased:eased;
     }
     function knifeSwingPose(seconds, heavy, comboStep, duration) {
       const t = Math.max(0, Math.min(1, seconds / duration));
@@ -764,7 +765,7 @@
         tension:weight+.68*windBack
       };
     }
-    let heavySlash=false, knifeComboStep=0, swingSeconds=.42;
+    let heavySlash=false, knifeComboStep=0, swingSeconds=.42, dropStart=0;
     let rightHand,leftHand;
     const leftContact=new T.Vector3(), leftRelease=new T.Vector3(), bladePosition=new T.Vector3();
     const gripAxis=new T.Vector3(), gripRadial=new T.Vector3(), gripCross=new T.Vector3(), gripOffset=new T.Vector3();
@@ -941,7 +942,8 @@
       armDirection.copy(takeoff).sub(arm.position);
       const reach=armDirection.length();
       armDirection.normalize();
-      armNormal.applyQuaternion(rollCorrection);
+      if(selected==='knife')armNormal.set(0,1,0);
+      else armNormal.applyQuaternion(rollCorrection);
       armNormal.addScaledVector(armDirection,-armNormal.dot(armDirection)).normalize();
       if(armNormal.lengthSq()<1e-6){
         armNormal.set(1,0,0).addScaledVector(armDirection,-armDirection.x).normalize();
@@ -955,7 +957,7 @@
       arm.scale.setScalar(armScale.x);
       const {x,y,z}=armAxis;
       const thickness=(side===1?.78:.87)*size;
-      const axial=reach/((arm.userData.reach||arm.userData.length)*armScale.x)-thickness;
+      const axial=selected==='knife'?1-thickness:reach/((arm.userData.reach||arm.userData.length)*armScale.x)-thickness;
       // Length and width scale along the mesh's own axes, with no post-scale rotation.
       armStretch.set(
         thickness+axial*x*x,axial*x*y,axial*x*z,0,
@@ -1088,7 +1090,7 @@
         if(leftHand.parent!==scene)scene.add(leftHand);
         bladePosition.set(-.208*Math.min(camera.aspect,2.1)/1.78+.032*slash+.016*inspect,
           -.145-.19*draw-.052*slash+.004*stride-.069*inspect,-.49+.024*inspect-.038*slash);
-        const drop=heavySlash?0:freeHandDrop(shot,swingSeconds);
+        const drop=heavySlash?0:freeHandDrop(shot,swingSeconds,dropStart);
         bladePosition.y-=.64*drop;
         leftHand.position.copy(bladePosition);
         if(viewMotion){
@@ -1106,7 +1108,7 @@
           bladePosition.x-=.025;
           bladePosition.y-=.018;
           leftHand.position.lerp(bladePosition,brace);
-          leftHand.rotateZ(-.55*brace);
+          leftHand.rotateZ(-.18*brace);
         }
         relaxHand(leftHand,(.97-.33*slash)*(1-brace),brace);
         editHand(rightHand,'handL');
@@ -1281,6 +1283,7 @@
     api.fire=(mode,visualDuration)=>{
       const now=performance.now();
       if(selected==='knife'){
+        dropStart=heavySlash?0:freeHandDrop((now-fired)/1000,swingSeconds,dropStart);
         knifeComboStep=mode!=='heavy'&&!heavySlash&&now-fired<850?(knifeComboStep+1)%3:0;
         heavySlash=mode==='heavy';
         swingSeconds=visualDuration>0?visualDuration/1000:(heavySlash?.80:.42);
@@ -1455,12 +1458,13 @@
         pivot.position.z+=swingPose.z;
         pivot.rotation.x+=swingPose.pitch;
         pivot.rotation.y+=swingPose.yaw;
-        pivot.rotation.z+=swingPose.roll-.46;
+        pivot.rotation.z+=.74*swingPose.roll-.46;
         if(heavySlash && slash>0){
           readMuzzle();
           pivot.position.x+=(-.12-tip.x)*slash;
           pivot.position.y-=tip.y*slash;
         }
+        pivot.position.y+=.065*slash;
       } else if(catalog[selected]?.canScope){
         const ads=smooth(aim);
         pivot.rotation.x*=1-ads;
