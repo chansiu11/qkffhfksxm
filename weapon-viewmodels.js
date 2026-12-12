@@ -716,6 +716,8 @@
       const u = t < strike ? t / strike : (t - strike) / (1 - strike);
       const eased = u*u*(3-2*u);
       const pullTime = .045;
+      const pullDepth = .16;
+      const thrustDepth = .23 + (pullDepth - .065);
       const pull = heavy && seconds < pullTime
         ? Math.sin(Math.PI * Math.max(0,seconds) / (2*pullTime))**2 : 0;
       const drive = Math.min(1,Math.max(0,(seconds-pullTime)/(.1-pullTime)));
@@ -727,7 +729,7 @@
       return {
         x:weight*(heavy ? -.39 : -.225*side)-.31*windBack,
         y:weight*(heavy ? .078 : downward ? -.065 : .056),
-        z:weight*(heavy ? -.23 : -.047)+.16*windBack,
+        z:weight*(heavy ? -thrustDepth : -.047)+pullDepth*windBack,
         pitch:weight*(heavy ? -.78 : downward ? .42 : -.22),
         yaw:weight*(heavy ? .14 : -.56*side),
         roll:weight*(heavy ? .12 : 1.40*side),
