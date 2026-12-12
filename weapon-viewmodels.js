@@ -709,6 +709,26 @@
     const light=new T.DirectionalLight(0xffffff,1.4);
     light.position.set(-1,2,1); scene.add(light);
     let selected, model, visible=false, equipped=0, inspected=-Infinity, fired=-Infinity;
+    function knifeSwingPose(seconds, heavy, direction) {
+      // Time, horizontal/vertical/depth travel, pitch, yaw, roll, free-hand tension.
+      const poses = heavy ? [
+        [0,0,0,0,0,0,0,0], [.22,.035,.095,.025,-.52,.30,-.48,.5],
+        [.34,.022,.11,.018,-.62,.25,-.60,.75], [.53,-.15,-.083,-.065,.54,-.48,1.32,1],
+        [.69,-.16,-.094,-.035,.62,-.40,1.47,.65], [1,0,0,0,0,0,0,0]
+      ] : [
+        [0,0,0,0,0,0,0,0], [.20,.047,-.047,.025,.26,.25,-.38,.3],
+        [.46,-.065,.012,-.072,-.10,-.24,.48,.95], [.63,-.145,.074,-.046,-.35,-.48,1.02,1],
+        [.80,-.090,.069,.006,-.24,-.25,.82,.52], [1,0,0,0,0,0,0,0]
+      ];
+      const t = Math.min(1, Math.max(0, seconds / (heavy ? .76 : .40)));
+      let i = 1;
+      while (i < poses.length - 1 && t > poses[i][0]) i++;
+      const a = poses[i-1], b = poses[i];
+      const u = (t-a[0])/(b[0]-a[0]), blend = u*u*(3-2*u);
+      const at = k => a[k]+(b[k]-a[k])*blend;
+      const side = heavy ? 1 : direction;
+      return {x:side*at(1), y:at(2), z:at(3), pitch:at(4), yaw:side*at(5), roll:side*at(6), tension:at(7)};
+    }
     let heavySlash=false, slashDirection=1;
     let rightHand,leftHand;
     const leftContact=new T.Vector3(), leftRelease=new T.Vector3(), bladePosition=new T.Vector3();
@@ -1320,11 +1340,8 @@
       const shortyReload=shorty?smooth(reloadT/.22)*(1-smooth((reloadT-.72)/.28)):0;
       const loading=reloadMotion(selected,catalog[selected]?.slot);
       const shot=(now-fired)/1000;
-      // Overlap preparation, sweep and wrist recovery so the blade follows an arc.
-      const swingTime=shot/(heavySlash?.72:.39);
-      const wind=knife?smooth(swingTime/.18)*(1-smooth((swingTime-.15)/.22)):0;
-      const slash=knife?smooth((swingTime-.12)/.28)*(1-smooth((swingTime-.43)/.57)):0;
-      const wrist=knife?smooth((swingTime-.20)/.29)*(1-smooth((swingTime-.53)/.47)):0;
+      const swingPose=knife?knifeSwingPose(shot,heavySlash,slashDirection):null;
+      const slash=swingPose?.tension??0;
       const move=Math.min(1,Math.hypot(player.vel?.x||0,player.vel?.z||0)/7.6);
       stridePhase=(stridePhase+Math.min(.05,Math.max(0,dt))*(3+move*8))%(Math.PI*2);
       const stride=Math.sin(stridePhase)*move*(1-.65*aim);
@@ -1359,13 +1376,12 @@
         (pose.yaw??.30)+.13*dip+(knife?.26:.22)*draw,
         -.06-loading.roll*dip-.12*seat-.19*shortyReload+(knife?.69:pistol?.39:.22)*draw-.038*settle);
       if(selected==='knife'){
-        const side=slashDirection;
-        pivot.position.x+=side*(.045*wind-(heavySlash?.11:.18)*slash);
-        pivot.position.y+=.028*wind+(heavySlash?-.044:.028*side)*wrist;
-        pivot.position.z+=.035*wind-(heavySlash?.13:.065)*slash;
-        pivot.rotation.x+=.22*wind-(heavySlash?.46:.19)*wrist;
-        pivot.rotation.y+=side*(.21*wind-.42*slash);
-        pivot.rotation.z+=side*(-.30*wind+(heavySlash?.72:1.08)*wrist)-.46;
+        pivot.position.x+=swingPose.x;
+        pivot.position.y+=swingPose.y;
+        pivot.position.z+=swingPose.z;
+        pivot.rotation.x+=swingPose.pitch;
+        pivot.rotation.y+=swingPose.yaw;
+        pivot.rotation.z+=swingPose.roll-.46;
       } else if(catalog[selected]?.canScope){
         const ads=smooth(aim);
         pivot.rotation.x*=1-ads;
