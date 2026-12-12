@@ -73,6 +73,17 @@ const project=([x,y,z])=>[400+510*x/z,220-510*y/z];
 const mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
 const target=[0,0,1.08];
 let trailHistory=[];
+function knifeImpact(time,heavy){
+      const t=(time-(heavy?.35:.15))/(heavy?.16:.11);
+      if(t<=0||t>=1)return 0;
+      // Two fixed extremes: upward kick, smaller downward rebound, then rest.
+      const ease=x=>x*x*(3-2*x);
+      let offset;
+      if(t<.25)offset=ease(t/.25);
+      else if(t<.65)offset=1-1.35*ease((t-.25)/.40);
+      else offset=-.35*(1-ease((t-.65)/.35));
+      return offset*(heavy?1:.55);
+    }
 function frame(now){
   const duration=strong?.80:.42;
   const endTime=strong?duration:duration*1.66;
@@ -112,6 +123,9 @@ function frame(now){
     for(let i=0;i<6;i++)face([ring(a,r1,i),ring(b,r2,i),ring(b,r2,i+1),ring(a,r1,i+1)],colors[i%colors.length]);
   }
   g.clearRect(0,0,800,440);
+  const kick=knifeImpact(time,strong);
+  g.save();
+  g.translate(0,-6*kick);
   const center=project(target);g.strokeStyle='#627e85';g.lineWidth=1;
   for(const radius of [17,34,48]){g.beginPath();g.arc(...center,radius,0,2*Math.PI);g.stroke()}
   const steel=['#ddedf0','#67838b','#adcad0','#4e666e'];
@@ -146,6 +160,7 @@ function frame(now){
     }
   }
   faces.sort((a,b)=>b.z-a.z);for(const f of faces){g.beginPath();f.pts.forEach((pt,i)=>{let [x,y]=project(pt);if(i)g.lineTo(x,y);else g.moveTo(x,y)});g.closePath();g.fillStyle=f.color;g.fill()}
+  g.restore();
   requestAnimationFrame(frame)
 }requestAnimationFrame(frame);
 </script></html>
