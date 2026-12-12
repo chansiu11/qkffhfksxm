@@ -1064,7 +1064,18 @@
         }
         faceFreeKnifeHand(leftHand,slash,inspect);
         leftHand.scale.setScalar(.59);
-        relaxHand(leftHand,.97-.33*slash);
+        const brace=heavySlash?ease(slash/.65):0;
+        if(brace>0){
+          // Follow the grip in scene space while the blade moves with its pivot.
+          bladePosition.copy(leftContact);
+          pivot.localToWorld(bladePosition);
+          scene.worldToLocal(bladePosition);
+          bladePosition.x-=.025;
+          bladePosition.y-=.018;
+          leftHand.position.lerp(bladePosition,brace);
+          leftHand.rotateZ(-.55*brace);
+        }
+        relaxHand(leftHand,(.97-.33*slash)*(1-brace),brace);
         editHand(rightHand,'handL');
         editHand(leftHand,'handR');
         editWeapon();
