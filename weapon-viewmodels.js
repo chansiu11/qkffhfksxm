@@ -724,8 +724,8 @@
       const u = t < strike ? t / strike : Math.max(0,(t-release)/(1-release));
       const eased = u*u*(3-2*u);
       const pullTime = .045;
-      const pullDepth = .16;
-      const thrustDepth = .10;
+      const pullDepth = .20;
+      const thrustDepth = .025;
       const pull = heavy && seconds < pullTime
         ? Math.sin(Math.PI * Math.max(0,seconds) / (2*pullTime))**2 : 0;
       const drive = Math.min(1,Math.max(0,(seconds-pullTime)/(.1-pullTime)));
@@ -939,7 +939,14 @@
           -depth
         );
       }
-      if(attackTravel)takeoff.addScaledVector(attackTravel,.78);
+      if(attackTravel){
+        takeoff.addScaledVector(attackTravel,.78);
+        // Keep the elbow below the frame as the wrist moves toward screen center.
+        const follow=attackTravel.weight;
+        takeoff.x+=(arm.position.x+side*.10-takeoff.x)*follow;
+        takeoff.y+=(arm.position.y-.42-takeoff.y)*follow;
+        takeoff.z+=(arm.position.z+.22-takeoff.z)*follow;
+      }
       armDirection.copy(takeoff).sub(arm.position);
       const reach=armDirection.length();
       armDirection.normalize();
@@ -1539,6 +1546,7 @@
       }
       const attackTravel=knife&&heavySlash&&slash>0
         ?heavyArmTravel.set(swingPose.x,swingPose.y+.065*slash,swingPose.z):null;
+      if(attackTravel)attackTravel.weight=slash;
       syncHands({reloadT,draw,aim,age,shot,slash,stride,viewMotion:motion,attackTravel});
       if(knife)updateBladeTrail(now,shot);else lastTrailFrame=-Infinity;
       if(!knife){
