@@ -710,6 +710,11 @@
     const light=new T.DirectionalLight(0xffffff,1.4);
     light.position.set(-1,2,1); scene.add(light);
     let selected, model, visible=false, equipped=0, inspected=-Infinity, fired=-Infinity;
+    function freeHandDrop(seconds, duration) {
+      const t=Math.min(1,Math.max(0,seconds/duration));
+      const u=t<.18?t/.18:Math.min(1,(1-t)/.66);
+      return u*u*(3-2*u);
+    }
     function knifeSwingPose(seconds, heavy, comboStep, duration) {
       const t = Math.max(0, Math.min(1, seconds / duration));
       const strike = .1 / duration;
@@ -1060,6 +1065,8 @@
         if(leftHand.parent!==scene)scene.add(leftHand);
         bladePosition.set(-.208*Math.min(camera.aspect,2.1)/1.78+.032*slash+.016*inspect,
           -.145-.19*draw-.052*slash+.004*stride-.069*inspect,-.49+.024*inspect-.038*slash);
+        const drop=heavySlash?0:freeHandDrop(shot,swingSeconds);
+        bladePosition.y-=.64*drop;
         leftHand.position.copy(bladePosition);
         if(viewMotion){
           leftHand.position.x+=viewMotion.swayX;
@@ -1084,6 +1091,7 @@
         editWeapon();
         aimForearm(rightHand,1);
         aimForearm(leftHand,-1);
+        if(drop>=.999){leftHand.visible=false;if(leftHand.forearm)leftHand.forearm.visible=false;}
         return;
       }
       if(rightHand.forearm)rightHand.forearm.visible=false;
