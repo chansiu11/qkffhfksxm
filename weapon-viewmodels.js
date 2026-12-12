@@ -731,15 +731,15 @@
       const thrust = drive*drive*(3-2*drive);
       const weight = t < strike ? (heavy ? thrust : 1-(1-u)**2) : 1-eased;
       const windBack = heavy && seconds < .1 ? (seconds < pullTime ? pull : 1-thrust) : 0;
-      const side = comboStep===1 ? -1 : 1;
+      const backhand = !heavy && comboStep===1;
       const downward = comboStep===2;
       return {
-        x:weight*(heavy ? -.39 : -.225*side)-.31*windBack,
+        x:weight*(heavy ? -.39 : (backhand ? -.235 : -.225))-.31*windBack,
         y:weight*(heavy ? .078 : downward ? -.065 : .056),
         z:weight*(heavy ? -thrustDepth : -.047)+pullDepth*windBack,
         pitch:weight*(heavy ? -.78 : downward ? .42 : -.22),
-        yaw:weight*(heavy ? .14 : -.56*side),
-        roll:weight*(heavy ? .12 : 1.40*side),
+        yaw:weight*(heavy ? .14 : (backhand ? .22 : -.56)),
+        roll:weight*(heavy ? .12 : (backhand ? -.78 : 1.40)),
         tension:weight+.68*windBack
       };
     }
