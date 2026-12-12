@@ -296,7 +296,7 @@
       const drawProgress=Math.min(1,Math.max(0,(now-switchAt)/equipMs));
       const drawPose=equipPose(shown,drawProgress,scale);
       const phase=Math.min(1,(now-fireAt)/(fireMode==='heavy'?800:420));
-      const strike=fireMode==='heavy'?.095:.12;
+      const strike=100/(fireMode==='heavy'?800:420);
       const u=phase<strike?phase/strike:(phase-strike)/(1-strike);
       const cut=phase<strike?1-(1-u)**2:1-u*u*(3-2*u);
       const stroke=shown==='knife'?cut*scale:0;
@@ -712,18 +712,18 @@
     let selected, model, visible=false, equipped=0, inspected=-Infinity, fired=-Infinity;
     function knifeSwingPose(seconds, heavy, comboStep, duration) {
       const t = Math.max(0, Math.min(1, seconds / duration));
-      const strike = heavy ? .095 : .12;
+      const strike = .1 / duration;
       const u = t < strike ? t / strike : (t - strike) / (1 - strike);
       const eased = u*u*(3-2*u);
       const weight = t < strike ? 1-(1-u)**2 : 1-eased;
       const side = comboStep===1 ? -1 : 1;
       const downward = comboStep===2;
       return {
-        x:weight*(heavy ? -.30 : -.225*side),
+        x:weight*(heavy ? -.34 : -.225*side),
         y:weight*(heavy ? .078 : downward ? -.065 : .056),
         z:weight*(heavy ? -.23 : -.047),
         pitch:weight*(heavy ? -.78 : downward ? .42 : -.22),
-        yaw:weight*(heavy ? -.20 : -.56*side),
+        yaw:weight*(heavy ? .14 : -.56*side),
         roll:weight*(heavy ? .12 : 1.40*side),
         tension:weight
       };
@@ -1274,6 +1274,29 @@
       ares: [0.555, 0.602, 1.1],
       odin: [0.547, 0.598, 1.17]
     };
+    const trailGeometry=new T.BufferGeometry();
+    const trailPoints=new T.BufferAttribute(new Float32Array(18),3);
+    trailGeometry.setAttribute('position',trailPoints);
+    const bladeTrail=new T.Mesh(trailGeometry,new T.MeshBasicMaterial({
+      color:0xd6e9ee,transparent:true,depthWrite:false,side:T.DoubleSide
+    }));
+    bladeTrail.frustumCulled=false;
+    bladeTrail.visible=false;
+    scene.add(bladeTrail);
+    const oldTip=new T.Vector3(), oldEdge=new T.Vector3(), edge=new T.Vector3();
+    let lastTrailFrame=-Infinity;
+    function updateBladeTrail(now,shot){
+      readMuzzle();
+      model.localToWorld(edge.copy(model.userData.inspectGrip));
+      edge.lerp(tip,.57);
+      bladeTrail.visible=shot>=0 && shot<.14 && now-lastTrailFrame<70;
+      if(bladeTrail.visible){
+        [oldTip,oldEdge,edge,oldTip,edge,tip].forEach((v,i)=>trailPoints.setXYZ(i,v.x,v.y,v.z));
+        trailPoints.needsUpdate=true;
+        bladeTrail.material.opacity=.48*Math.min(1,(.14-shot)/.04);
+      }
+      oldTip.copy(tip);oldEdge.copy(edge);lastTrailFrame=now;
+    }
     function readMuzzle(){
       model.updateWorldMatrix(true,false);
       return model.localToWorld(tip.copy(model.userData.muzzle));
@@ -1330,7 +1353,8 @@
     api.update=(dt,player,state)=>{
       update(dt,player,state);
       visible=!!(model&&player?.alive&&state?.inMatch);
-      if(!visible)return;
+      bladeTrail.visible=false;
+      if(!visible){lastTrailFrame=-Infinity;return;}
       const now=performance.now(), age=(now-inspected)/1000;
       if(startModelDraw){equipped=now;startModelDraw=false;}
       const smooth=x=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);};
@@ -1395,7 +1419,7 @@
         pivot.rotation.z+=swingPose.roll-.46;
         if(heavySlash && slash>0){
           readMuzzle();
-          // Keep the lateral grip travel instead of recentering the entire hand rig.
+          pivot.position.x+=(-.12-tip.x)*slash;
           pivot.position.y-=tip.y*slash;
         }
       } else if(catalog[selected]?.canScope){
@@ -1442,6 +1466,7 @@
         pivot.position.y+=motion.swayY+motion.armDip;
       }
       syncHands({reloadT,draw,aim,age,shot,slash,stride,viewMotion:motion});
+      if(knife)updateBladeTrail(now,shot);else lastTrailFrame=-Infinity;
       if(!knife){
         rotateHeldPoseFromShoulder(aimedKick(api.getVisualKick(now),aim));
         // Forearms live in the overlay scene. Fit their cuffs to the recoiled wrists.
