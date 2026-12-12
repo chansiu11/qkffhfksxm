@@ -7,7 +7,8 @@ function freeHandDrop(seconds, duration) {
     function knifeSwingPose(seconds, heavy, comboStep, duration) {
       const t = Math.max(0, Math.min(1, seconds / duration));
       const strike = .1 / duration;
-      const u = t < strike ? t / strike : (t - strike) / (1 - strike);
+      const release = heavy ? .30/duration : strike;
+      const u = t < strike ? t / strike : Math.max(0,(t-release)/(1-release));
       const eased = u*u*(3-2*u);
       const pullTime = .045;
       const pullDepth = .16;
