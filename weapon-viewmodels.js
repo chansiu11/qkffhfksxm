@@ -1302,6 +1302,7 @@
     api.fire=(mode,visualDuration)=>{
       const now=performance.now();
       if(selected==='knife'){
+        lastTrailFrame=-Infinity;
         dropStart=heavySlash?0:freeHandDrop((now-fired)/1000,swingSeconds,dropStart);
         knifeComboStep=mode!=='heavy'&&!heavySlash&&now-fired<850?(knifeComboStep+1)%3:0;
         heavySlash=mode==='heavy';
@@ -1346,6 +1347,22 @@
     scene.add(bladeTrail);
     const oldTip=new T.Vector3(), oldEdge=new T.Vector3(), edge=new T.Vector3();
     let lastTrailFrame=-Infinity;
+    const entryBounds=new T.Box3();
+    function enterKnifeFromEdge(shot,step){
+      const progress=ease((shot-.018)/.082);
+      const remaining=1-progress;
+      pivot.updateWorldMatrix(true,true);
+      entryBounds.setFromObject(model);
+      const height=-entryBounds.min.z*Math.tan(camera.fov*Math.PI/360);
+      if(step===1){
+        pivot.position.y-=remaining*Math.max(0,height+.025+entryBounds.max.y);
+      }else{
+        pivot.position.x+=remaining*Math.max(0,height*camera.aspect+.025-entryBounds.min.x);
+        if(step===2)pivot.position.y+=remaining*height*.55;
+      }
+      if(rightHand?.visible)aimForearm(rightHand,1);
+      if(shot<.019)lastTrailFrame=-Infinity;
+    }
     function updateBladeTrail(now,shot){
       readMuzzle();
       model.localToWorld(edge.copy(model.userData.inspectGrip));
@@ -1549,6 +1566,7 @@
         ?heavyArmTravel.set(swingPose.x,swingPose.y+.065*slash,swingPose.z):null;
       if(attackTravel)attackTravel.weight=slash;
       syncHands({reloadT,draw,aim,age,shot,slash,stride,viewMotion:motion,attackTravel});
+      if(knife&&!heavySlash&&shot<.1)enterKnifeFromEdge(shot,knifeComboStep);
       if(knife)updateBladeTrail(now,shot);else lastTrailFrame=-Infinity;
       if(!knife){
         rotateHeldPoseFromShoulder(aimedKick(api.getVisualKick(now),aim));
