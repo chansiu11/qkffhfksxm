@@ -8318,7 +8318,7 @@ window.setModeMaps=function(mode,select,wanted){
       ];
       const pingColors=['#ff656f','#60adff','#ffcb5c','#56e6bf'];
       let pingGesture=null,lastPingAt=-Infinity;
-      // Render-only sprites share the world's depth buffer and stay outside collision targets.
+      // Team ping icons are overlays: terrain must not clip their camera-facing quads.
       const pingVisuals=new THREE.Group();
       scene.add(pingVisuals);
       const pingMaterials=[];
@@ -8338,7 +8338,7 @@ window.setModeMaps=function(mode,select,wanted){
         ctx.fillStyle=pingColors[kind];ctx.fill();
         const texture=new THREE.CanvasTexture(canvas);
         const material=new THREE.SpriteMaterial({
-          map:texture,transparent:true,depthTest:true,depthWrite:false,fog:false
+          map:texture,transparent:true,depthTest:false,depthWrite:false,fog:false
         });
         pingMaterials[kind]=material;
         return material;
@@ -8377,6 +8377,7 @@ window.setModeMaps=function(mode,select,wanted){
           const visual=new THREE.Sprite(pingSpriteMaterial(kind));
           visual.position.copy(mark.point);
           visual.scale.set(.42,.42,1);
+          visual.renderOrder=1000;
           visual.raycast=()=>{};
           pingVisuals.add(visual);
           mark.visual=visual;
