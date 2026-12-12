@@ -1,8 +1,9 @@
 <!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>칼 모션 연습실</title><style>*{box-sizing:border-box}body{margin:0;background:#101a22;color:#edf7f5;font:16px system-ui;display:grid;place-content:center;min-height:100vh}main{width:min(92vw,800px)}h1{font-size:24px}canvas{width:100%;background:radial-gradient(ellipse at center,#29404a,#101920);border:1px solid #455762;border-radius:12px}button{background:#263a43;color:white;border:1px solid #607480;padding:10px 18px;margin:8px 5px 0 0;border-radius:7px;cursor:pointer}button[aria-pressed=true]{background:#136257}</style><main><h1>칼 모션 연습실</h1><canvas width="800" height="440" aria-label="1인칭 칼 애니메이션"></canvas><div><button id="light" aria-pressed="false">좌클릭 · 한 번 베기</button><button id="heavy" aria-pressed="true">우클릭 · 양손 찌르기</button><button id="slow" aria-pressed="false">0.5배속</button><button id="pause">일시정지</button></div></main><script>
-function freeHandDrop(seconds, duration) {
-      const t=Math.min(1,Math.max(0,seconds/duration));
-      const u=t<.18?t/.18:Math.min(1,(1-t)/.66);
-      return u*u*(3-2*u);
+function freeHandDrop(seconds, duration, start=0) {
+      const t=Math.max(0,seconds/duration);
+      const u=t<.18?t/.18:Math.max(0,Math.min(1,(1.66-t)/1.32));
+      const eased=u*u*(3-2*u);
+      return t<.18?start+(1-start)*eased:eased;
     }
     function knifeSwingPose(seconds, heavy, comboStep, duration) {
       const t = Math.max(0, Math.min(1, seconds / duration));
@@ -54,7 +55,8 @@ function freeHandDrop(seconds, duration) {
     }
 const c=document.querySelector('canvas'),g=c.getContext('2d');let strong=true,speed=1,time=0,prev=performance.now(),paused=false,playing=false,step=-1;
 pause.disabled=true;
-function choose(value){if(playing&&!paused)return;strong=value;time=0;trailHistory=[];playing=true;paused=false;prev=performance.now();pause.disabled=false;pause.textContent='일시정지';step=strong?-1:(step+1)%3;light.setAttribute('aria-pressed',!value);heavy.setAttribute('aria-pressed',value)}
+let dropStart=0;
+function choose(value){if(playing&&!paused&&time<(strong?.80:.42))return;dropStart=strong?0:freeHandDrop(time,.42,dropStart);strong=value;time=0;trailHistory=[];playing=true;paused=false;prev=performance.now();pause.disabled=false;pause.textContent='일시정지';step=strong?-1:(step+1)%3;light.setAttribute('aria-pressed',!value);heavy.setAttribute('aria-pressed',value)}
 light.onclick=()=>choose(false);heavy.onclick=()=>choose(true);slow.onclick=()=>{speed=speed===1?.5:1;slow.setAttribute('aria-pressed',speed===.5)};pause.onclick=()=>{paused=!paused;pause.textContent=paused?'재생':'일시정지'};c.onpointerdown=e=>{if(e.button===0||e.button===2)choose(e.button===2)};c.oncontextmenu=e=>e.preventDefault();
 // Camera space uses positive depth. Every vertex goes through the same lens.
 const project=([x,y,z])=>[400+510*x/z,220-510*y/z];
@@ -63,12 +65,13 @@ const target=[0,0,1.08];
 let trailHistory=[];
 function frame(now){
   const duration=strong?.80:.42;
-  if(playing&&!paused){time=Math.min(duration,time+Math.max(0,Math.min(.05,(now-prev)/1000))*speed);if(time>=duration){playing=false;pause.disabled=true;}}
+  const endTime=strong?duration:duration*1.66;
+  if(playing&&!paused){time=Math.min(endTime,time+Math.max(0,Math.min(.05,(now-prev)/1000))*speed);if(time>=endTime){playing=false;pause.disabled=true;}}
   prev=now;
   const p=knifeSwingPose(time,strong,step,duration);
-  const reach=p.tension, grip=[.19+p.x,-.14+p.y,.49-p.z];
+  const reach=p.tension, grip=[.19+p.x,-.14+p.y+.065*p.tension,.49-p.z];
   // Rotate a fixed-length blade through the cut, keeping the edge broadside.
-  const angle=-.47-p.roll, tilt=.35+p.pitch*.45+(!strong ? (step===0?.58:step===1?1.03:0)*reach : 0);
+  const angle=-.47-.74*p.roll, tilt=.35+p.pitch*.45+(!strong ? (step===0?.58:step===1?1.03:0)*reach : 0);
   const bladeLength=.29, span=bladeLength*Math.cos(tilt);
   const edge=[span*Math.sin(angle),span*Math.cos(angle),bladeLength*Math.sin(tilt)];
   const attackTarget=strong?[-.17,target[1],target[2]]:target;
@@ -101,12 +104,15 @@ function frame(now){
   tube(bladePoint(.12,-.034,0),bladePoint(.12,.034,0),.008,.008,steel);
   const glove=['#59747e','#415c67','#74909a'],sleeve=['#263e4a','#35515e','#496570'];
   const support=mix([-.19,-.17,.5],bladePoint(-.10,-.022,0),strong?Math.min(1,reach/.65):0);
-  const drop=strong?0:freeHandDrop(time,duration);
+  const drop=strong?0:freeHandDrop(time,duration,dropStart);
   support[1]-=.55*drop;
   for(const [hand,sign] of [[grip,1],[support,-1]]){
     if(sign<0 && drop>=.999)continue;
     const wrist=[hand[0]+sign*.015,hand[1]-.026,hand[2]-.045];
-    tube([sign*.21,-.25,.23],wrist,.047,.028,sleeve);
+    const towardElbow=[sign*.21-wrist[0],-.25-wrist[1],.23-wrist[2]];
+    const length=Math.hypot(...towardElbow)||1;
+    const elbow=wrist.map((v,i)=>v+.32*towardElbow[i]/length);
+    tube(elbow,wrist,.047,.028,sleeve);
     tube(wrist,hand,.031,.032,glove);
   }
   if(playing && time<=.15){
