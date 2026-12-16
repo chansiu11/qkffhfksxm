@@ -5,8 +5,9 @@
   if(root)root.GameMovement=api;
 })(typeof globalThis!=='undefined'?globalThis:this,function(){
   'use strict';
-  const settings=Object.freeze({groundAccel:54,groundBrake:72,airAccel:7.5,airSteerAccel:15,airCap:1.04,landingKeep:.20,hopLandingKeep:.20,landingRecoverySeconds:.10,landingAccelScale:.20,jumpBufferMs:120,jumpSpeed:7.6});
+  const settings=Object.freeze({groundAccel:54,groundBrake:72,airAccel:7.5,airSteerAccel:15,airCap:1.04,landingKeep:.20,hopLandingKeep:1,landingRecoverySeconds:.20,landingAccelScale:.05,landingHopMs:10,jumpBufferMs:120,jumpSpeed:7.6});
   const landingRecovery=new WeakMap();
+  const landingHop=new WeakMap();
   function clampSpeed(v,max){
     const speed=Math.hypot(v.x,v.z);
     if(speed>max&&speed>0){const scale=max/speed;v.x*=scale;v.z*=scale;}
@@ -24,7 +25,14 @@
     const nextRemaining=remaining-recoveryDt;
     if(nextRemaining>1e-9)landingRecovery.set(v,nextRemaining);else landingRecovery.delete(v);
     if(locked){v.x=v.z=0;return;}
-    if(recoveryDt>0)advanceStep(v,wx,wz,max,grounded,recoveryDt,settings.landingAccelScale);
+    if(recoveryDt>0){
+      const start=1-remaining/settings.landingRecoverySeconds;
+      const end=1-nextRemaining/settings.landingRecoverySeconds;
+      // Integrate a quadratic ramp over the frame, independent of frame rate.
+      const meanSquare=(start*start+start*end+end*end)/3;
+      const scale=settings.landingAccelScale+(1-settings.landingAccelScale)*meanSquare;
+      advanceStep(v,wx,wz,max,grounded,recoveryDt,scale);
+    }
     if(normalDt>0)advanceStep(v,wx,wz,max,grounded,normalDt,1);
   }
   function advanceStep(v,wx,wz,max,grounded,dt,accelScale){
@@ -47,7 +55,12 @@
       clampSpeed(v,max*settings.airCap);
     }
   }
-  function land(v,bufferedHop=false){const keep=bufferedHop?settings.hopLandingKeep:settings.landingKeep;v.x*=keep;v.z*=keep;landingRecovery.set(v,settings.landingRecoverySeconds);}
+  function land(v,bufferedHop=false,now=performance.now()){
+    landingHop.set(v,{time:now,x:v.x,z:v.z});
+    if(bufferedHop){landingRecovery.delete(v);return;}
+    v.x*=settings.landingKeep;v.z*=settings.landingKeep;
+    landingRecovery.set(v,settings.landingRecoverySeconds);
+  }
   function hasBufferedJump(p,now){return Number.isFinite(p.jumpQueuedUntil)&&p.jumpQueuedUntil>0&&now<=p.jumpQueuedUntil;}
   function collision(v,dx,dz,actualX,actualZ){
     const cx=actualX-dx,cz=actualZ-dz,d=Math.hypot(cx,cz);
@@ -55,17 +68,22 @@
     const nx=cx/d,nz=cz/d,into=v.x*nx+v.z*nz;
     if(into<0){v.x-=nx*into;v.z-=nz*into;}
   }
-  function queueJump(p,now){p.jumpQueuedUntil=now+settings.jumpBufferMs;}
+  function queueJump(p,now){p.jumpQueuedUntil=now+settings.jumpBufferMs;p.jumpInputAt=now;}
   function consumeJump(p,now,allowed=true){
     if(!allowed){p.jumpQueuedUntil=0;return false;}
     if(!hasBufferedJump(p,now)){p.jumpQueuedUntil=0;return false;}
     if(!p.onGround)return false;
+    const hop=landingHop.get(p.vel);
+    if(hop&&Number.isFinite(p.jumpInputAt)&&p.jumpInputAt>=hop.time-settings.jumpBufferMs&&p.jumpInputAt<=hop.time+settings.landingHopMs){
+      p.vel.x=hop.x;p.vel.z=hop.z;landingRecovery.delete(p.vel);
+    }
+    landingHop.delete(p.vel);
     p.jumpQueuedUntil=0;p.vel.y=settings.jumpSpeed;p.onGround=false;
     p.audioJumped=true;p.audioPeak=p.footY;p.audioAirTime=0;
     return true;
   }
   function reset(p){
-    p.vel.x=p.vel.y=p.vel.z=0;p.onGround=true;p.jumpQueuedUntil=0;landingRecovery.delete(p.vel);
+    p.vel.x=p.vel.y=p.vel.z=0;p.onGround=true;p.jumpQueuedUntil=0;p.jumpInputAt=undefined;landingRecovery.delete(p.vel);landingHop.delete(p.vel);
   }
   return {settings,advance,land,collision,queueJump,hasBufferedJump,consumeJump,reset};
 });
