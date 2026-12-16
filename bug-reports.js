@@ -13,7 +13,7 @@
   function button(label,click){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=click;return b;}
   function say(value){if(status)status.textContent=value;}
   function updateButtons(){
-    for(const b of document.querySelectorAll('[data-bug-report]')){b.disabled=!connected;b.textContent='버그 제보';}
+    for(const b of document.querySelectorAll('[data-bug-report]')){b.disabled=!connected;b.textContent='버그/불편한점제보';}
     for(const b of document.querySelectorAll('[data-bug-admin]'))b.hidden=!admin;
     for(const b of document.querySelectorAll('[data-bug-admin-logout]'))b.hidden=!admin;
     const form=document.getElementById('developer-login-form');if(form)form.hidden=!!admin;
@@ -90,13 +90,13 @@
         const {api,db,uid}=session;
         const nickname=window.getGameNickname?.()||'플레이어';
         await api.set(api.push(api.ref(db,'bugReports')),{reporterUid:uid,nickname,details:text,created:api.serverTimestamp()});
-        lastSent=Date.now();details.value='';say('버그 제보가 접수되었습니다. 감사합니다!');
+        lastSent=Date.now();details.value='';say('버그/불편한점제보가 접수되었습니다. 감사합니다!');
       }catch(error){say('제보 저장 실패. Firebase 연결 및 규칙을 확인해 주세요.');}
       finally{submit.disabled=false;}
     });
     for(const panel of document.querySelectorAll('[data-online-players]')){
-      const report=button('버그 제보',()=>open('report'));report.dataset.bugReport='';report.disabled=true;
-      const adminButton=button('버그 제보 열람',()=>open('admin'));adminButton.dataset.bugAdmin='';adminButton.hidden=true;
+      const report=button('버그/불편한점제보',()=>open('report'));report.dataset.bugReport='';report.disabled=true;
+      const adminButton=button('버그/불편한점제보 열람',()=>open('admin'));adminButton.dataset.bugAdmin='';adminButton.hidden=true;
       const signout=button('관리자 로그아웃',()=>void logout());signout.dataset.bugAdminLogout='';signout.hidden=true;
       panel.querySelector('[data-online-list]')?.before(report,adminButton,signout);
     }
@@ -112,7 +112,7 @@
       e.stopImmediatePropagation();
       const password=input.value;input.value=window.getGameNickname?.()||'';input.disabled=true;
       const notice=document.getElementById('crosshair-status');
-      try{await login(password);input.value=ADMIN_NAME;if(notice)notice.textContent='관리자 인증 완료 · 버그 제보 열람 가능';}
+      try{await login(password);input.value=ADMIN_NAME;if(notice)notice.textContent='관리자 인증 완료 · 버그/불편한점제보 열람 가능';}
       catch(error){if(notice)notice.textContent=loginError(error);}
       finally{input.disabled=false;input.value=window.getGameNickname?.()||'';}
     },true);
@@ -123,7 +123,7 @@
   function open(mode){
     if(!dialog||(mode==='admin'&&!admin))return;
     clearReportList();currentMode=mode;
-    heading.textContent=mode==='admin'?'버그 제보 열람 · '+ADMIN_NAME:'버그 제보';
+    heading.textContent=mode==='admin'?'버그/불편한점제보 열람 · '+ADMIN_NAME:'버그/불편한점제보';
     form.hidden=mode==='admin';list.hidden=mode!=='admin';logoutButton.hidden=mode!=='admin';say('');
     if(!dialog.open){previousFocus=document.activeElement;dialog.showModal();}
     if(mode==='report'){details.focus();return;}
@@ -132,7 +132,7 @@
     reportWatch=api.onValue(api.ref(db,'bugReports'),snap=>{
       if(currentMode!=='admin'||!admin)return;
       const entries=Object.entries(snap.val()||{}).sort((a,b)=>(b[1]?.created||0)-(a[1]?.created||0));
-      say(entries.length?'총 '+entries.length+'건의 제보':'등록된 버그 제보가 없습니다.');
+      say(entries.length?'총 '+entries.length+'건의 제보':'등록된 버그/불편한점제보가 없습니다.');
       list.replaceChildren(...entries.map(([,item])=>{
         const row=document.createElement('article'), title=document.createElement('strong'), when=document.createElement('small'), body=document.createElement('p');
         title.textContent=String(item.nickname||'플레이어');when.textContent=' · '+(Number.isFinite(item.created)?new Date(item.created).toLocaleString('ko-KR'):'시간 미상');body.textContent=String(item.details||'');
