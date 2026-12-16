@@ -5,7 +5,8 @@
   if(root)root.GameMovement=api;
 })(typeof globalThis!=='undefined'?globalThis:this,function(){
   'use strict';
-  const settings=Object.freeze({groundAccel:54,groundBrake:72,airAccel:7.5,airSteerAccel:15,airCap:1.04,landingKeep:.80,hopLandingKeep:.90,jumpBufferMs:120,jumpSpeed:7.6});
+  const settings=Object.freeze({groundAccel:54,groundBrake:72,airAccel:7.5,airSteerAccel:15,airCap:1.04,landingKeep:.20,hopLandingKeep:.20,landingRecoverySeconds:.10,landingAccelScale:.20,jumpBufferMs:120,jumpSpeed:7.6});
+  const landingRecovery=new WeakMap();
   function clampSpeed(v,max){
     const speed=Math.hypot(v.x,v.z);
     if(speed>max&&speed>0){const scale=max/speed;v.x*=scale;v.z*=scale;}
@@ -16,13 +17,22 @@
     else if(d>0){v.x+=dx*amount/d;v.z+=dz*amount/d;}
   }
   function advance(v,wx,wz,max,grounded,dt,locked=false){
-    if(locked){v.x=v.z=0;return;}
     dt=Math.max(0,Math.min(.05,dt));max=Math.max(0,max);
+    const remaining=landingRecovery.get(v)||0;
+    const recoveryDt=Math.min(dt,remaining);
+    const normalDt=dt-recoveryDt;
+    const nextRemaining=remaining-recoveryDt;
+    if(nextRemaining>1e-9)landingRecovery.set(v,nextRemaining);else landingRecovery.delete(v);
+    if(locked){v.x=v.z=0;return;}
+    if(recoveryDt>0)advanceStep(v,wx,wz,max,grounded,recoveryDt,settings.landingAccelScale);
+    if(normalDt>0)advanceStep(v,wx,wz,max,grounded,normalDt,1);
+  }
+  function advanceStep(v,wx,wz,max,grounded,dt,accelScale){
     const magnitude=Math.min(1,Math.hypot(wx,wz));
     if(grounded){
       const opposing=v.x*wx+v.z*wz<0;
       const slowing=magnitude<.001||opposing||Math.hypot(v.x,v.z)>max*magnitude+.01;
-      approach(v,wx*max,wz*max,(slowing?settings.groundBrake:settings.groundAccel)*dt);
+      approach(v,wx*max,wz*max,(slowing?settings.groundBrake:settings.groundAccel*accelScale)*dt);
       clampSpeed(v,max);
     }else{
       // Keep momentum on neutral input. Direction changes are more responsive
@@ -32,12 +42,12 @@
         const alignment=speed>.001?Math.max(-1,Math.min(1,(v.x*wx+v.z*wz)/(speed*magnitude))):1;
         const turnWeight=Math.min(1,1-alignment);
         const acceleration=settings.airAccel+(settings.airSteerAccel-settings.airAccel)*turnWeight;
-        approach(v,wx*max,wz*max,acceleration*dt);
+        approach(v,wx*max,wz*max,acceleration*accelScale*dt);
       }
       clampSpeed(v,max*settings.airCap);
     }
   }
-  function land(v,bufferedHop=false){const keep=bufferedHop?settings.hopLandingKeep:settings.landingKeep;v.x*=keep;v.z*=keep;}
+  function land(v,bufferedHop=false){const keep=bufferedHop?settings.hopLandingKeep:settings.landingKeep;v.x*=keep;v.z*=keep;landingRecovery.set(v,settings.landingRecoverySeconds);}
   function hasBufferedJump(p,now){return Number.isFinite(p.jumpQueuedUntil)&&p.jumpQueuedUntil>0&&now<=p.jumpQueuedUntil;}
   function collision(v,dx,dz,actualX,actualZ){
     const cx=actualX-dx,cz=actualZ-dz,d=Math.hypot(cx,cz);
@@ -55,7 +65,7 @@
     return true;
   }
   function reset(p){
-    p.vel.x=p.vel.y=p.vel.z=0;p.onGround=true;p.jumpQueuedUntil=0;
+    p.vel.x=p.vel.y=p.vel.z=0;p.onGround=true;p.jumpQueuedUntil=0;landingRecovery.delete(p.vel);
   }
   return {settings,advance,land,collision,queueJump,hasBufferedJump,consumeJump,reset};
 });
